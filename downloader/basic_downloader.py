@@ -1,0 +1,389 @@
+import os,sys, json
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from abc import ABC, abstractmethod
+import ast
+import requests
+import ee
+from pyproj import CRS
+import shutil
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+import io
+
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
+from google.oauth2 import service_account
+
+from utils.unarchive import extract_archive
+from matcher.aoi_dataset_matcher import check_intersection
+from config import consts
+
+GEE_CLEAN_AFTER_DOWNLOAD = bool(os.environ.get('MOLCAP_GEE_CLEAN_AFTER_DOWNLOAD', True))
+GEE_POLL_INTERVAL = int(os.environ.get('GEE_POLL_INTERVAL', 30))
+CHUNK_SIZE = int(os.environ.get("MOLCAP_DOWNLOAD_CHUNK_SIZE", 8192))
+
+class DatasetDownloader(ABC):
+    @abstractmethod
+    def download(self, info: dict, dest_dir: str) -> str:
+        pass
+    
+class URLDownloader(DatasetDownloader):
+    def get_filename_from_resp(self, url):
+        # Extract filename from the Content-Disposition header if available
+        response = requests.head(url)
+        response.raise_for_status()
+        content_disposition = response.headers.get('Content-Disposition')
+        
+        if content_disposition:
+            # Split the header to find the part containing 'filename='
+            if 'filename=' in content_disposition:
+                filename = content_disposition.split('filename=')[-1].strip('";')
+                return filename
+        
+        # Fallback: if no filename in headers, extract from the URL itself
+        return os.path.basename(urlparse(url).path)
+
+    def download(self, info:dict, dest_dir: str) -> str:
+        """download data based on the given information
+
+        Args:
+            info (dict): it should contain an item with key "url"
+            dest_dir (str): dir that holds the file
+        """
+        save_path = ""
+        try:        
+            url = info['url']
+            # extract the file name from the URL and set the local save path
+            file_name = self.get_filename_from_resp(url)
+            save_path = os.path.join(dest_dir, file_name)
+            # check if the file already exists
+            if not os.path.exists(save_path):
+                print(f"Downloading {file_name} to {save_path}...")
+                for i in range(3):
+                    #TODO SET COOKIE IF PROVIDES
+                    headers = None
+                    if info.get("cookie_envar"):
+                        headers = {
+                            'Cookies': os.environ.get(info["cookie_envar"]),
+                        }
+                        
+                    response = requests.get(url, headers=headers, stream=True)
+                    if response.status_code == 200:
+                        with open(save_path, 'wb') as f:
+                            for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
+                                f.write(chunk)
+                        print(f"Download complete: {file_name}")
+                        break
+                    elif response.status_code == 404:
+                        print("Data does not exist: {url}")
+                        return
+                    elif i == 2: # last try
+                        response.raise_for_status()
+                    print(f"#{i} Get {response.status_code}, retry")
+                    time.sleep(i**2)
+            else:
+                print(f"File {file_name} already exists. Skipping download.")
+                
+            return save_path
+        except Exception as e:
+            print(f"Failed to download {url}. Error: {e}")
+            if save_path and os.path.exists(save_path):
+                os.remove(save_path)
+                print(f"Partial file removed: {save_path}")
+   
+class URLUnArchiveDownloader(URLDownloader):
+     def _bboxstr2coordrange(self, bboxstr):
+         coords = None
+         if isinstance(bboxstr, list):
+             coords = bboxstr   
+         else:
+             coords = ast.literal_eval(bboxstr)
+         # 将经纬度分开存储
+         longitudes = [coord[0] for coord in coords]
+         latitudes = [coord[1] for coord in coords]
+        
+         # 获取最小和最大经纬度
+         min_lon = min(longitudes)
+         max_lon = max(longitudes)
+         min_lat = min(latitudes)
+         max_lat = max(latitudes)
+        
+         return min_lon, min_lat, max_lon, max_lat
+    
+     def _unarchive(self, fpath):
+         dest_dir = os.path.dirname(fpath)
+         unarchive_dir = os.path.join(
+            dest_dir,
+            os.path.basename(fpath).split(".")[0]
+         )
+         if os.path.exists(unarchive_dir):
+            print(f"{fpath} has already been extracted into {unarchive_dir}")
+         else:
+            print(f"Extract {fpath} into {unarchive_dir}...")
+            if not extract_archive(fpath, unarchive_dir):
+                print(f"Fail to extract {fpath} into {unarchive_dir}")
+                return None
+         return unarchive_dir
+     
+     def _filter(self, src_dir, dest_dir, bboxstr):
+         ## from aoi to coord ranges
+         coord_range = self._bboxstr2coordrange(bboxstr)
+         region_crs = CRS.from_epsg(consts.DEFAULT_CRS)
+         intersecting_tifs, non_intersecting_tifs, total_coverage = check_intersection(src_dir, coord_range, region_crs)
+         # mv used tifs to dest_dir
+         for ele in intersecting_tifs:
+            src_path = ele[0]
+            # FIX in 20241009: to avoid the duplicated name in different folders, for example, the data in GHS_BU_S1
+            tmp_parts = Path(src_path.replace(dest_dir, "")).parts
+            if tmp_parts[0] in ('/', '\\'):
+                tmp_parts = tmp_parts[2:]
+            else:
+                tmp_parts = tmp_parts[1:]
+            new_name = "_".join(tmp_parts)
+            dst_path = os.path.join(dest_dir, new_name)
+            shutil.move(src_path, dst_path)
+         print(f"Total {len(intersecting_tifs)} TIFs have been extracted to {dest_dir} with {total_coverage:.2f}% coverage")
+         if len(intersecting_tifs) == 0:
+             print(f"[WARNING] No intersecting tifs in {src_dir}!!!! Please check!!!!")
+    
+     def _download_from_url(self, info: dict, dest_dir: str) -> str:
+         return super().download(info, dest_dir)
+         
+     def download(self, info: dict, dest_dir: str) -> str:
+        save_path = super().download(info, dest_dir)
+        # unarhive
+        unarchive_dir = self._unarchive(save_path)
+        if unarchive_dir is None: return None
+        # filter those useful
+        dest_dir = os.path.dirname(save_path)
+        self._filter(unarchive_dir, dest_dir, info['aoi'])
+        # clean
+        shutil.rmtree(unarchive_dir)
+        #os.remove(save_path) #command to debug
+        return None
+        
+class FTPDownloader(DatasetDownloader):
+    def download(self, info:dict, dest_dir: str) -> str:
+        """download data in FTP
+
+        Args:
+            info (dict): it should contain an item with key "url"
+            dest_dir (str): _description_
+        """        
+        import ftplib
+        url = info['url']
+        ftp = ftplib.FTP(url.split("://")[1])
+        ftp.login()
+        # extract the file name from the URL and set the local save path
+        file_name = os.path.basename(urlparse(url).path)
+        save_path = os.path.join(dest_dir, file_name)
+        with open(save_path, 'wb') as f:
+            ftp.retrbinary(f"RETR {url.split('/')[-1]}", f.write)
+        ftp.quit()
+        
+        return save_path
+    
+class GEEDownloader(DatasetDownloader):
+    def __init__(self, key_path):
+        super().__init__()
+        self.g_key_path = key_path
+        self.drive_service = None
+        
+        self.init_google_service()
+        
+    def init_google_service(self):
+        """Authenticate and initialize the Google service like Earth Engine using service account credential"""
+        # 服务账号密钥文件的路径（即之前下载的 .json 文件）
+
+        # For google earth engine
+        # 从 .json 文件中获取服务账号邮箱
+        service_account_email = json.load(open(self.g_key_path))['client_email']
+        # 使用服务账号凭证进行认证
+        credentials = ee.ServiceAccountCredentials(service_account_email, self.g_key_path)
+        # 使用服务账号凭证初始化 Earth Engine API
+        ee.Initialize(credentials)
+        print('GEE Initialized.')
+
+        # For google drive
+        SCOPES = ['https://www.googleapis.com/auth/drive']
+        CREDENTIALS = service_account.Credentials.from_service_account_file(self.g_key_path, scopes=SCOPES)
+
+        # 初始化 Google Drive API 客户端
+        self.drive_service = build('drive', 'v3', credentials=CREDENTIALS)
+
+    # 确保GOOGLE DRIVE文件夹存在
+    def make_sure_gdf_exist(self, fpath, parent_folder_id=None):
+        folder_names = fpath.split('/')
+        current_folder_id = parent_folder_id
+        for folder_name in folder_names:
+            current_folder_id = self.create_folder_if_not_exists(folder_name, current_folder_id)
+        return current_folder_id
+    
+    def create_folder_if_not_exists(self, folder_name, parent_folder_id=None):
+        # CHECK IF FOLDER EXIST
+        query = f"name='{folder_name}' and mimeType='application/vnd.google-apps.folder'"
+        if parent_folder_id:
+            query += f" and '{parent_folder_id}' in parents"
+        
+        # 执行查询
+        results = self.drive_service.files().list(q=query, fields="files(id, name)").execute()
+        items = results.get('files', [])
+        if items:
+            # 如果文件夹存在，则返回其ID
+            return items[0]['id']
+        else:
+            # 如果文件夹不存在，创建一个新的文件夹
+            folder_metadata = {
+                'name': folder_name,
+                'mimeType': 'application/vnd.google-apps.folder',
+                'parents': [parent_folder_id] if parent_folder_id else []
+            }
+            folder = self.drive_service.files().create(body=folder_metadata, fields='id').execute()
+            print(f"Created folder '{folder_name}' with ID: {folder['id']}")
+            return folder['id']
+        
+    # 查询目录
+    def search_folders(self, folder_name):
+        # search folder id based on folder name
+        query = f"name='{folder_name}' and mimeType = 'application/vnd.google-apps.folder'"
+        results = self.drive_service.files().list(q=query, spaces='drive', fields="files(id, name)").execute()
+        print(f"Find folder by name {folder_name} results:", results)
+        folders = results.get("files", [])
+        if len(folders) == 0:
+            print(f"The folder {folder_name} cannot be found.")
+        return folders
+    
+    # 查询文件
+    def search_files(self, folder_name):
+        folders = self.search_folders(folder_name)
+        if len(folders) == 0: return
+        files = []
+        for folder in folders:
+            folder_id = folder["id"]
+            
+            # search files under folder
+            query = f"'{folder_id}' in parents"
+            results = self.drive_service.files().list(q=query, spaces='drive', fields="files(id, name)").execute()
+            print(f"Search files in {folder_name} results: {results}")
+            items = results.get('files', [])
+            if not items:
+                print(f'No files found in folder {folder_name} with id={folder_id}')
+                continue
+            else:
+                files.extend(items)
+        return files
+    
+    def download_file_from_google_drive_folder(self, folder_name, dest_dir, fileNamePrefix=""):
+        files = []
+        items = self.search_files(folder_name)
+        if items:
+            for item in items:
+                if (fileNamePrefix and item['name'].startswith(fileNamePrefix)) or not fileNamePrefix:
+                    self.download_file_from_google_drive(item['id'], item['name'], dest_dir)
+                    files.append(item)
+        return files
+        
+    def download_file_from_google_drive(self, file_id, file_name, dest_dir):
+        request = self.drive_service.files().get_media(fileId=file_id)
+        with open(os.path.join(dest_dir, file_name), 'wb') as fh:
+            downloader = MediaIoBaseDownload(fh, request)
+            done = False
+            while not done:
+                status, done = downloader.next_chunk()
+                print(f"Download {file_name} {int(status.progress() * 100)}%.")
+
+    def _delete_files_from_google_drive_forever(self, files):
+        for file in files:
+            self.drive_service.files().delete(fileId=file['id']).execute()
+    
+    def _delete_folder_from_google_drive_forever(self, folder_name):
+        folders = self.search_folders(folder_name)
+        for folder in folders:
+             self.drive_service.files().delete(fileId=folder['id']).execute()
+        
+    def download(self, info:dict, dest_dir: str) -> str:
+        """download data in GEE
+
+        Args:
+            info (dict): it should contain an item with key "url"
+            dest_dir (str): _description_
+        """
+        try:
+            print(f"the information we get: {info}") # for debug
+            dataset_name = info['url']
+            year = info['map_year']
+            aoi = ee.Geometry.Polygon(coords=info['aoi'], proj=ee.Projection(consts.DEFAULT_CRS))
+            gee_collection_extract_method = info['gee_collection_extract_method'].upper()
+            scale = info['scale']
+            file_name = "_".join(dataset_name.split('/')) + f"_{year}.tif"
+            output_path = os.path.join(dest_dir, file_name)
+            
+            # check if the file already exists
+            if not os.path.exists(output_path):
+                # get the dataset from GEE
+                if not ee.data._credentials or self.drive_service is None:
+                    self.init_google_service()
+                ds = ee.ImageCollection(dataset_name).filterBounds(aoi).filter(ee.Filter.calendarRange(year, year, 'year'))
+                print(f"Number of images:", ds.size().getInfo())
+                
+                if gee_collection_extract_method == 'MODE':
+                    ds = ds.mode()
+                elif gee_collection_extract_method == 'MEDIAN':
+                    ds = ds.median()
+                elif gee_collection_extract_method == 'MEAN':
+                    ds = ds.mean()
+                else:
+                    ds = ds.first()
+
+                projection = ds.projection().getInfo()
+                # get selected bands
+                selected_bands = ds.select(info['bands']) if "bands" in info else ds
+                    
+                # create the folder if not exist
+                folder_name = f"MOLCAP_Dataset/{int(time.time())}"
+                #self.make_sure_gdf_exist(folder_name)
+                # export image to Google Drive
+                fileNamePrefix=f"{info['map_name']}_{info['map_year']}"
+                #print(f"AOI Projection: {aoi.projection().getInfo()}\nImage Projection: {projection}\nExported Image Projection: {ds.double().projection().getInfo()}")
+                task = ee.batch.Export.image.toDrive(
+                    image=selected_bands,
+                    description=f'{info["map_name"]} image for region {info["region"]} in year {info["map_year"]}',
+                    fileNamePrefix=fileNamePrefix,
+                    scale=scale,  # 分辨率 (米)
+                    region=aoi,
+                    crs=projection['crs'],  # 坐标参考系
+                    crsTransform = projection["transform"],
+                    maxPixels = 1e13,
+                    folder=folder_name,
+                    fileFormat='GeoTIFF'  # 文件格式
+                )
+                
+                task.start()
+                
+                print(f"Download GEE datast {file_name} (CRS={projection['crs']}) to Google Drive with fileNamePrefix {fileNamePrefix}, task started...")
+                while task.active():
+                    print(f"Waiting for the export task (fileNamePrefix {fileNamePrefix}) to complete...")
+                    time.sleep(GEE_POLL_INTERVAL)
+
+                task_status = task.status()
+                print(f"Download GEE datast {file_name} to Google Drive with fileNamePrefix {fileNamePrefix}, task completed (status={task_status}). Now begin to download to local")
+
+                # Download to local
+                if task_status.get('state') != 'COMPLETED':
+                    print(f'We cannot download because the export task is {task_status.get("state")}')
+                else:
+                    files = self.download_file_from_google_drive_folder(folder_name, dest_dir, fileNamePrefix)
+                    if GEE_CLEAN_AFTER_DOWNLOAD:
+                        self._delete_files_from_google_drive_forever(files)
+                        self._delete_folder_from_google_drive_forever(folder_name)
+
+            else:
+                print(f"File {output_path} already exists. Skipping download.")
+                
+            return output_path
+        except Exception as e:
+            print(f"Failed to download {info}. Error: {e}")
+        

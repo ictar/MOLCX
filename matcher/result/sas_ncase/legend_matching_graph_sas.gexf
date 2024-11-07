@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='utf-8'?>
+<gexf xmlns="http://www.gexf.net/1.2draft" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.gexf.net/1.2draft http://www.gexf.net/1.2draft/gexf.xsd" version="1.2">
+  <meta lastmodifieddate="2024-11-06">
+    <creator>NetworkX 3.3</creator>
+  </meta>
+  <graph defaultedgetype="undirected" mode="static" name="">
+    <nodes>
+      <node id="('GSW_seasonality', 2, 'Seasonal water')" label="('GSW_seasonality', 2, 'Seasonal water')" />
+      <node id="('GL30', 60, 'Water bodies')" label="('GL30', 60, 'Water bodies')" />
+      <node id="('GSW_seasonality', 3, 'Permanent water')" label="('GSW_seasonality', 3, 'Permanent water')" />
+      <node id="('GL30', 100, 'Permanent snow and ice')" label="('GL30', 100, 'Permanent snow and ice')" />
+      <node id="('TreeCover', '0-100', 'Tree Cover')" label="('TreeCover', '0-100', 'Tree Cover')" />
+      <node id="('GL30', 20, 'Forest')" label="('GL30', 20, 'Forest')" />
+    </nodes>
+    <edges>
+      <edge source="('GSW_seasonality', 2, 'Seasonal water')" target="('GL30', 60, 'Water bodies')" id="0" weight="0.3925256" />
+      <edge source="('GSW_seasonality', 2, 'Seasonal water')" target="('TreeCover', '0-100', 'Tree Cover')" id="1" weight="0.14684936" />
+      <edge source="('GSW_seasonality', 3, 'Permanent water')" target="('GL30', 100, 'Permanent snow and ice')" id="2" weight="0.5591944" />
+      <edge source="('TreeCover', '0-100', 'Tree Cover')" target="('GL30', 20, 'Forest')" id="3" weight="0.6666959" />
+    </edges>
+  </graph>
+</gexf>

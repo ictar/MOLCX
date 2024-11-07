@@ -1,0 +1,11 @@
+GL30_Class_Code,GL30_Label,GSW_seasonality_Class_Code,GSW_seasonality_Label,Similarity_Score
+10,Cultivated land,3,Permanent water,0.12008255
+20,Forest,2,Seasonal water,0.15788783
+30,Grassland,3,Permanent water,0.19570029
+40,Shrubland,2,Seasonal water,0.179827
+50,Wetland,2,Seasonal water,0.2793821
+60,Water bodies,2,Seasonal water,0.3925256
+70,Tundra,2,Seasonal water,0.21680525
+80,Artificial surfaces,3,Permanent water,0.33677223
+90,Bareland,1,Not water,0.22917347
+100,Permanent snow and ice,3,Permanent water,0.5591944

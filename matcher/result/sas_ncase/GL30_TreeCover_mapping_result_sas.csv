@@ -1,0 +1,11 @@
+GL30_Class_Code,GL30_Label,TreeCover_Class_Code,TreeCover_Label,Similarity_Score
+10,Cultivated land,0-100,Tree Cover,0.2982844
+20,Forest,0-100,Tree Cover,0.6666959
+30,Grassland,0-100,Tree Cover,0.5136441
+40,Shrubland,0-100,Tree Cover,0.553383
+50,Wetland,0-100,Tree Cover,0.349746
+60,Water bodies,0-100,Tree Cover,0.1309681
+70,Tundra,0-100,Tree Cover,0.39043552
+80,Artificial surfaces,0-100,Tree Cover,0.24093185
+90,Bareland,0-100,Tree Cover,0.43512183
+100,Permanent snow and ice,0-100,Tree Cover,0.2599874
