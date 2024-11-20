@@ -3,6 +3,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from abc import ABC, abstractmethod
 import ast
 import requests
+import json
 import ee
 from pyproj import CRS
 import shutil
@@ -30,10 +31,24 @@ class DatasetDownloader(ABC):
     def download(self, info: dict, dest_dir: str) -> str:
         pass
     
+    @abstractmethod
+    def is_exist(self, info: dict) -> bool:
+        pass
+    
 class URLDownloader(DatasetDownloader):
-    def get_filename_from_resp(self, url):
+    def _get_headers(self, info):
+        # SET Headers IF PROVIDES
+        headers = {}
+        if info.get('request_headers'):
+            headers = json.loads(os.environ.get(info['request_headers'], ""))
+            
+        #print(f"Request Header: {headers}")
+        return headers
+        
+    def get_filename_from_resp(self, url, info):
         # Extract filename from the Content-Disposition header if available
-        response = requests.head(url)
+        headers = self._get_headers(info)
+        response = requests.head(url, headers=headers)
         response.raise_for_status()
         content_disposition = response.headers.get('Content-Disposition')
         
@@ -57,19 +72,13 @@ class URLDownloader(DatasetDownloader):
         try:        
             url = info['url']
             # extract the file name from the URL and set the local save path
-            file_name = self.get_filename_from_resp(url)
+            file_name = self.get_filename_from_resp(url, info)
             save_path = os.path.join(dest_dir, file_name)
             # check if the file already exists
             if not os.path.exists(save_path):
                 print(f"Downloading {file_name} to {save_path}...")
                 for i in range(3):
-                    #TODO SET COOKIE IF PROVIDES
-                    headers = None
-                    if info.get("cookie_envar"):
-                        headers = {
-                            'Cookies': os.environ.get(info["cookie_envar"]),
-                        }
-                        
+                    headers = self._get_headers(info)
                     response = requests.get(url, headers=headers, stream=True)
                     if response.status_code == 200:
                         with open(save_path, 'wb') as f:
@@ -93,7 +102,14 @@ class URLDownloader(DatasetDownloader):
             if save_path and os.path.exists(save_path):
                 os.remove(save_path)
                 print(f"Partial file removed: {save_path}")
-   
+ 
+    def is_exist(self, info: dict) -> bool:
+        url = info['url']
+        headers = self._get_headers(info)
+        response = requests.head(url, headers=headers)
+        if response.status_code != 200: return False
+        return True
+        
 class URLUnArchiveDownloader(URLDownloader):
      def _bboxstr2coordrange(self, bboxstr):
          coords = None
@@ -166,6 +182,22 @@ class URLUnArchiveDownloader(URLDownloader):
         return None
         
 class FTPDownloader(DatasetDownloader):
+    def _get_headers(self, info):
+        # SET Headers IF PROVIDES
+        headers = {}
+        if info.get('request_headers'):
+            headers = json.loads(os.environ.get(info['request_headers'], ""))
+            
+        #print(f"Request Header: {headers}")
+        return headers
+    
+    def is_exist(self, info: dict) -> bool:
+        url = info['url']
+        headers = self._get_headers(info)
+        response = requests.head(url, headers=headers)
+        if response.status_code != 200: return False
+        return True
+    
     def download(self, info:dict, dest_dir: str) -> str:
         """download data in FTP
 
@@ -303,6 +335,25 @@ class GEEDownloader(DatasetDownloader):
         folders = self.search_folders(folder_name)
         for folder in folders:
              self.drive_service.files().delete(fileId=folder['id']).execute()
+        
+    def is_exist(self, info: dict) -> bool:
+        try:
+            #print(f"the information we get: {info}") # for debug
+            dataset_name = info['url']
+            year = info['map_year']
+            aoi = ee.Geometry.Polygon(coords=info['aoi'], proj=ee.Projection(consts.DEFAULT_CRS))
+            
+            # get the dataset from GEE
+            if not ee.data._credentials or self.drive_service is None:
+                self.init_google_service()
+            ds = ee.ImageCollection(dataset_name).filterBounds(aoi).filter(ee.Filter.calendarRange(year, year, 'year'))
+            num_images = ds.size().getInfo()
+            #print(f"Number of images:", num_images)
+            if num_images != 0: return True
+        except Exception as e:
+            print(f"Failed to check existing status {info}. Error: {e}")
+        return False
+        
         
     def download(self, info:dict, dest_dir: str) -> str:
         """download data in GEE

@@ -3,7 +3,7 @@ import rasterio
 from rasterio.warp import calculate_default_transform, reproject, Resampling
 
 # align two tiles to the same CRS, resolution and extent
-def align_tiles(tile1_path, tile2_path):
+def align_tiles(tile1_path, tile2_path, tile1_band=1, tile2_band=1):
     with rasterio.open(tile1_path) as src1, rasterio.open(tile2_path) as src2:
         # Set the target CRS and calculate common transform and dimensions. CRS of tile1 is selected as the target CRS.
         dst_crs = src1.crs
@@ -17,7 +17,7 @@ def align_tiles(tile1_path, tile2_path):
         
         # Reproject tile1
         reproject(
-            source=rasterio.band(src1, 1),
+            source=rasterio.band(src1, tile1_band),
             destination=data1_aligned,
             src_transform=src1.transform,
             src_crs=src1.crs,
@@ -28,7 +28,7 @@ def align_tiles(tile1_path, tile2_path):
         
         # Reproject tile2
         reproject(
-            source=rasterio.band(src2, 1),
+            source=rasterio.band(src2, tile2_band),
             destination=data2_aligned,
             src_transform=src2.transform,
             src_crs=src2.crs,

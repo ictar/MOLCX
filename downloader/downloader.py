@@ -101,6 +101,14 @@ class BatchDownloader:
         if fail_downloaded: print(f"Fail downloaded urls based on csv file {csv_file}\n", "\n".join(fail_downloaded))
         return {csv_file: list(fail_downloaded)}
  
+    def is_exist_by_csv(self, csv_file: str) -> None:
+        res = {}
+        for row in self.load_dataset_from_csv(csv_file):
+            # schedule the download task
+            res[ str(row)] = downloader = self.factory.create_downloader(row)
+            downloader.is_exist(row)
+        return res
+        
 def default_dest_dir_generator(dir, row):
     """create the directory structure based on a csv record"""
     region = row['region']

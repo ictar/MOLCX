@@ -55,7 +55,7 @@ class MOLCATest(unittest.TestCase):
     def test_molca_one_tile_siberia_v2(self):
         """Test MOLCA based on one tile in Siberia v2
          
-        rr_matcher_fpath = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\MOLCAP\matcher\tmp\result\Static_products_processing\Siberia_v2\gpkg_siberia_static_prod_exist.csv"
+        rr_matcher_fpath = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\MOLCOPA\matcher\tmp\result\Static_products_processing\Siberia_v2\gpkg_siberia_static_prod_exist.csv"
         clsfied_rec_rule = os.path.join(self.basedir,r'Static_products_processing\MOLCA_only_Amazon\ED_reclass_rules\CCI_CP_rec.txt')
         ref_rec_rules = os.path.join(self.basedir,r'Static_products_processing\MOLCA_only_Amazon\ED_reclass_rules')
         clsfied_column_name='CCI_location'

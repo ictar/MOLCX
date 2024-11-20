@@ -2,7 +2,7 @@ import os, shutil
 from basic_downloader import URLUnArchiveDownloader
 
 
-# TOTEST Downloader for GLC_FCS30D
+# Downloader for GLC_FCS30D
 class GLCFCS30DDownloader(URLUnArchiveDownloader):
     def download(self, info: dict, dest_dir: str) -> str:
         save_path = self._download_from_url(info, dest_dir)

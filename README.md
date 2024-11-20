@@ -41,7 +41,10 @@ Legend matching based on the co-occurrence matrix between two maps.
 Steps:
 1. Calculate the co-occurrence matrix between maps.
    1. Make sure two maps are consistent in terms of CRS/Resolution/Extent
-   2. 
+   2. Initialize an empty co-occurrence matrix for each category in the map legend.
+   3. **Incrementally process tiles**: Process each tile in turn, calculate its co-occurrence with the categories at the same position in other maps, and update the co-occurrence matrix.
+2. **Maximum likelihood matching**: Based on the co-occurrence matrix, use the maximum likelihood method to determine the matching relationship.
+3. Save the matching results as a report 
 
 #### Usage
 

@@ -3,7 +3,7 @@
  * @email qiongjie.xu@polimi.it
  * @create date 2024-07-10 14:52:11
  * @modify date 2024-07-10 14:52:11
- * @desc MOLCA generation
+ * @desc Map of Land Cover Agreement (MOLCA) generation
 '''
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))

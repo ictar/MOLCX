@@ -200,8 +200,8 @@ from itertools import combinations
 # Load and process legend data
 def load_and_embed(legend_path, model):
     data = pd.read_csv(legend_path)
-    # Combine Label and Description (use Description if available; otherwise, use Label)
-    data['text'] = data.apply(lambda row: row['Label'] if pd.isna(row['Description']) else f"{row['Label']}: {row['Description']}", axis=1)
+    # Combine Label and Description
+    data['text'] = data.apply(lambda row: row['Label'] if pd.isna(row['Description']) else f"{row['Label']}. {row['Description']}", axis=1)
     # Generate embeddings for each entry
     embeddings = model.encode(data['text'].tolist(), convert_to_numpy=True)
     return data, embeddings
@@ -212,14 +212,17 @@ def legend_matcher_based_on_semantic_affinity_scores(map_list, res_dir, model_na
     model = SentenceTransformer(model_name)
     # Store mutual matches for each pair of maps
     pairwise_matches = {}
+    # Load and embed
+    for idx in range(len(map_list)):
+        map_list[idx]['embedding_infos'] = load_and_embed(map_list[idx]['legend_path'], model)
 
     # Iterate through each distinct map pair
     for i in range(len(map_list)):
         for j in range(i + 1, len(map_list)):
             # Load data and embeddings for both maps
             map1, map2 = map_list[i], map_list[j]
-            data1, embeddings1 = load_and_embed(map1['legend_path'], model)
-            data2, embeddings2 = load_and_embed(map2['legend_path'], model)
+            data1, embeddings1 = map1['embedding_infos']
+            data2, embeddings2 = map2['embedding_infos']
             
             # Calculate cosine similarity between every class pair from map1 and map2
             similarity_matrix = cosine_similarity(embeddings1, embeddings2)
