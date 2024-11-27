@@ -9,7 +9,7 @@ def load_legends(file_path):
     return df.to_dict()['Label']
 
 def build_lm_graph(pairwise_matches, output_file):
-    G = nx.Graph()
+    G = nx.DiGraph()
 
     # Add nodes and edges based on pairwise mutual matches
     for (map1_name, map2_name), matches in pairwise_matches.items():
@@ -22,8 +22,9 @@ def build_lm_graph(pairwise_matches, output_file):
             G.add_node(node1)
             G.add_node(node2)
             
-            # Add an edge with similarity score as the weight
-            G.add_edge(node1, node2, weight=match['Similarity_Score'])
+            # Add edges with similarity score as the weight
+            G.add_edge(node1, node2, weight=match[f'Score ({map1_name}-{map2_name})'])
+            G.add_edge(node2, node1, weight=match[f'Score ({map2_name}-{map1_name})'])
     # save graph
     if output_file:
         nx.write_gexf(G, output_file)
@@ -33,7 +34,7 @@ def global_matching_consensus_graph_based(pairwise_matches, output_graph_file, o
     # construct and save the graph based on the pairwise matches.
     G = build_lm_graph(pairwise_matches, output_graph_file)
     # Identify connected components (groups of mutually matched classes)
-    connected_components = list(nx.connected_components(G))
+    connected_components = list(nx.strongly_connected_components(G))
     # Prepare a DataFrame to store the global matching result with map names and class ids
     global_matching_df = []
     # Process each connected component to store mutually matched classes and map names

@@ -69,7 +69,7 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                         map1_label_str: data1.iloc[idx1]['Label'],
                         map2_class_code_str: data2.iloc[np.argmax(similarity_matrix[idx1])]['Class Code'],
                         map2_label_str: data2.iloc[np.argmax(similarity_matrix[idx1])]['Label'],
-                        "Similarity_Score": similarity_matrix[idx1, np.argmax(similarity_matrix[idx1])]
+                        "Score": similarity_matrix[idx1, np.argmax(similarity_matrix[idx1])]
                     }
                     for idx1 in range(len(data1)) if similarity_matrix[idx1, np.argmax(similarity_matrix[idx1])] >= threshold
                 ]
@@ -81,7 +81,7 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                         map2_label_str: data2.iloc[idx2]['Label'],
                         map1_class_code_str: data1.iloc[np.argmax(similarity_matrix[:, idx2])]['Class Code'],
                         map1_label_str: data1.iloc[np.argmax(similarity_matrix[:, idx2])]['Label'],
-                        "Similarity_Score": similarity_matrix[np.argmax(similarity_matrix[:, idx2]), idx2]
+                        "Score": similarity_matrix[np.argmax(similarity_matrix[:, idx2]), idx2]
                     }
                     for idx2 in range(len(data2)) if similarity_matrix[np.argmax(similarity_matrix[:, idx2]), idx2] >= threshold
                 ]
@@ -93,7 +93,8 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                         map1_label_str: class1[map1_label_str],
                         map2_class_code_str: class1[map2_class_code_str],
                         map2_label_str: class1[map2_label_str],
-                        "Similarity_Score": class1['Similarity_Score']
+                        f'Score ({map1['name']}-{map2['name']})': class1['Score'],
+                        f'Score ({map2['name']}-{map1['name']})': class2['Score'],
                     }
                     for class1 in map1_best_matches
                     for class2 in map2_best_matches

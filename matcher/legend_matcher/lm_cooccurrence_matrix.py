@@ -1,6 +1,7 @@
 ############ Method 1: Based on Co-occurrence Matrix ############
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from pathlib import Path
 
 import pandas as pd
 import numpy as np
@@ -14,7 +15,7 @@ from utils.process_bar import print_progress_bar
 from lm_utils import global_matching_consensus_graph_based, load_legends
 from lm_config import *
 
-def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_values2):
+def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_values2, chunk_size=1024):
     """
     Updates the co-occurrence matrix for two aligned tiles, considering multiple nodata values.
     
@@ -23,6 +24,7 @@ def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_
     - cc_matrix: pandas DataFrame to update with co-occurrence counts.
     - nodata_values1: List of nodata values for tile1.
     - nodata_values2: List of nodata values for tile2.
+    - chunk_size: Size of the chunks to process at a time.
     """
     # check if the maps have the same shape
     assert data1.shape == data2.shape, "Maps must have the same shape."
@@ -34,33 +36,72 @@ def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_
     # Convert nodata values to sets for efficient lookups
     nodata_values1 = set(nodata_values1) if nodata_values1 is not None else set()
     nodata_values2 = set(nodata_values2) if nodata_values2 is not None else set()
-    valid_mask = (~np.isin(data1, nodata_values1)) & (~np.isin(data2, nodata_values2))
-    data1_valid = data1[valid_mask]
-    data2_valid = data2[valid_mask]
+    
+    # Get the shape of the tiles
+    rows, cols = data1.shape
+    # Process tiles in chunks
+    idx, total = 0, (rows//chunk_size)*(cols//chunk_size)
+    for row_start in range(0, rows, chunk_size):
+        for col_start in range(0, cols, chunk_size):
+            # Define the chunk boundaries
+            row_end = min(row_start + chunk_size, rows)
+            col_end = min(col_start + chunk_size, cols)
 
-    # Count occurrences of each class pair and update the matrix
-    unique_pairs = pd.DataFrame({
-        'class_map1': data1_valid.flatten(),
-        'class_map2': data2_valid.flatten()
-    }).value_counts().reset_index(name='count')
+            # Extract the chunk
+            chunk1 = data1[row_start:row_end, col_start:col_end]
+            chunk2 = data2[row_start:row_end, col_start:col_end]
 
-    # Update the co-occurrence matrix with the counts
-    for _, row in unique_pairs.iterrows():
-        class1, class2, count = row['class_map1'], row['class_map2'], row['count']
-        # if the class not in the co-occurence matrix, add it
-        if class1 not in cc_matrix.index:
-            cc_matrix.loc[class1, :] = 0
-        if class2 not in cc_matrix.columns:
-            cc_matrix.loc[:, class2] = 0
-        # update value
-        cc_matrix.loc[class1, class2] += count
+            # Flatten the chunk
+            flat_chunk1 = chunk1.ravel()
+            flat_chunk2 = chunk2.ravel()
+
+            # Filter out pairs where either value is in the respective nodata set
+            valid_indices = [(v1 not in nodata_values1) and (v2 not in nodata_values2)
+                             for v1, v2 in zip(flat_chunk1, flat_chunk2)]
+            valid_chunk1 = flat_chunk1[valid_indices]
+            valid_chunk2 = flat_chunk2[valid_indices]
+
+            # Update the co-occurrence matrix
+            for value1, value2 in zip(valid_chunk1, valid_chunk2):
+                # if the val(class) not in the co-occurence matrix, add it
+                if value1 not in cc_matrix.index:
+                    cc_matrix.loc[value1,:] = 0
+                if value2 not in cc_matrix.columns:
+                    cc_matrix.loc[:, value2] = 0
+                # update value
+                cc_matrix.loc[value1, value2] += 1
+        
+            idx += 1
+            print_progress_bar(idx, total, prefix="[Update Co-occurrence Matrix] Progress:")
+            
+    # Fill missing values with 0
+    cc_matrix.fillna(0, inplace=True)
     return cc_matrix
             
-def normalize_matrix(matrix):
-    return matrix.div(matrix.sum(axis=1), axis=0)
+def normalize_co_occurrence_matrix(co_occurrence_matrix, axis=0):
+    """
+    Normalize the co-occurrence matrix along the specified axis (0 for columns, 1 for rows).
+    Args:
+    - co_occurrence_matrix: A pandas DataFrame with the co-occurrence values.
+    - axis: Axis along which to normalize (0 for columns, 1 for rows).
+    
+    Returns:
+    - normalized_matrix: A pandas DataFrame of the normalized co-occurrence matrix.
+    """
+    # Normalize by row (axis=1) or column (axis=0) sum
+    if axis == 1:
+        row_sums = co_occurrence_matrix.sum(axis=1)
+        normalized_matrix = co_occurrence_matrix.div(row_sums, axis=0)
+    else:  # axis == 0 (normalize columns)
+        col_sums = co_occurrence_matrix.sum(axis=0)
+        normalized_matrix = co_occurrence_matrix.div(col_sums, axis=1)
+    
+    normalized_matrix.fillna(0, inplace=True)  # Handle any NaN resulting from rows or columns with zero sum
+    return normalized_matrix
 
 @timing
 def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
+    make_sure_dir_exist(save_dir)
     # load all tifs  in tow mapsets and generate a list of matching pair
     tile_match_df = classified_reference_matcher(mapinfo1['tif_dir'], mapinfo2['tif_dir'], dst_csv=None, dst_file=None, clsfied_column_name=f'{mapinfo1['name']}_location', geo_column_name='geometry', ref_column_name=f'{mapinfo2['name']}_location')
     tile_pairs = list(zip(tile_match_df[f'{mapinfo1['name']}_location'], tile_match_df[f'{mapinfo2['name']}_location']))
@@ -70,52 +111,70 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
     print(f"Calculating Co-occurrence between Map ({mapinfo1['name']}) and Map ({mapinfo2['name']}):")
     cc_matrix = pd.DataFrame()
     for idx, (tile1_path, tile2_path) in enumerate(tile_pairs):
+        print(f"[#{idx}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem}")
         # Align the tiles to the same CRS, resolution, and extent
         data1, data2, nodata1, nodata2 = align_tiles(tile1_path, tile2_path, mapinfo1.get('band', 1), mapinfo2.get('band', 1))
         
         # Update the co-occurrence matrix with the current aligned tiles
         cc_matrix = update_co_occurrence_matrix(cc_matrix, data1, data2, [nodata1]+mapinfo1.get('nodatas', []), [nodata2]+mapinfo2.get('nodatas', []))
-        print_progress_bar(idx+1, len(tile_pairs), prefix="[Update Co-occurrence Matrix]")
-    # Maximum likelihood matching
-    mapping1 = cc_matrix.idxmax(axis=1) # find the best match for each class in Map 1
-    mapping2 = cc_matrix.idxmax(axis=0) # find the best match for each class in Map 2
-    # Filter mutual matches were each class is the other's best match
-    mutual_matches = [
-        {
-            f"{mapinfo1['name']}_Class_Code": class1,
-            f"{mapinfo1['name']}_Label": map1_legend.get(class1),
-            f"{mapinfo2['name']}_Class_Code": class2,
-            f"{mapinfo2['name']}_Label": {map2_legend.get(class2)},
-            "Similarity_Score": 0, # Not saved yet
-        }
-        for class1, class2 in mapping1.items() if mapping2[class2] == class1
-    ]
-    
-    #print(f"Maximum likelihood matching result:{mapping}")
-    # update names
+        
+    # save the raw co-occurrence matrix
     cc_matrix.index.name = mapinfo1['name']
     cc_matrix.columns.name = mapinfo2['name']
-    cc_matrix = cc_matrix.rename(index=map1_legend, columns=map2_legend)
+    cc_matrix.rename(index=map1_legend, columns=map2_legend).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_co_occurrence_matrix.csv"))
+    
+    # Normalize the co-occurrence matrices
+    normalized_matrix_map1_to_map2 = normalize_co_occurrence_matrix(cc_matrix, axis=1)  # Normalize rows
+    normalized_matrix_map2_to_map1 = normalize_co_occurrence_matrix(cc_matrix, axis=0)  # Normalize columns
 
+    # Maximum likelihood matching
+    matches_map1_to_map2 = []
+    matches_map2_to_map1 = []
+    map1_class_code_str, map1_class_label_str, map2_class_code_str, map2_class_label_str = f"{mapinfo1['name']}_Class_Code", f"{mapinfo1['name']}_Label", f"{mapinfo2['name']}_Class_Code", f"{mapinfo2['name']}_Label"
+    # For each class in Map 1 (rows), find the class in Map 2 (columns) with the highest normalized co-occurrence
+    for class1 in normalized_matrix_map1_to_map2.index:
+        best_match_class2 = normalized_matrix_map1_to_map2.loc[class1].idxmax()
+        score = normalized_matrix_map1_to_map2.loc[class1, best_match_class2]
+        matches_map1_to_map2.append({
+            map1_class_code_str: class1,
+            map1_class_label_str: map1_legend.get(class1),
+            map2_class_code_str: best_match_class2,
+            map2_class_label_str: map2_legend.get(best_match_class2),
+            'Score': score,
+        })
+    # For each class in Map 2 (columns), find the class in Map 1 (rows) with the highest normalized co-occurrence
+    for class2 in normalized_matrix_map2_to_map1.columns:
+        best_match_class1 = normalized_matrix_map2_to_map1[class2].idxmax()
+        score = normalized_matrix_map2_to_map1.loc[best_match_class1, class2]
+        matches_map2_to_map1.append({
+            map1_class_code_str: best_match_class1,
+            map1_class_label_str: map1_legend.get(best_match_class1),
+            map2_class_code_str: class2,
+            map2_class_label_str: map2_legend.get(class2),
+            'Score': score,
+        })
+
+    # Filter mutual matches were each class is the other's best match
+    mutual_matches = []
+    for minfo1 in matches_map1_to_map2:
+        for minfo2 in matches_map2_to_map1:
+            if minfo1[map1_class_code_str] == minfo2[map1_class_code_str] and minfo1[map2_class_code_str] == minfo2[map2_class_code_str]:
+                mutual_matches.append({
+                    map1_class_code_str: minfo1[map1_class_code_str],
+                    map1_class_label_str: minfo1[map1_class_label_str],
+                    map2_class_code_str: minfo1[map2_class_code_str],
+                    map2_class_label_str: minfo1[map2_class_code_str],
+                    f'Score ({mapinfo1['name']}-{mapinfo2['name']})': minfo1['Score'],
+                    f'Score ({mapinfo2['name']}-{mapinfo1['name']})': minfo2['Score'],
+                })
+                
     # save result
-    make_sure_dir_exist(save_dir)
-    cc_matrix.to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_co_occurrence_matrix.csv"))
-    
-    mapping_df = pd.DataFrame({
-        mapinfo1['name']: mapping1.index.map(map1_legend),
-        f"matched_{mapinfo2['name']}": mapping1.map(map2_legend),
-    })
-    #print(f"Legend Mapping based on the maximum likelihood is : {mapping_df}")
-    mapping_df.to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_mapping_result_ccm.csv"), index=False)
-    
-    mapping_df = pd.DataFrame({
-        mapinfo2['name']: mapping2.index.map(map2_legend),
-        f"matched_{mapinfo1['name']}": mapping2.map(map1_legend),
-    })
-    #print(f"Legend Mapping based on the maximum likelihood is (Reversed): {mapping_df}")
-    mapping_df.to_csv(os.path.join(save_dir, f"{mapinfo2['name']}_{mapinfo1['name']}_mapping_result_ccm.csv"), index=False)
-    # mutual result
-    pd.DataFrame(mutual_matches).to_csv(os.path.join(save_dir, f"{mapinfo2['name']}_{mapinfo1['name']}_mut_mapping_result_ccm.csv"), index=False)
+    # Save individual best matches to CSV
+    pd.DataFrame(matches_map1_to_map2).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_mapping_result_com.csv"), index=False)
+    pd.DataFrame(matches_map2_to_map1).to_csv(os.path.join(save_dir, f"{mapinfo2['name']}_{mapinfo1['name']}_mapping_result_com.csv"), index=False)
+
+    # Save mutual matches to CSV
+    pd.DataFrame(mutual_matches).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_mut_mapping_result_com.csv"), index=False)
 
     return mutual_matches
 
