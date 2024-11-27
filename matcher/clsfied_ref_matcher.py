@@ -19,6 +19,7 @@ from config import consts
 def crs_transformation(df, dst_crs):
     #get unique values of EPSG
     unique_epsg=(df['crs'].unique())
+    print(f"[CRS Transformation] Unique Epsg: {unique_epsg}")
 
     #create empty dataframe for storing values after crs transformation
     df_new=gpd.GeoDataFrame()
@@ -50,7 +51,7 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
         dst_file (str, optional): path of the output gpkg file if needed. None means that this file will not be generated. Defaults to None.
         dst_crs (str, optional): define what will be the destination crs of bounding box of the tiles because most of the dataset has different crs. Defaults to "EPSG:4326".
     """    
-    
+    print(f"[Config of classified_reference_matcher] clsfied_data_dir={clsfied_data_dir}; ref_data_dir={ref_data_dir};")
     #df1 = df1.set_geometry('geometry')
     #create empty list where to save crs of each tile
     crss=[]
@@ -71,7 +72,7 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
     #print(df1.loc[0])
     # crs transoformation
     df1_wgs84 = crs_transformation(df1, dst_crs)
-    #print("=====>", df1.columns, '====>', df1_wgs84.columns)
+    #print("=====>", df1.columns, '====>', df1_wgs84.columns, "with crs ", dst_crs)
     df1_wgs84=df1_wgs84.set_geometry(geo_column_name)
     print(df1_wgs84)
     #df1_wgs84.to_file(Dst_File, layer=Dst_File.split("/")[-1][0:-5], driver="GPKG")

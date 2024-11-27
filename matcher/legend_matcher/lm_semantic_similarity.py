@@ -10,8 +10,8 @@ from colorama import Fore, Style
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from lm_utils import global_matching_consensus_graph_based
-from lm_config import *
+from lm_utils import global_matching_consensus_graph_based, parse_args
+import lm_config as lmcfg
 
 from utils.timing import timing
 from utils.path import make_sure_dir_exist
@@ -101,10 +101,6 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                     if (class1[map1_class_code_str] == class2[map1_class_code_str] and
                         class1[map2_class_code_str] == class2[map2_class_code_str])
                 ]
-                
-                #print(map1_best_matches)
-                #print(map2_best_matches)
-                #print(mutual_matches)
 
                 # Save individual best matches to CSV
                 pd.DataFrame(map1_best_matches).to_csv(os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mapping_result_sas.csv"), index=False)
@@ -129,5 +125,8 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
     print("Global Matchings:\n", global_matchings)
 
 if __name__ == '__main__':
-    map_list = [m for m in Map_List if m.get('tif_dir')]
-    lm_based_on_semantic_affinity_scores(map_list, SS_Result_Dir, model_name=STModel_Name)
+    args = parse_args()
+    lmcfg.init_config(args.config)
+    print(f"Is config init? {lmcfg.Is_Config_Initiated}\nBase Data Path: {lmcfg.Map_Data_Base_Dir}")
+    map_list = [m for m in lmcfg.Map_List if m.get('tif_dir')]
+    lm_based_on_semantic_affinity_scores(map_list, lmcfg.SS_Result_Dir, model_name=lmcfg.STModel_Name)

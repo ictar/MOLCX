@@ -12,10 +12,11 @@ from utils.path import make_sure_dir_exist
 from utils.raster import align_tiles
 from utils.process_bar import print_progress_bar
 
-from lm_utils import global_matching_consensus_graph_based, load_legends
-from lm_config import *
+from lm_utils import global_matching_consensus_graph_based, load_legends, parse_args
+import lm_config as lmcfg
 
-def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_values2, chunk_size=1024):
+CHUNK_SIZE = os.environ.get('LM_CHUNK_SIZE', 2**15)
+def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_values2, chunk_size=CHUNK_SIZE):
     """
     Updates the co-occurrence matrix for two aligned tiles, considering multiple nodata values.
     
@@ -40,6 +41,8 @@ def update_co_occurrence_matrix(cc_matrix, data1, data2, nodata_values1, nodata_
     # Get the shape of the tiles
     rows, cols = data1.shape
     # Process tiles in chunks
+    if chunk_size <= 0:
+        chunk_size = rows
     idx, total = 0, (rows//chunk_size)*(cols//chunk_size)
     for row_start in range(0, rows, chunk_size):
         for col_start in range(0, cols, chunk_size):
@@ -103,15 +106,16 @@ def normalize_co_occurrence_matrix(co_occurrence_matrix, axis=0):
 def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
     make_sure_dir_exist(save_dir)
     # load all tifs  in tow mapsets and generate a list of matching pair
-    tile_match_df = classified_reference_matcher(mapinfo1['tif_dir'], mapinfo2['tif_dir'], dst_csv=None, dst_file=None, clsfied_column_name=f'{mapinfo1['name']}_location', geo_column_name='geometry', ref_column_name=f'{mapinfo2['name']}_location')
-    tile_pairs = list(zip(tile_match_df[f'{mapinfo1['name']}_location'], tile_match_df[f'{mapinfo2['name']}_location']))
+    mapname1, mapname2 = mapinfo1['name'], mapinfo2['name']
+    tile_match_df = classified_reference_matcher(mapinfo1['tif_dir'], mapinfo2['tif_dir'], dst_csv=None, dst_file=None, clsfied_column_name=f"{mapname1}_location", geo_column_name='geometry', ref_column_name=f"{mapname2}_location")
+    tile_pairs = list(zip(tile_match_df[f"{mapname1}_location"], tile_match_df[f"{mapname2}_location"]))
     map1_legend = load_legends(mapinfo1["legend_path"])
     map2_legend = load_legends(mapinfo2["legend_path"])
 
-    print(f"Calculating Co-occurrence between Map ({mapinfo1['name']}) and Map ({mapinfo2['name']}):")
+    print(f"Calculating Co-occurrence between Map ({mapname1}) and Map ({mapname2}):")
     cc_matrix = pd.DataFrame()
     for idx, (tile1_path, tile2_path) in enumerate(tile_pairs):
-        print(f"[#{idx}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem}")
+        print(f"[#{idx}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem} (chunk_size={CHUNK_SIZE})")
         # Align the tiles to the same CRS, resolution, and extent
         data1, data2, nodata1, nodata2 = align_tiles(tile1_path, tile2_path, mapinfo1.get('band', 1), mapinfo2.get('band', 1))
         
@@ -119,9 +123,9 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
         cc_matrix = update_co_occurrence_matrix(cc_matrix, data1, data2, [nodata1]+mapinfo1.get('nodatas', []), [nodata2]+mapinfo2.get('nodatas', []))
         
     # save the raw co-occurrence matrix
-    cc_matrix.index.name = mapinfo1['name']
-    cc_matrix.columns.name = mapinfo2['name']
-    cc_matrix.rename(index=map1_legend, columns=map2_legend).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_co_occurrence_matrix.csv"))
+    cc_matrix.index.name = mapname1
+    cc_matrix.columns.name = mapname2
+    cc_matrix.rename(index=map1_legend, columns=map2_legend).to_csv(os.path.join(save_dir, f"{mapname1}_{mapname2}_co_occurrence_matrix.csv"))
     
     # Normalize the co-occurrence matrices
     normalized_matrix_map1_to_map2 = normalize_co_occurrence_matrix(cc_matrix, axis=1)  # Normalize rows
@@ -130,7 +134,7 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
     # Maximum likelihood matching
     matches_map1_to_map2 = []
     matches_map2_to_map1 = []
-    map1_class_code_str, map1_class_label_str, map2_class_code_str, map2_class_label_str = f"{mapinfo1['name']}_Class_Code", f"{mapinfo1['name']}_Label", f"{mapinfo2['name']}_Class_Code", f"{mapinfo2['name']}_Label"
+    map1_class_code_str, map1_class_label_str, map2_class_code_str, map2_class_label_str = f"{mapname1}_Class_Code", f"{mapname1}_Label", f"{mapname2}_Class_Code", f"{mapname2}_Label"
     # For each class in Map 1 (rows), find the class in Map 2 (columns) with the highest normalized co-occurrence
     for class1 in normalized_matrix_map1_to_map2.index:
         best_match_class2 = normalized_matrix_map1_to_map2.loc[class1].idxmax()
@@ -164,17 +168,17 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir):
                     map1_class_label_str: minfo1[map1_class_label_str],
                     map2_class_code_str: minfo1[map2_class_code_str],
                     map2_class_label_str: minfo1[map2_class_code_str],
-                    f'Score ({mapinfo1['name']}-{mapinfo2['name']})': minfo1['Score'],
-                    f'Score ({mapinfo2['name']}-{mapinfo1['name']})': minfo2['Score'],
+                    f'Score ({mapname1}-{mapname2})': minfo1['Score'],
+                    f'Score ({mapname2}-{mapname1})': minfo2['Score'],
                 })
                 
     # save result
     # Save individual best matches to CSV
-    pd.DataFrame(matches_map1_to_map2).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_mapping_result_com.csv"), index=False)
-    pd.DataFrame(matches_map2_to_map1).to_csv(os.path.join(save_dir, f"{mapinfo2['name']}_{mapinfo1['name']}_mapping_result_com.csv"), index=False)
+    pd.DataFrame(matches_map1_to_map2).to_csv(os.path.join(save_dir, f"{mapname1}_{mapname2}_mapping_result_com.csv"), index=False)
+    pd.DataFrame(matches_map2_to_map1).to_csv(os.path.join(save_dir, f"{mapname2}_{mapname1}_mapping_result_com.csv"), index=False)
 
     # Save mutual matches to CSV
-    pd.DataFrame(mutual_matches).to_csv(os.path.join(save_dir, f"{mapinfo1['name']}_{mapinfo2['name']}_mut_mapping_result_com.csv"), index=False)
+    pd.DataFrame(mutual_matches).to_csv(os.path.join(save_dir, f"{mapname1}_{mapname2}_mut_mapping_result_com.csv"), index=False)
 
     return mutual_matches
 
@@ -204,5 +208,7 @@ def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir):
     )
  
 if __name__ == '__main__':
-    map_list = [m for m in Map_List if m.get('tif_dir')]
-    legends_matcher_based_on_cooccurrence_matrix(map_list, CM_Result_Dir)
+    args = parse_args()
+    lmcfg.init_config(args.config)
+    map_list = [m for m in lmcfg.Map_List if m.get('tif_dir')]
+    legends_matcher_based_on_cooccurrence_matrix(map_list, lmcfg.CM_Result_Dir)

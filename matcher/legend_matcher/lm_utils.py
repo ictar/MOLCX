@@ -54,3 +54,8 @@ def global_matching_consensus_graph_based(pairwise_matches, output_graph_file, o
     print(f"Global matching consensus saved as {output_graph_file} and {output_csv_file}")
     return global_matching_df
  
+import argparse
+def parse_args():
+    parser = argparse.ArgumentParser(description="Initialize config with a YAML file.")
+    parser.add_argument("--config", type=str, required=True, help="Path to the YAML file")
+    return parser.parse_args()

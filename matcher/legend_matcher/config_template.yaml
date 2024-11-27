@@ -1,0 +1,98 @@
+Base_Result_Dir: ./result
+CM_Result_Dir: ./result\cm_result\Africa
+Map_Data_Base_Dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019
+Map_Legend_Base_Dir: ''
+Map_List:
+- legend_path: AUE\AUE_legend.csv
+  name: AUE
+  tif_dir: ''
+- legend_path: Dynamic World\DW_legend.csv
+  name: DW
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\DynamicWorld_2019
+- legend_path: ESA WorldCover\ESA_WC_legend.csv
+  name: ESA_WC
+  tif_dir: ''
+- legend_path: ESA-DUE-GlobPermafrost\ESA-DUE-GlobPermafrost_legend.csv
+  name: ESA-DUE-GlobPermafrost
+  tif_dir: ''
+- legend_path: ESRI 10m Annual Land Use Land Cover\ESRI_Annual_LULC_legend.csv
+  name: ESRI_Annual_LULC
+  nodatas:
+  - 10
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\ESRI_Annual_LULC_2019
+- legend_path: FNF\FNF_legend.csv
+  name: FNF
+  tif_dir: ''
+- legend_path: FNF\FNF4_legend.csv
+  name: FNF4
+  nodatas:
+  - 0
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\FNF4_2019
+- legend_path: FROM_GLC\FROM_GLC_2010_legend.csv
+  name: FROM_GLC_2010
+  tif_dir: ''
+- legend_path: FROM_GLC\FROM_GLC_2015_legend.csv
+  name: FROM_GLC_2015
+  tif_dir: ''
+- legend_path: FROM_GLC\FROM_GLC_2017_legend.csv
+  name: FROM_GLC_2017
+  tif_dir: ''
+- legend_path: GHS BU\GHS_BU_legend.csv
+  name: GHS_BU
+  tif_dir: ''
+- legend_path: GHS BU\GHS_BU_GLOBE_R2023A_legend.csv
+  name: GHS_BU_GLOBE_R2023A
+  tif_dir: ''
+- legend_path: GISD30\GISD30_legend.csv
+  name: GISD30
+  nodatas:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\GISD30_2019
+- legend_path: GL30\GL30_legend.csv
+  name: GL30
+  nodatas:
+  - 0
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\GL30_2019
+- legend_path: GLanCE\GLanCE_legend.csv
+  name: GLanCE
+  tif_dir: ''
+- band: 20
+  legend_path: GLC_FCS30\GLC_FCS30_legend.csv
+  name: GLC_FCS30
+  nodatas:
+  - 0
+  - 255
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\GLC_FCS30D_2019
+- legend_path: Global Forest Cover\GFC_legend.csv
+  name: GFC
+  tif_dir: ''
+- legend_path: GSW\GSW_legend.csv
+  name: GSW
+  nodatas:
+  - 0
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\GSW_Yearly_2019
+- legend_path: GUF\GUF_legend.csv
+  name: GUF
+  tif_dir: ''
+- legend_path: GWL_FCS30\GWL_FCS30_legend.csv
+  name: GWL_FCS30
+  tif_dir: ''
+- legend_path: Hansen Global Forest Change\HansenGFC_legend.csv
+  name: HansenGFC
+  tif_dir: ''
+- legend_path: TerraClass\TerraClass_legend.csv
+  name: TerraClass
+  tif_dir: ''
+- legend_path: WSF\WSF_legend.csv
+  name: WSF
+  tif_dir: D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Existing_products\Africa\2019\WSF_2019
+REGION: Africa
+SS_Result_Dir: ./result\ss_result\Model_all-MiniLM-L12-v2
+STModel_Name: sentence-transformers/all-MiniLM-L12-v2
+YEAR: 2019

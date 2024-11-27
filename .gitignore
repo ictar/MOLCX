@@ -322,3 +322,5 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 matcher/legend_matcher/result
+matcher/legend_matcher/yaml
+matcher/legend_matcher/slurm
