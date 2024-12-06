@@ -59,3 +59,4 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Initialize config with a YAML file.")
     parser.add_argument("--config", type=str, required=True, help="Path to the YAML file")
     return parser.parse_args()
+

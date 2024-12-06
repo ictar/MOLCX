@@ -96,3 +96,4 @@ REGION: Africa
 SS_Result_Dir: ./result\ss_result\Model_all-MiniLM-L12-v2
 STModel_Name: sentence-transformers/all-MiniLM-L12-v2
 YEAR: 2019
+CM_Env_Mode: grass

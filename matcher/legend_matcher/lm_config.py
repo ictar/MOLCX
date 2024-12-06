@@ -1,5 +1,6 @@
 import os
 import yaml
+import pathlib
 
 Is_Config_Initiated = False
 Map_Legend_Base_Dir = ''
@@ -11,6 +12,7 @@ Map_List = []
 Base_Result_Dir = ''
 # For method 1, based on co-occurrence matrix
 CM_Result_Dir = ""
+CM_Env_Mode = 'RAW'
 
 # For method 2, based on semantic similarity
 STModel_Name = 'sentence-transformers/all-MiniLM-L12-v2'
@@ -46,13 +48,31 @@ def init_config(conf_path):
             item['tif_dir'] = os.path.join(Map_Data_Base_Dir, item['tif_dir'])
         Map_List.append(item)
     # handle process config
-    global STModel_Name
+    global STModel_Name, CM_Env_Mode
     STModel_Name = yconf.get('STModel_Name', STModel_Name)
+    CM_Env_Mode = yconf.get('CM_Env_Mode', CM_Env_Mode).upper()
     # handle output
     global Base_Result_Dir, CM_Result_Dir, SS_Result_Dir
     Base_Result_Dir = yconf.get('Base_Result_Dir', '')
-    CM_Result_Dir = os.path.join(Base_Result_Dir, "cm_result", REGION)
+    CM_Result_Dir = os.path.join(Base_Result_Dir, "cm_result", CM_Env_Mode, REGION)
     SS_Result_Dir = os.path.join(Base_Result_Dir, "ss_result", "Model_"+STModel_Name.split('/')[-1])
+    
+    # set grass env
+    
     
     print(f"Initiate Configuration Finished!")
     Is_Config_Initiated = True
+    
+    # save configuration
+    dump_config()
+    
+def dump_config():
+    gvars = {k: v for k, v in globals().items() if not k.startswith("_") and k not in ('os', 'yaml', 'pathlib', 'load_config', 'init_config', 'dump_config')}
+    if CM_Result_Dir:
+        pathlib.Path(CM_Result_Dir).mkdir(parents=True, exist_ok=True)
+        with open(os.path.join(CM_Result_Dir, "config.yaml"), 'w') as f:
+            yaml.dump(gvars, f, default_flow_style=False, allow_unicode=True)
+    if SS_Result_Dir:
+        pathlib.Path(SS_Result_Dir).mkdir(parents=True, exist_ok=True)
+        with open(os.path.join(SS_Result_Dir, "config.yaml"), 'w') as f:
+            yaml.dump(gvars, f, default_flow_style=False, allow_unicode=True)

@@ -1,7 +1,7 @@
 import os, sys, io
 import unittest
 
-from legend_matcher import legends_matcher_based_on_cooccurence_matrix, legend_matcher_based_on_semantic_affinity_scores
+from MOLCAP.matcher.legend_matcher_depre import legends_matcher_based_on_cooccurence_matrix, legend_matcher_based_on_semantic_affinity_scores
 from utils.path import make_sure_dir_exist
 from utils import compare
 from config import consts
