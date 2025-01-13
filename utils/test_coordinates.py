@@ -15,6 +15,10 @@ class CoordinatesTest(unittest.TestCase):
         for key, val in ranges_map.items():
             res = coordinates.coordinate_range_to_bounding_box(*val)
             print(f"For {key}, bounding box is {json.dumps(res)}")
+
+    def test_get_bounding_box_from_geojson(self):
+        geojson_path = r"/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/ESACCI-HRLC-Ph2-Amazonia_extended_area.geojson"
+        get_bounding_box_from_geojson(geojson_path)
             
 if __name__ == '__main__':
     unittest.main()

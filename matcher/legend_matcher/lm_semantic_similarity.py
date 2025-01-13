@@ -107,7 +107,9 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                 pd.DataFrame(map2_best_matches).to_csv(os.path.join(res_dir, f"{map2['name']}_{map1['name']}_mapping_result_sas.csv"), index=False)
 
                 # Save mutual matches to CSV
-                pd.DataFrame(mutual_matches).to_csv(os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mut_mapping_result_sas.csv"), index=False)
+                #20250113 Fix: handle empty mutual matches
+                mutual_matches_df = pd.DataFrame(mutual_matches, columns=[map1_class_code_str, map1_label_str, map2_class_code_str, map2_label_str, f'Score ({map1['name']}-{map2['name']})', f'Score ({map2['name']}-{map1['name']})'])
+                mutual_matches_df.to_csv(os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mut_mapping_result_sas.csv"), index=False)
 
                 pairwise_matches[(map1['name'], map2['name'])] = mutual_matches
             except Exception as e:

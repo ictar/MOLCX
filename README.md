@@ -1,6 +1,6 @@
 
 
-
+# Introduction
 ## Download
 Mutiple Downloaders are implementaion
 - Basic
@@ -18,6 +18,10 @@ python .\downloader.py -f "WorldCover_Africa_download_links.csv" -o "Existing_pr
 # download dataset hosted in GEE
 # dwonload DynamicWolrd whose information are specified in "DynamicWorld_Africa_download_links.csv", to the folder "Existing_products", giving the authentication file "cci-hrlc-ph2-benchmarking-f54c633a7075.json"
 python .\downloader.py -f "DynamicWorld_Africa_download_links.csv" -o "Existing_products" -k "cci-hrlc-ph2-benchmarking-f54c633a7075.json"
+
+# download dataset with request header set
+export GL30_Headers=""
+python .\downloader.py -f "GL30_Africa_download_links.csv" -o "Existing_products"
 ```
 
 ## Matcher
@@ -34,7 +38,6 @@ python .\matcher\aoi_dataset_matcher.py "Used_Maps.yaml" * * false "Existing_pro
 ```
 ### Legend Matcher
 #### Idea
-
 Legend matching based on the co-occurrence matrix between two maps.
 > A co-occurrence matrix is a two-dimensional matrix where each element represents the frequency of occurrence of the same classification pairs in different maps.
 
@@ -48,8 +51,22 @@ Steps:
 
 #### Usage
 
+
 ## Map Generator
 
 ### MOLCA
 
 ### MOLCAP
+
+# How to run in CINECA
+
+## Using GRASS GIS
+1. Install grass gis
+```
+
+```
+2. Create a new grass data location
+3. Upload scripts to CINECA
+4. Upload required data to CINECA
+5. Write a job (a `.slurm` script)
+6. Submit a job

@@ -84,14 +84,15 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
         ccm.columns.name = mapname2
         ccm = ccm.rename(index=map1_legend, columns=map2_legend)
         ccm.to_csv(cc_matrix_path)
+        # the progress should be saved in the last
         with open(progress_path, 'w') as f:
             json.dump(list(completed_tiles), f)
         
     for idx, (tile1_path, tile2_path) in enumerate(tile_pairs):
-        print(f"[#{idx}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem} (chunk_size={CHUNK_SIZE})")
+        print(f"[#{idx+1}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem} (chunk_size={CHUNK_SIZE})")
         try:
             # skip tiles that have already been processed
-            tile_pair = f"{tile1_path}_{tile2_path}"
+            tile_pair = f"{Path(tile1_path).name}_{Path(tile2_path).name}"
             if tile_pair in completed_tiles:
                 print("They have already been processed last time!")
                 continue
@@ -115,7 +116,9 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
     matches_map2_to_map1 = []
     map1_class_code_str, map1_class_label_str, map2_class_code_str, map2_class_label_str = f"{mapname1}_Class_Code", f"{mapname1}_Label", f"{mapname2}_Class_Code", f"{mapname2}_Label"
     # For each class in Map 1 (rows), find the class in Map 2 (columns) with the highest normalized co-occurrence
+    #print(f"[DEBUG]Normalized matrix: {normalized_matrix_map1_to_map2}")
     for class1 in normalized_matrix_map1_to_map2.index:
+        #print(f"For class1 {class1}: {normalized_matrix_map1_to_map2.loc[class1]}\nbest_match_class2: {normalized_matrix_map1_to_map2.loc[class1].idxmax()}")
         best_match_class2 = normalized_matrix_map1_to_map2.loc[class1].idxmax()
         score = normalized_matrix_map1_to_map2.loc[class1, best_match_class2]
         matches_map1_to_map2.append({
@@ -126,7 +129,9 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
             'Score': score,
         })
     # For each class in Map 2 (columns), find the class in Map 1 (rows) with the highest normalized co-occurrence
+    #print(f"[DEBUG]Normalized matrix: {normalized_matrix_map2_to_map1}\nColumns:{normalized_matrix_map2_to_map1.columns}")
     for class2 in normalized_matrix_map2_to_map1.columns:
+        #print(f"For class2 {class2}: {normalized_matrix_map2_to_map1[class2]}\nbest_match_class1: {normalized_matrix_map2_to_map1[class2].idxmax()}")
         best_match_class1 = normalized_matrix_map2_to_map1[class2].idxmax()
         score = normalized_matrix_map2_to_map1.loc[best_match_class1, class2]
         matches_map2_to_map1.append({
@@ -145,8 +150,8 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
                 mutual_matches.append({
                     map1_class_code_str: minfo1[map1_class_code_str],
                     map1_class_label_str: minfo1[map1_class_label_str],
-                    map2_class_code_str: minfo1[map2_class_code_str],
-                    map2_class_label_str: minfo1[map1_class_label_str],
+                    map2_class_code_str: minfo2[map2_class_code_str],
+                    map2_class_label_str: minfo2[map2_class_label_str],
                     f'Score ({mapname1}-{mapname2})': minfo1['Score'],
                     f'Score ({mapname2}-{mapname1})': minfo2['Score'],
                 })
@@ -187,8 +192,38 @@ def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir, cal_env_mode
     )
  
 
+@only_timing
+def legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, res_dir, specif_maps, cal_env_mode='RAW'):
+    """matching lenged between multiple LULC maps based on co-occurrence matrix
+
+    Args:
+        map_list (list): list of map info, including map name, map tif path, map legend path and map nodata list
+    """
+    print(f"""Legend Matcher based on Co-occurrence matrix using total {len(map_list)} maps, with calculation mode {cal_env_mode}. Results will be saved to {res_dir}""")
+    cal_cocm_2tile_func = CM_Env_Mode_Funcs.get(cal_env_mode, CM_Env_Mode_Funcs['RAW'])
+    # Dictionary to store pairwise matches
+    pairwise_matches = {}
+    num_maps = len(map_list)
+    # calculate the cooccurrence matrix for each pair and find the max links
+    for i in range(num_maps):
+        for j in range(i+1, num_maps):
+            map1, map2 = map_list[i], map_list[j]
+            if map1['name'] not in specif_maps and  map2['name'] not in specif_maps:
+                print(f"Skip {map1['name']} and {map2['name']}")
+                continue
+            # Perform bidirectional matching
+            pairwise_matches[(map1['name'], map2['name'])] = lm_cocm_between_two_mapset(map1, map2, res_dir, cal_cocm_2tile_func)
+            
+    # graph-based matching consensus
+    global_matching_consensus_graph_based(pairwise_matches,
+        os.path.join(res_dir, "legend_matching_graph_ccm.gexf"),
+        os.path.join(res_dir, "global_legend_matching_groups_ccm.csv")
+    )
+ 
+
 if __name__ == '__main__':
     args = parse_args()
     lmcfg.init_config(args.config)
     map_list = [m for m in lmcfg.Map_List if m.get('tif_dir')]
-    legends_matcher_based_on_cooccurrence_matrix(map_list, lmcfg.CM_Result_Dir, lmcfg.CM_Env_Mode)
+    #legends_matcher_based_on_cooccurrence_matrix(map_list, lmcfg.CM_Result_Dir, lmcfg.CM_Env_Mode)
+    legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, lmcfg.CM_Result_Dir, ['GL30'], lmcfg.CM_Env_Mode)

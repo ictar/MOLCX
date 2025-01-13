@@ -19,6 +19,10 @@ STModel_Name = 'sentence-transformers/all-MiniLM-L12-v2'
 #STModel_Name = 'sentence-transformers/all-mpnet-base-v2'
 SS_Result_Dir = ""
 
+# Sampling
+Samples_File = ""
+Samples_Dir = ""
+
 def load_config(conf_path):
     print(f"Loading config: {conf_path}")
     with open(conf_path, 'r') as f:
@@ -57,7 +61,10 @@ def init_config(conf_path):
     CM_Result_Dir = os.path.join(Base_Result_Dir, "cm_result", CM_Env_Mode, REGION)
     SS_Result_Dir = os.path.join(Base_Result_Dir, "ss_result", "Model_"+STModel_Name.split('/')[-1])
     
-    # set grass env
+    # handle sample
+    global Samples_File, Samples_Dir
+    Samples_File = yconf.get('Samples_File', '')
+    Samples_Dir = os.path.join(Base_Result_Dir, "samples")
     
     
     print(f"Initiate Configuration Finished!")

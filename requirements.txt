@@ -10,3 +10,7 @@ geemap==0.34.5
 pyproj==3.7.0
 pyyaml==6.0.2
 rarfile==4.2
+networkx==3.4.2
+gdal==3.10
+networkx==3.4.2
+PyYAML==6.0.2

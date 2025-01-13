@@ -40,9 +40,10 @@ class URLDownloader(DatasetDownloader):
         # SET Headers IF PROVIDES
         headers = {}
         if info.get('request_headers'):
-            headers = json.loads(os.environ.get(info['request_headers'], ""))
+            #print(f"[DEBUG] env {info['request_headers']}: {os.environ.get(info['request_headers'])}")
+            headers = json.loads(os.environ.get(info['request_headers']))
             
-        #print(f"Request Header: {headers}")
+        #print(f"[DEBUG] Request Header: {headers}")
         return headers
         
     def get_filename_from_resp(self, url, info):
@@ -51,7 +52,7 @@ class URLDownloader(DatasetDownloader):
         response = requests.head(url, headers=headers)
         response.raise_for_status()
         content_disposition = response.headers.get('Content-Disposition')
-        
+        #print(f"[DEBUG] get filename using headers: {headers} result: {response.status_code} | {response.headers}")
         if content_disposition:
             # Split the header to find the part containing 'filename='
             if 'filename=' in content_disposition:
@@ -147,7 +148,7 @@ class URLUnArchiveDownloader(URLDownloader):
      def _filter(self, src_dir, dest_dir, bboxstr):
          ## from aoi to coord ranges
          coord_range = self._bboxstr2coordrange(bboxstr)
-         region_crs = CRS.from_epsg(consts.DEFAULT_CRS)
+         region_crs = CRS.from_epsg(consts.DEFAULT_CRS_EPSG_CODE)
          intersecting_tifs, non_intersecting_tifs, total_coverage = check_intersection(src_dir, coord_range, region_crs)
          # mv used tifs to dest_dir
          for ele in intersecting_tifs:

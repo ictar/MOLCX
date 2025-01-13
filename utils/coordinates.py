@@ -30,3 +30,37 @@ def coordinate_range_to_bounding_box(lat_range, lon_range):
         [min_lon, min_lat]   # Closing the polygon
     ]]
 
+import geopandas as gpd
+# from geojson to bounding box
+def get_bounding_box_from_geojson(geojson_path):
+    # 读取 GeoJSON 文件
+    gdf = gpd.read_file(geojson_path)
+    
+    # 获取边界框
+    bounding_box = gdf.total_bounds
+    
+    # 提取边界框的坐标
+    min_lon, min_lat, max_lon, max_lat = bounding_box
+    
+    return [[
+        [min_lon, min_lat],  # Bottom-left
+        [min_lon, max_lat],  # Top-left
+        [max_lon, max_lat],  # Top-right
+        [max_lon, min_lat],  # Bottom-right
+        [min_lon, min_lat]   # Closing the polygon
+    ]]
+
+import pandas as pd
+from shapely.geometry import Polygon
+def bounding2geojson(lon_min, lat_min, lon_max, lat_max, save_to):
+    # 创建一个包含边界框的多边形
+    bbox_polygon = Polygon([(lon_min, lat_min), (lon_min, lat_max), (lon_max, lat_max), (lon_max, lat_min)])
+    
+    # 创建一个新的 GeoDataFrame 来存储边界框
+    bbox_gdf = gpd.GeoDataFrame(geometry=[bbox_polygon], crs=gdf.crs)
+    
+    # 将新的 GeoDataFrame 追加到原始的 GeoDataFrame 中
+    result_gdf = pd.concat([gdf, bbox_gdf], ignore_index=True)
+    
+    # 将结果写回到 GeoJSON 文件
+    result_gdf.to_file(output_path, driver='GeoJSON')

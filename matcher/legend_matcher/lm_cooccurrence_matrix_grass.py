@@ -27,21 +27,28 @@ def lm_cocm_between_two_tile_grass(cc_matrix, tile1_path, tile2_path, tile1_band
     """
     if cc_matrix is None:
         cc_matrix = pd.DataFrame(dtype=np.float64) # to avoid overflow
-    # import tiffs
+
     imported_tile1 = Path(tile1_path).stem + f"_band{tile1_band}_grass"
     imported_tile2 = Path(tile2_path).stem + f"_band{tile2_band}_grass"
-    safe_import_tif_to_grass(tile1_path, imported_tile1, tile1_band)
-    safe_import_tif_to_grass(tile2_path, imported_tile2, tile2_band)
-
-    # Align the computation region
-    if region:
-        gs.run_command('g.region', raster=imported_tile1, region=region)
-    else:
-        gs.run_command('g.region', raster=imported_tile1)
-
-    # create a cross-map raster with the values of both maps combined
     cross_map_name = f"cross_{imported_tile1}_{imported_tile2}"
-    gs.run_command('r.cross', input=[imported_tile1, imported_tile2], output=cross_map_name, overwrite=True, flags='z')
+    # try to search
+    cross_maps = list(gs.parse_command("g.list", type="raster", pattern=cross_map_name).keys())
+    if len(cross_maps) == 0: # not handle before
+        # import tiffs
+        safe_import_tif_to_grass(tile1_path, imported_tile1, tile1_band)
+        safe_import_tif_to_grass(tile2_path, imported_tile2, tile2_band)
+
+        # Align the computation region
+        if region:
+            gs.run_command('g.region', raster=imported_tile1, region=region)
+        else:
+            gs.run_command('g.region', raster=imported_tile1)
+
+        # create a cross-map raster with the values of both maps combined
+        gs.run_command('r.cross', input=[imported_tile1, imported_tile2], output=cross_map_name, overwrite=True, flags='z')
+    else:
+        print(f"Use exist cross map: {cross_maps}")
+
     # calculate the co-occurence matrix
     stats_output = gs.read_command('r.stats', flags='cln', input=cross_map_name, separator=',')
     print(f"Stats output:", stats_output)
