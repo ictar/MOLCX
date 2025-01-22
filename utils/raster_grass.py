@@ -191,11 +191,6 @@ def align_tiles(tile1_path, tile2_path, tile1_band=1, tile2_band=1):
     return map1_array, map2_array, nodata1, nodata2
 
 
-# merge rasters
-def merge_tiles(input_tiles, output_map):
-    gs.run_command('r.mosaic', input=input_tiles, output=output_map, override=True)
-    print(f"Raster files merged into {output_map}.")
-
 # 提取每个样本点在不同栅格图层中的值
 def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average"):
     gs.run_command('r.sample', input=raster_layer, points=geojson_file, output=output_csv, method=sample_method)

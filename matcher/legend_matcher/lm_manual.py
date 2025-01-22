@@ -38,10 +38,10 @@ def convert_to_mutual_matching(csv_path, save_dir):
            save_path = os.path.join(save_dir, f"{map1}_{map2}_mut_mapping_result_manual.csv")
            subset_df.to_csv(save_path, index=False)
            print(f"save mutual matching result between {map1} and {map2} to {save_path}")
-           
+    
+       
 if __name__ == '__main__':
-    convert_to_mutual_matching(
-        r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\Processing_and_data_descriptions\Legend_matching\ensemble_method\crosswalk\raw\manul_legend_matching_v0.1.csv",
-        r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\Processing_and_data_descriptions\Legend_matching\ensemble_method\crosswalk"
-    )
+    csv_path = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\Processing_and_data_descriptions\Legend_matching\ensemble_method\crosswalk\raw\manul_legend_matching_v0.1.csv"
+    save_dir = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\Processing_and_data_descriptions\Legend_matching\ensemble_method\crosswalk"
+    convert_to_mutual_matching(csv_path, save_dir)
        

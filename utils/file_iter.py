@@ -30,7 +30,7 @@ def list_tif_files(dir):
         #for get filenames
         for fname in files:
             #if filenames end with .tif perform following
-            if fname.endswith(".tif"):
+            if not fname.startswith('.') and fname.endswith(".tif"):
                 #get path to the tile
                 fpath=os.path.join(dir, fname)
                 res.append(fpath)
