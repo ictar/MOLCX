@@ -10,7 +10,7 @@ from clsfied_ref_matcher import classified_reference_matcher
 from utils.timing import only_timing
 from utils.path import make_sure_dir_exist
 
-from lm_utils import global_matching_consensus_graph_based, parse_args, load_legends
+from lm_utils import global_matching_consensus_graph_based, parse_args, load_legends, generate_bidirectional_matches_between_two_map
 import lm_config as lmcfg
 
 from lm_cooccurrence_matrix_raw import lm_cocm_between_two_tile_raw
@@ -45,7 +45,7 @@ def normalize_co_occurrence_matrix(co_occurrence_matrix, axis=0):
     return normalized_matrix
 
 @only_timing
-def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func):
+def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func, skip_cocm_generate=False):
     make_sure_dir_exist(save_dir)
     # load all tifs  in tow mapsets and generate a list of matching pair
     mapname1, mapname2 = mapinfo1['name'], mapinfo2['name']
@@ -70,42 +70,50 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
         except Exception as e:
             print(f"Warning: Failed to load existing co-occurrence matrix. Starting with an empty matrix. Error: {e}")
             cc_matrix = pd.DataFrame()
-    print(f"Initial state of  co-occurrence matrix is {cc_matrix}")
-    # load progress if available
-    progress_path = os.path.join(twomap_result_save_path, f'{mapname1}_{mapname2}_progress.json')
-    completed_tiles = set()
-    if os.path.exists(progress_path):
-        with open(progress_path) as f:
-            completed_tiles = set(json.load(f))
+    print(f"Initial state of co-occurrence matrix is {cc_matrix}")
+    if skip_cocm_generate:
+        print("Skip the generation of co-occurrence matrix")
+    else:
+        # load progress if available
+        progress_path = os.path.join(twomap_result_save_path, f'{mapname1}_{mapname2}_progress.json')
+        completed_tiles = set()
+        if os.path.exists(progress_path):
+            with open(progress_path) as f:
+                completed_tiles = set(json.load(f))
 
-    def save_progress(ccm):
-        """save progress and co-occurrence matrix"""
-        ccm.index.name = mapname1
-        ccm.columns.name = mapname2
-        ccm = ccm.rename(index=map1_legend, columns=map2_legend)
-        ccm.to_csv(cc_matrix_path)
-        # the progress should be saved in the last
-        with open(progress_path, 'w') as f:
-            json.dump(list(completed_tiles), f)
+        def save_progress(ccm):
+            """save progress and co-occurrence matrix"""
+            ccm.index.name = mapname1
+            ccm.columns.name = mapname2
+            ccm = ccm.rename(index=map1_legend, columns=map2_legend)
+            ccm.to_csv(cc_matrix_path)
+            # the progress should be saved in the last
+            with open(progress_path, 'w') as f:
+                json.dump(list(completed_tiles), f)
+            
+        for idx, (tile1_path, tile2_path) in enumerate(tile_pairs):
+            print(f"[#{idx+1}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem} (chunk_size={CHUNK_SIZE})")
+            try:
+                # skip tiles that have already been processed
+                tile_pair = f"{Path(tile1_path).name}_{Path(tile2_path).name}"
+                if tile_pair in completed_tiles:
+                    print("They have already been processed last time!")
+                    continue
+                # calculate for the tile pair
+                cc_matrix = cal_cocm_2tile_func(cc_matrix, tile1_path, tile2_path, mapinfo1.get('band', 1), mapinfo2.get('band', 1),mapinfo1.get('nodatas', []), mapinfo2.get('nodatas', []))
+                # mark this pair as completed
+                completed_tiles.add(tile_pair)
+                print(f"[DEBUG] current co-occurrence matrix is", cc_matrix)
+                save_progress(cc_matrix)
+            except Exception as e:
+                print(f'Error procesesing: {e}')
+                save_progress(cc_matrix)
+                raise
         
-    for idx, (tile1_path, tile2_path) in enumerate(tile_pairs):
-        print(f"[#{idx+1}/{len(tile_pairs)} Handle tile pair] {Path(tile1_path).stem} v.s. {Path(tile2_path).stem} (chunk_size={CHUNK_SIZE})")
-        try:
-            # skip tiles that have already been processed
-            tile_pair = f"{Path(tile1_path).name}_{Path(tile2_path).name}"
-            if tile_pair in completed_tiles:
-                print("They have already been processed last time!")
-                continue
-            # calculate for the tile pair
-            cc_matrix = cal_cocm_2tile_func(cc_matrix, tile1_path, tile2_path, mapinfo1.get('band', 1), mapinfo2.get('band', 1),mapinfo1.get('nodatas', []), mapinfo2.get('nodatas', []))
-            # mark this pair as completed
-            completed_tiles.add(tile_pair)
-            print(f"[DEBUG] current co-occurrence matrix is", cc_matrix)
-            save_progress(cc_matrix)
-        except Exception as e:
-            print(f'Error procesesing: {e}')
-            save_progress(cc_matrix)
-            raise
+    # add in 20250124: drop nodata
+    nodata_indexs = [v for v in cc_matrix.index.values if int(v) in mapinfo1.get('nodatas', [])]
+    nodata_columns = [v for v in cc_matrix.columns.values if int(v) in mapinfo2.get('nodatas', [])]
+    cc_matrix = cc_matrix.drop(index=nodata_indexs, columns=nodata_columns)
     
     # Normalize the co-occurrence matrices
     normalized_matrix_map1_to_map2 = normalize_co_occurrence_matrix(cc_matrix, axis=1)  # Normalize rows
@@ -142,32 +150,22 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
             'Score': score,
         })
 
-    # Filter mutual matches were each class is the other's best match
-    mutual_matches = []
-    for minfo1 in matches_map1_to_map2:
-        for minfo2 in matches_map2_to_map1:
-            if minfo1[map1_class_code_str] == minfo2[map1_class_code_str] and minfo1[map2_class_code_str] == minfo2[map2_class_code_str]:
-                mutual_matches.append({
-                    map1_class_code_str: minfo1[map1_class_code_str],
-                    map1_class_label_str: minfo1[map1_class_label_str],
-                    map2_class_code_str: minfo2[map2_class_code_str],
-                    map2_class_label_str: minfo2[map2_class_label_str],
-                    f'Score ({mapname1}-{mapname2})': minfo1['Score'],
-                    f'Score ({mapname2}-{mapname1})': minfo2['Score'],
-                })
-                
-    # save result
     # Save individual best matches to CSV
-    pd.DataFrame(matches_map1_to_map2).to_csv(os.path.join(save_dir, f"{mapname1}_{mapname2}_mapping_result_com.csv"), index=False)
-    pd.DataFrame(matches_map2_to_map1).to_csv(os.path.join(save_dir, f"{mapname2}_{mapname1}_mapping_result_com.csv"), index=False)
+    AtoB_map_res_path = os.path.join(save_dir, f"{mapname1}_{mapname2}_mapping_result_com.csv")
+    if matches_map1_to_map2: pd.DataFrame(matches_map1_to_map2).to_csv(AtoB_map_res_path, index=False)
+    else: pd.DataFrame(matches_map1_to_map2, columns=[map1_class_code_str, map1_class_label_str, map2_class_code_str, map2_class_label_str, "Score"]).to_csv(AtoB_map_res_path, index=False)
+    
+    BtoA_map_res_path = os.path.join(save_dir, f"{mapname2}_{mapname1}_mapping_result_com.csv")
+    if matches_map2_to_map1: pd.DataFrame(matches_map2_to_map1).to_csv(BtoA_map_res_path, index=False)
+    else: pd.DataFrame(matches_map2_to_map1, columns=[map2_class_code_str, map2_class_label_str, map1_class_code_str, map1_class_label_str, "Score"]).to_csv(BtoA_map_res_path, index=False)
+    
+     # bidirectional matches
+    bi_matches_df = generate_bidirectional_matches_between_two_map(AtoB_map_res_path, BtoA_map_res_path, mapname1, mapname2, os.path.join(save_dir, f"{mapname1}_{mapname2}_mut_mapping_result_com.csv"))
 
-    # Save mutual matches to CSV
-    pd.DataFrame(mutual_matches).to_csv(os.path.join(save_dir, f"{mapname1}_{mapname2}_mut_mapping_result_com.csv"), index=False)
-
-    return mutual_matches
+    return bi_matches_df.to_dict('records')
 
 @only_timing
-def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir, cal_env_mode='RAW'):
+def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir, skip_cocm_generate, cal_env_mode='RAW'):
     """matching lenged between multiple LULC maps based on co-occurrence matrix
 
     Args:
@@ -183,7 +181,7 @@ def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir, cal_env_mode
         for j in range(i+1, num_maps):
             map1, map2 = map_list[i], map_list[j]
             # Perform bidirectional matching
-            pairwise_matches[(map1['name'], map2['name'])] = lm_cocm_between_two_mapset(map1, map2, res_dir, cal_cocm_2tile_func)
+            pairwise_matches[(map1['name'], map2['name'])] = lm_cocm_between_two_mapset(map1, map2, res_dir, cal_cocm_2tile_func, skip_cocm_generate)
             
     # graph-based matching consensus
     global_matching_consensus_graph_based(pairwise_matches,
@@ -193,7 +191,7 @@ def legends_matcher_based_on_cooccurrence_matrix(map_list, res_dir, cal_env_mode
  
 
 @only_timing
-def legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, res_dir, specif_maps, cal_env_mode='RAW'):
+def legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, res_dir, specif_maps, skip_cocm_generate, cal_env_mode='RAW'):
     """matching lenged between multiple LULC maps based on co-occurrence matrix
 
     Args:
@@ -212,7 +210,7 @@ def legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, res_dir, 
                 print(f"Skip {map1['name']} and {map2['name']}")
                 continue
             # Perform bidirectional matching
-            pairwise_matches[(map1['name'], map2['name'])] = lm_cocm_between_two_mapset(map1, map2, res_dir, cal_cocm_2tile_func)
+            pairwise_matches[(map1['name'], map2['name'])] = lm_cocm_between_two_mapset(map1, map2, res_dir, cal_cocm_2tile_func, skip_cocm_generate)
             
     # graph-based matching consensus
     global_matching_consensus_graph_based(pairwise_matches,
@@ -225,5 +223,6 @@ if __name__ == '__main__':
     args = parse_args()
     lmcfg.init_config(args.config)
     map_list = [m for m in lmcfg.Map_List if m.get('tif_dir')]
-    #legends_matcher_based_on_cooccurrence_matrix(map_list, lmcfg.CM_Result_Dir, lmcfg.CM_Env_Mode)
-    legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, lmcfg.CM_Result_Dir, ['GL30'], lmcfg.CM_Env_Mode)
+    skip_cocm_generate = True
+    legends_matcher_based_on_cooccurrence_matrix(map_list, lmcfg.CM_Result_Dir, skip_cocm_generate, lmcfg.CM_Env_Mode)
+    #legends_matcher_based_on_cooccurrence_matrix_specif_maps(map_list, lmcfg.CM_Result_Dir, ['GL30'], skip_cocm_generate, lmcfg.CM_Env_Mode)

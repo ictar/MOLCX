@@ -19,11 +19,65 @@ def calculate_component_weight(component, graph):
         total_weight += graph[u][v]['weight']
     return total_weight 
 
-def show_graph_components(components):
+def show_graph_components(graph, components):
     for i, component in enumerate(components):
-        print(f"Component {i + 1}: {component}")
+        print(f"Component {i + 1}: {component}. Weight: {calculate_component_weight(component, graph)}. Is it a complete graph? {is_fully_connected(component, graph)}")
     
-def strict_mode(match_file_paths, score_threshold = 0.5, save_to=None):
+def is_fully_connected(component, graph):
+    subgraph = graph.subgraph(component)
+    n = len(component)
+    for node in subgraph.nodes:
+        if subgraph.degree[node] != n - 1:  # 完全连通图的度数为 n-1
+            return False
+    return True
+
+# 拆分非完全连通分量
+def split_into_subcomponents(graph, node_groups):
+    """
+    将图的连通分量拆分为满足条件的子连通分量，且保证输出稳定。
+    
+    参数：
+    - graph: NetworkX 图对象。
+    - node_groups: dict，节点到组的映射，例如 {1: 'A', 2: 'A', 3: 'B', 4: 'C'}。
+    
+    返回：
+    - subcomponents: list，每个元素是一个子连通分量的节点集合。
+    """
+    subcomponents = []
+    visited_nodes = set()  # 用于记录已访问的节点
+    edges = sorted(graph.edges())  # 对边按节点编号排序，保证稳定性
+
+    # 遍历每条边
+    for u, v in edges:
+        if u in visited_nodes and v in visited_nodes:
+            continue  # 跳过已经处理过的节点
+
+        # 创建一个初始子连通分量
+        current_subcomponent = {u, v}
+        visited_nodes.add(u)
+        visited_nodes.add(v)
+        visited_groups = {node_groups[u], node_groups[v]}
+
+        # 尝试扩展子连通分量，确保节点来自不同组
+        queue = sorted(current_subcomponent)  # 使用队列进行广度优先搜索
+        while queue:
+            node = queue.pop(0)
+            for neighbor in sorted(graph.neighbors(node)):  # 按升序扩展邻居
+                if (
+                    neighbor not in current_subcomponent
+                    and node_groups[neighbor] not in visited_groups
+                ):
+                    current_subcomponent.add(neighbor)
+                    visited_nodes.add(neighbor)
+                    visited_groups.add(node_groups[neighbor])
+                    queue.append(neighbor)
+
+        # 添加当前子连通分量
+        subcomponents.append(current_subcomponent)
+
+    return subcomponents
+
+def integration_N_matches(match_file_paths, score_threshold = 0.5, save_to=None):
     """Infer global legend match among N maps.
 
     Args:
@@ -66,10 +120,18 @@ def strict_mode(match_file_paths, score_threshold = 0.5, save_to=None):
          
     #save the graph
     if save_to: nx.write_gexf(G, save_to.replace('csv', 'gexf'))
+    
+    # set map name for each node
+    node_groups = {}
+    for node in G.nodes:
+        parts = node.split('_')
+        map_name, class_code = '_'.join(parts[:-1]), parts[-1]
+        node_groups[node] = map_name
+        
     # 获取所有连通分量
     connected_components = list(nx.connected_components(G))
     print("=====> Show all connected components <=====")
-    show_graph_components(connected_components)
+    show_graph_components(G, connected_components)
     
     # 按总权重排序连通分量（优先规则）
     connected_components.sort(key=lambda comp: calculate_component_weight(comp, G), reverse=True)
@@ -78,32 +140,27 @@ def strict_mode(match_file_paths, score_threshold = 0.5, save_to=None):
     class_to_component = {}
     final_components = []
     
-    # 类别冲突处理：如果一个类别在多个连通分量中出现，可以通过冲突解决策略（如最高 Score）将其归入最优匹配。
     for component in connected_components:
-        is_conflicted = False
-        for node in component:
-            if node in class_to_component:
-                # 冲突类别，按优先规则忽略当前分量
-                is_conflicted = True
-                print("[CONFLICTED!!!]", component)
-                break
-        if not is_conflicted:
-            # 添加分量到最终结果
-            final_components.append(component)
-            # 更新类别所属分量记录
-            for node in component:
-                class_to_component[node] = component
-         
+        if is_fully_connected(component, G):
+            # 如果完全连通，直接加入
+            final_components.append({"nodes": component, "status": "Completed"})
+        else:
+            # 如果非完全连通，使用新的拆分逻辑
+            subgraph = G.subgraph(component)
+            sub_components = split_into_subcomponents(subgraph, node_groups)
+            for sub_component in sub_components:
+                final_components.append({"nodes": sub_component, "status": "Partial"})
+                
     print("=====> Show all final components <=====")
-    show_graph_components(connected_components)
+    show_graph_components(G, [ele['nodes'] for ele in final_components])
            
     # 整理连通分量为 DataFrame 格式
     output_rows = []
 
     for component in final_components:
         # 创建一个字典存储当前连通分量的匹配
-        match_row = {}
-        for node in component:
+        match_row = {"Status": component["status"]}
+        for node in component['nodes']:
             parts = node.split('_')
             map_name, class_code = '_'.join(parts[:-1]), parts[-1]
             label = G.nodes[node]['label']
@@ -117,10 +174,15 @@ def strict_mode(match_file_paths, score_threshold = 0.5, save_to=None):
     final_matches_df = pd.DataFrame(output_rows)
 
     # 按列名排序（确保地图顺序一致）
-    sorted_columns = sorted(final_matches_df.columns, key=lambda x: (x.split('_')[0], x.split('_')[1]))
-    final_matches_df = final_matches_df[sorted_columns]
+    sorted_columns = sorted(
+        [col for col in final_matches_df.columns if col != "Status"],
+        key=lambda x: (x.split('_')[0], x.split('_')[1])
+    )
+    final_matches_df = final_matches_df[["Status"] + sorted_columns]
 
-    if save_to: final_matches_df.to_csv(save_to, index=False)
+    if save_to:
+        final_matches_df.to_csv(save_to, index=False)
+        print("Integration result has been saved to", save_to)
     return final_matches_df
             
     
@@ -130,10 +192,17 @@ def loose_mode(match_infos, save_to): pass
 
 import lm_config as lmcfg
 if __name__ == '__main__':
+    '''Usage: python lm_integration.py'''
     # ss
-    #match_file_paths = [ val[lmcfg.Semantic_Method]['csv_path'] for val in lmcfg.Primary_Match_Infos.values()]
-    #save_to = os.path.join(lmcfg.Integration_Result_Dir, 'eight_maps_mapping_result_sas.csv')
-    # cm
-    match_file_paths = [ val[lmcfg.Cooccurence_Method]['csv_path'] for val in lmcfg.Primary_Match_Infos.values()]
-    save_to = os.path.join(lmcfg.Integration_Result_Dir, 'eight_maps_mapping_result_cm.csv')
-    strict_mode(match_file_paths, save_to=save_to)
+    infos = {
+        'ss': {
+            'match_file_paths':[ val[lmcfg.Semantic_Method]['csv_path'] for key, val in lmcfg.Primary_Match_Infos.items()],# if key in ('DW_ESRI_Annual_LULC', 'DW_FNF4', 'DW_GL30', 'ESRI_Annual_LULC_FNF4', 'ESRI_Annual_LULC_GL30', 'FNF4_GL30')],
+            'save_to': os.path.join(lmcfg.Integration_Result_Dir, 'eight_maps_mapping_result_sas.csv')
+        },
+        'cm': {
+            'match_file_paths': [ val[lmcfg.Cooccurence_Method]['csv_path'] for key, val in lmcfg.Primary_Match_Infos.items() if key in ('DW_ESRI_Annual_LULC', 'DW_FNF4', 'DW_GL30', 'ESRI_Annual_LULC_FNF4', 'ESRI_Annual_LULC_GL30', 'FNF4_GL30')],
+            'save_to': os.path.join(lmcfg.Integration_Result_Dir, 'four_maps_mapping_result_cm.csv')
+        }
+    }
+    print(infos['cm']['match_file_paths'])
+    integration_N_matches(**infos['cm'])

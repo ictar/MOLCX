@@ -293,6 +293,10 @@ Ensemble_Result_Dir = r"./result/ensemble_result"
 # Integration
 Integration_Result_Dir = r"./result/integrate_result"
 
+# Validation
+MOLCA_Label_Mapping = {5: 'Shrubland', 7: 'Grassland', 20: 'Forest', 8: 'Cropland', 9: 'Wetland', 11: 'Lichens and mosses', 12: 'Bareland', 13: 'Built-up', 15: 'Water', 16: 'Permanent ice and snow'}
+Validation_Result_Dir = r"./result/validation_result"
+
 def load_config(conf_path):
     print(f"Loading config: {conf_path}")
     with open(conf_path, 'r') as f:

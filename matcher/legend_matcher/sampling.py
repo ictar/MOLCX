@@ -74,7 +74,7 @@ def sampling(map_list, points_file, res_dir):
     df = df.astype({'cat': 'int64'})
     # get samples For each dataset
     for mapinfo in map_list:
-        output_path = os.path.join(res_dir, f'sample_{mapinfo['name']}.csv')
+        output_path = os.path.join(res_dir, f"sample_{mapinfo['name']}.csv")
         if not os.path.exists(output_path):
             sample_map(mapinfo, vector_name, output_path, mapinfo.get('band', 1))
         else:
@@ -91,6 +91,7 @@ def sampling(map_list, points_file, res_dir):
         print(f"After drop duplicates, number of samples is {sdf.shape[0]}")
         # join label
         map_legend = load_legends(mapinfo["legend_path"])
+        map_legend = {int(k): v for k, v in map_legend.items()}
         sdf['label'] = sdf['value'].apply(lambda x: map_legend.get(int(x), "") if x is not pd.NA else "")
         sample_dfs[mapinfo['name']] = sdf
         

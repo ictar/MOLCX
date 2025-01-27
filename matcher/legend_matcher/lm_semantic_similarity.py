@@ -10,7 +10,7 @@ from colorama import Fore, Style
 from sentence_transformers import SentenceTransformer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from lm_utils import global_matching_consensus_graph_based, parse_args
+from lm_utils import global_matching_consensus_graph_based, parse_args, generate_bidirectional_matches_between_two_map
 import lm_config as lmcfg
 
 from utils.timing import timing
@@ -86,32 +86,19 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
                     for idx2 in range(len(data2)) if similarity_matrix[np.argmax(similarity_matrix[:, idx2]), idx2] >= threshold
                 ]
                 
-                # Filter for mutual best matches and add the similarity score
-                mutual_matches = [
-                    {
-                        map1_class_code_str: class1[map1_class_code_str],
-                        map1_label_str: class1[map1_label_str],
-                        map2_class_code_str: class1[map2_class_code_str],
-                        map2_label_str: class1[map2_label_str],
-                        f'Score ({map1['name']}-{map2['name']})': class1['Score'],
-                        f'Score ({map2['name']}-{map1['name']})': class2['Score'],
-                    }
-                    for class1 in map1_best_matches
-                    for class2 in map2_best_matches
-                    if (class1[map1_class_code_str] == class2[map1_class_code_str] and
-                        class1[map2_class_code_str] == class2[map2_class_code_str])
-                ]
-
                 # Save individual best matches to CSV
-                pd.DataFrame(map1_best_matches).to_csv(os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mapping_result_sas.csv"), index=False)
-                pd.DataFrame(map2_best_matches).to_csv(os.path.join(res_dir, f"{map2['name']}_{map1['name']}_mapping_result_sas.csv"), index=False)
+                AtoB_map_res_path = os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mapping_result_sas.csv")
+                if map1_best_matches: pd.DataFrame(map1_best_matches).to_csv(AtoB_map_res_path, index=False)
+                else: pd.DataFrame(map1_best_matches, columns=[map1_class_code_str, map1_label_str, map2_class_code_str, map2_label_str, "Score"]).to_csv(AtoB_map_res_path, index=False)
+                
+                BtoA_map_res_path = os.path.join(res_dir, f"{map2['name']}_{map1['name']}_mapping_result_sas.csv")
+                if map2_best_matches: pd.DataFrame(map2_best_matches).to_csv(BtoA_map_res_path, index=False)
+                else: pd.DataFrame(map2_best_matches, columns=[map2_class_code_str, map2_label_str, map1_class_code_str, map1_label_str, "Score"]).to_csv(BtoA_map_res_path, index=False)
+                
+                # bidirectional matches
+                bi_matches_df = generate_bidirectional_matches_between_two_map(AtoB_map_res_path, BtoA_map_res_path, map1['name'], map2['name'], os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mut_mapping_result_sas.csv"))
 
-                # Save mutual matches to CSV
-                #20250113 Fix: handle empty mutual matches
-                mutual_matches_df = pd.DataFrame(mutual_matches, columns=[map1_class_code_str, map1_label_str, map2_class_code_str, map2_label_str, f'Score ({map1['name']}-{map2['name']})', f'Score ({map2['name']}-{map1['name']})'])
-                mutual_matches_df.to_csv(os.path.join(res_dir, f"{map1['name']}_{map2['name']}_mut_mapping_result_sas.csv"), index=False)
-
-                pairwise_matches[(map1['name'], map2['name'])] = mutual_matches
+                pairwise_matches[(map1['name'], map2['name'])] = bi_matches_df.to_dict('records')
             except Exception as e:
                 print(Fore.RED, f"Handle {map_list[i]['name']} and {map_list[j]['name']} error: {e}")
                 print(Style.RESET_ALL)
@@ -127,6 +114,7 @@ def lm_based_on_semantic_affinity_scores(map_list, res_dir, model_name='sentence
     print("Global Matchings:\n", global_matchings)
 
 if __name__ == '__main__':
+    # Usage: python lm_semantic_similarity.py --config "C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\MOLCAP\matcher\legend_matcher\yaml\local.win.yaml"
     args = parse_args()
     lmcfg.init_config(args.config)
     print(f"Is config init? {lmcfg.Is_Config_Initiated}\nBase Data Path: {lmcfg.Map_Data_Base_Dir}")
