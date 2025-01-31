@@ -13,6 +13,7 @@ import lm_config as lmcfg
 def load_mapping_result(csv_path):
     df = pd.read_csv(csv_path)
     score_columns = [ele for ele in df.columns.tolist() if "score" in ele.lower()]
+    df[score_columns] = df[score_columns].fillna(0)
     df['Score'] = df[score_columns].mean(axis=1)
     return df
 
@@ -77,7 +78,7 @@ def resolve_conflicts(candidates):
     
 
 # Step 5: 生成最终匹配表
-def generate_final_table(final_matches, threshold=0.7):
+def generate_final_table(final_matches, threshold=0.5):
     # 标记置信度不足的匹配
     final_matches["Review_Needed"] = final_matches["Total_Score"] < threshold
     return final_matches
@@ -86,6 +87,7 @@ def candidate_matching_set_creation_btw_two_map(primary_match_infos, weights, sa
     make_sure_dir_exist(save_dir)
     matches = {}
     for match_method, info in primary_match_infos.items():
+        if match_method == lmcfg.Ensemble_Method: continue
         print(f"Loading {info['csv_path']}")
         matches[match_method] = load_mapping_result(info['csv_path'])
 
@@ -108,8 +110,8 @@ def candidate_matching_set_creation_btw_two_map(primary_match_infos, weights, sa
     # 输出最终匹配表
     print(final_table)
     # save
-    final_table.to_csv(os.path.join(save_dir, f"{save_prefix}_final_mapping.csv"), index=False)
-    conflict_matches.to_csv(os.path.join(save_dir, f"{save_prefix}_conflict_mapping.csv"), index=False)
+    final_table.to_csv(os.path.join(save_dir, f"{save_prefix}_mapping_result_ensemble.csv"), index=False)
+    conflict_matches.to_csv(os.path.join(save_dir, f"{save_prefix}_mapping_result_ensemble_conflict.csv"), index=False)
     
 def batch_candidate_matching_set_creation_btw_two_map(primary_match_infos_maps, weights, save_dir):
     error_pairs = {}

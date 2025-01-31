@@ -114,6 +114,12 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
     nodata_indexs = [v for v in cc_matrix.index.values if int(v) in mapinfo1.get('nodatas', [])]
     nodata_columns = [v for v in cc_matrix.columns.values if int(v) in mapinfo2.get('nodatas', [])]
     cc_matrix = cc_matrix.drop(index=nodata_indexs, columns=nodata_columns)
+    # add in 20250129: drop class code which is not in the legend
+    invalid_indexs = [v for v in cc_matrix.index.values if int(v) not in map1_legend]
+    invalid_columns = [v for v in cc_matrix.columns.values if int(v) not in map2_legend]
+    cc_matrix = cc_matrix.drop(index=invalid_indexs, columns=invalid_columns)
+    print(f"nodata index: {nodata_indexs} | nodata columns: {nodata_columns}")
+    print(f"invalid_indexs: {invalid_indexs} ({map1_legend.keys()}) | invalid_columns: {invalid_columns} ({map2_legend.keys()})")
     
     # Normalize the co-occurrence matrices
     normalized_matrix_map1_to_map2 = normalize_co_occurrence_matrix(cc_matrix, axis=1)  # Normalize rows
@@ -131,9 +137,9 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
         score = normalized_matrix_map1_to_map2.loc[class1, best_match_class2]
         matches_map1_to_map2.append({
             map1_class_code_str: class1,
-            map1_class_label_str: map1_legend.get(class1),
+            map1_class_label_str: map1_legend.get(int(class1)),
             map2_class_code_str: best_match_class2,
-            map2_class_label_str: map2_legend.get(best_match_class2),
+            map2_class_label_str: map2_legend.get(int(best_match_class2)),
             'Score': score,
         })
     # For each class in Map 2 (columns), find the class in Map 1 (rows) with the highest normalized co-occurrence
@@ -144,9 +150,9 @@ def lm_cocm_between_two_mapset(mapinfo1, mapinfo2, save_dir, cal_cocm_2tile_func
         score = normalized_matrix_map2_to_map1.loc[best_match_class1, class2]
         matches_map2_to_map1.append({
             map1_class_code_str: best_match_class1,
-            map1_class_label_str: map1_legend.get(best_match_class1),
+            map1_class_label_str: map1_legend.get(int(best_match_class1)),
             map2_class_code_str: class2,
-            map2_class_label_str: map2_legend.get(class2),
+            map2_class_label_str: map2_legend.get(int(class2)),
             'Score': score,
         })
 
