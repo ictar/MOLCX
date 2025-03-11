@@ -11,12 +11,12 @@ from grass.script import run_command, parse_command
 import numpy as np 
 import pandas as pd
 from utils.timing import timing
-from data_harmonization import *
-from molcx import molcx_generator
+from molcx.data_harmonization import *
+from molcx.generator import molcx_generator
 
 MOLCA_label_vals={'Shrubland':5, 'Grassland':7, 'Cropland':8, 'Built-up':13, 'Bareland':12, 'Permanent_ice_and_snow':16, 'Water':15, 'Wetland':9, 'Lichens_and_mosses':11,'Forest':20}
 
-def molca_generation(tid, dss):
+def molca_generation(tid, dss, **kws):
     """MOLCA generation
 
     Args:
@@ -89,8 +89,8 @@ def molca_generation(tid, dss):
 
     suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_label_vals)
     rec_rules=suitable_IDs['ID'].astype(str)+" = "+suitable_IDs['New_val'].astype(str)+" "+suitable_IDs['Class_label'].astype(str)
-    
-    rec_rules=rec_rules.append(pd.Series("* = NULL"))
+
+    rec_rules=pd.concat([rec_rules, pd.Series("* = NULL")])
     print(len(rec_rules))
     tmp_rec_rules_path="temp_rec.txt"
     rec_rules.to_csv(tmp_rec_rules_path, header=False, index=False)
@@ -117,7 +117,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, clsfied_column_name
     """    
     map_generator_params = {}
     return molcx_generator(
-        rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, 
-        molca_generation, map_generator_params,
+        rr_matcher_fpath, 
+        molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,
         clsfied_column_name, ref_column_name, stat_dir, only_tiles)
 

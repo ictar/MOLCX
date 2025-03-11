@@ -1,0 +1,10 @@
+52 72 62 82 = 20 Forest
+120 121 122 = 5 Shrubland
+130 = 7 Grassland
+10 11 20 = 8 Cropland
+181 182 183 184 185 186 187 = 9 Wetland
+140 = 11 Lichens_and_Mosses
+200 201 202 150 152 153 = 12 Bareland
+190 = 13 Built-up
+210 = 15 Water
+220 = 16 Permanent_ice_and_snow

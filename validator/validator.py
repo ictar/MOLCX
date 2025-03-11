@@ -1,6 +1,6 @@
 import os
 import pandas as pd
-from dataset.molca import MOLCA
+from datasets.molca import MOLCA
 from error_matrix import sum_error_matrix
 from indices import OA_PA_UA
 

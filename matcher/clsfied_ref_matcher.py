@@ -62,7 +62,8 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
         #append crs info to crss list we created before loop
         crss.append(info['crs'])
         #raster crs is dictionary so we just want value in form of string/list
-        crs_val=list((info['crs']).to_dict().values())[0]
+        #crs_val=list((info['crs']).to_dict().values())[0]
+        crs_val = info['crs'].to_epsg()
         #append raster path, bounding box and crs info in the df1 GeoDataFrame
         # Fix in 20240828: `append` is removed in pandas 2.0. Use `concat` instead.
         df1_list.append({clsfied_column_name:info['path'], geo_column_name:info['geometry'], 'crs':crs_val})
@@ -87,7 +88,10 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
         #append crs info to crss list we created before loop
         crss.append(info['crs'])
         #raster crs is dictionary so we just want value in form of string/list
-        crs_val=list((info['crs']).to_dict().values())[0]
+        #crs_val=list((info['crs']).to_dict().values())[0]
+        crs_val = info['crs'].to_epsg()
+        if info['layer'] in ('GHS_BU_R2023A_2018', 'GLC_FCS30D_2019'): #TODO by now, don't know how to handle this layer, skip it temporaly.
+            continue
         #append raster path, bounding box and crs info in the df1 GeoDataFrame
         df2_list.append({ref_column_name:info['path'], geo_column_name:info['geometry'], 'crs':crs_val, 'layer':info['layer']})
     
@@ -111,6 +115,70 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
     #drop unecessary columns
     #print(df3.columns)
     df_final=df3.drop([geo_column_name, 'index_right'], axis=1)
+    res_intersection=res_intersection.set_crs(epsg=consts.DEFAULT_CRS_EPSG_CODE, inplace=True)
+    #store final DataFrame
+    if dst_csv:
+        make_sure_dir_exist(dst_csv, is_file=True)             
+        df_final.to_csv(dst_csv)
+    if dst_file:
+        make_sure_dir_exist(dst_file, is_file=True)
+        res_intersection.to_file(dst_file, layer=dst_file.split("/")[-1][0:-5], driver="GPKG")
+    return df_final
+
+
+@timing
+def tiles_reference_matcher(tiles_geojson, ref_data_dir, dst_csv, dst_file=None, dst_crs=consts.DEFAULT_CRS,geo_column_name='geometry', ref_column_name='Existing_data_location'):
+    """Tile Matching between the geodataframe which specifies the regions, and the reference data. 
+
+    Args:
+        tiles_geojson (str): Geojson file that specifies the dest regions
+        ref_data_dir (str): Directory where reference data (e.g., existing data) are saved
+        dst_csv (str): path of the output csv file
+        dst_file (str, optional): path of the output gpkg file if needed. None means that this file will not be generated. Defaults to None.
+        dst_crs (str, optional): define what will be the destination crs of bounding box of the tiles because most of the dataset has different crs. Defaults to "EPSG:4326".
+    """    
+    print(f"[Config of classified_reference_matcher] tiles_geojson={tiles_geojson}; ref_data_dir={ref_data_dir};")
+      
+    # load tiles
+    tiles_gdf = gpd.read_file(tiles_geojson)
+    tiles_gdf = tiles_gdf.set_geometry(geo_column_name)
+    #print(df1.loc[0])
+    # crs transoformation
+    tiles_gdf = tiles_gdf.to_crs(dst_crs)
+    #print(tiles_gdf)
+    print(f"There are {tiles_gdf.shape[0]} tiles.")
+    #Repeat the same for existing data
+    df2_list = []
+    #go through all tif files
+    for info in tif_file_iter(ref_data_dir):
+        #raster crs is dictionary so we just want value in form of string/list
+        crs_val=list((info['crs']).to_dict().values())[0]
+        #crs_val = f"epsg:{info['crs'].to_epsg()}"
+        if info['layer'] == 'GHS_BU_R2023A_2018': # by now, don't know how to handle this layer, skip it.
+            continue
+        #append raster path, bounding box and crs info in the df1 GeoDataFrame
+        df2_list.append({ref_column_name:info['path'], geo_column_name:info['geometry'], 'crs':crs_val, 'layer':info['layer']})
+    
+    df2 = gpd.GeoDataFrame(df2_list, columns=[ref_column_name, geo_column_name, 'crs', 'layer'])
+    df2 = df2.set_geometry(geo_column_name)
+    # crs transoformation
+    df2_wgs84 = crs_transformation(df2, dst_crs)
+    #print("=====>", df2.columns, '====>', df2_wgs84.columns)
+    df2_wgs84=df2_wgs84.set_geometry(geo_column_name)
+
+    print(df2_wgs84)
+
+    #get spatial join of the two dataframe bounding boxes of reference and classsified tiles bounding boxes
+    # Fix in 20240828: `op` is depreciated, use `predicate` instead
+    res_intersection = gpd.sjoin(tiles_gdf, df2_wgs84, how='inner', predicate='intersects')
+    #reindex new GeoDataFrame of spatial joins
+    #print(res_intersection.index)
+    res_intersection=res_intersection.reset_index(drop=True)
+    #convert new GeoDataFrame into pandas DataFrame
+    df3=pd.DataFrame(res_intersection)
+    #drop unecessary columns
+    print(df3.columns)
+    df_final=df3.drop(['index_right'], axis=1)
     res_intersection=res_intersection.set_crs(epsg=consts.DEFAULT_CRS_EPSG_CODE, inplace=True)
     #store final DataFrame
     if dst_csv:

@@ -1,0 +1,27 @@
+{
+    "base": {
+        "dst_crs": "EPSG:4326"
+    },
+    "input": {
+        "base_dir": "",
+        "existing_products_dir": "/g100/home/userexternal/qxu00001/Phase2/Existing_products/Africa/2019"
+    },
+    "output": {
+        "base_dir": "/g100/home/userexternal/qxu00001/Phase2/MOLCX_processing/Cycle1_processing/MOLCA_Africa_2019/Results",
+        "matcher_csv_name": "gpkg_Cycle1_tiles_africa_2019_prod_exist.csv",
+        "matcher_gpkg_name": "Cycle1_tiles_africa_2019_prod_exist.gpkg",
+        "stat_dir_name": "Stats"
+    },
+    "matcher": {
+        "clsfied_data_dir": "/g100/home/userexternal/qxu00001/Phase2/CCI_regions/Cycle1_tiles/Africa",
+        "geo_column_name": "geometry",
+        "ref_column_name": "Existing_data_location",
+        "clsfied_column_name": "CCI_location",
+        "skip": false
+    },
+    "molca": {
+        "handle_number_of_tiles": 1,
+        "reclassified_rules_dir": "/g100/home/userexternal/qxu00001/scripts/MOLCAP/molcx/harmonized_rec_rules",
+        "skip": false
+    }
+}

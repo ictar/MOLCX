@@ -11,10 +11,10 @@ import os
 import numpy as np 
 import pandas as pd
 from utils import timing
-from molcx import molcx_generator
+from MOLCAP.molcx.generator import molcx_generator
 
 # TODO
-def molcopa_generator(tid, dss):
+def molcpa_generator(tid, dss):
      output_map_names = []
      cat_vals = set()
      #1. Thematic Layer Extraction. For each ED, generate a mask (binary) layer for each category

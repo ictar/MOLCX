@@ -1,0 +1,59 @@
+import os,sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import json
+from matcher.clsfied_ref_matcher import classified_reference_matcher
+from molcx.molca import MOLCA
+from config import consts
+from utils import timing
+
+@timing.timing
+def MOLCA_cycle1_tiles(config_path):
+    # load configs
+    print(f"Loading configuration {config_path}")
+    config = {}
+    with open(config_path) as f:
+        config = json.load(f)
+    # base configs
+    base_config = config['base']
+    dst_crs= base_config['dst_crs'] if base_config.get('dst_crs') else consts.DEFAULT_CRS
+    # input configs
+    input_config = config['input']
+    ref_data_dir =input_config['existing_products_dir']
+    # output configs
+    output_config = config['output']
+    resdir = output_config['base_dir']
+    matcher_csv = os.path.join(resdir, output_config['matcher_csv_name'])
+    matcher_file = os.path.join(resdir, output_config['matcher_gpkg_name'])
+    stat_dir=os.path.join(resdir, output_config['stat_dir_name']) 
+       
+    # tile matching
+    matcher_config = config['matcher']
+    geo_column_name=matcher_config["geo_column_name"]
+    ref_column_name=matcher_config['ref_column_name']
+    clsfied_data_dir = matcher_config['clsfied_data_dir']
+    clsfied_column_name = matcher_config['clsfied_column_name']
+    if not matcher_config.get('skip', False):
+        classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_file, dst_crs=dst_crs, clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
+    else:
+        print("Skip tile matching")
+    
+    # molca
+    molca_config = config['molca']
+    only_tiles = molca_config['handle_number_of_tiles']
+    ref_rec_rules = molca_config['reclassified_rules_dir']
+    clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
+    if not molca_config.get('skip', False):
+        res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
+        print(f"Result: ", res)
+    else:
+        print("Skip MOLC generation")
+    
+    # validation
+    
+if __name__ == '__main__':
+    if len(sys.argv) < 2:
+        print("Configuration file path is required!")
+        exit(-1)
+    
+    config_path = sys.argv[1]
+    MOLCA_cycle1_tiles(config_path)

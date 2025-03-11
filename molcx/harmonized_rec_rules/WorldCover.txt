@@ -1,0 +1,9 @@
+10 = 20 Forest
+30 = 7 Grassland
+40 = 8 Cropland
+90 95 = 9 Wetland
+100 = 11 Lichens_and_Mosses
+60 = 12 Bareland
+50 = 13 Built-up
+80 = 15 Water
+70 = 16 Permanent_ice_and_snow

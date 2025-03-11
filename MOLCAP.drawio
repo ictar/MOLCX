@@ -1,4 +1,4 @@
-<mxfile host="Electron" modified="2024-07-16T08:52:49.748Z" agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/24.6.4 Chrome/124.0.6367.207 Electron/30.0.6 Safari/537.36" etag="pxkctr8rRmXlB5NQmX8C" version="24.6.4" type="device" pages="2">
+<mxfile host="Electron" agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.0.9 Chrome/128.0.6613.186 Electron/32.2.5 Safari/537.36" version="26.0.9" pages="3">
   <diagram name="MOLCA" id="NVx4ELpw6VEIQqiCR7-T">
     <mxGraphModel dx="2235" dy="718" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="1">
       <root>
@@ -135,6 +135,119 @@
         </mxCell>
         <mxCell id="pvNDCX-pp2DkTbGpZ5sr-15" value="&lt;div&gt;Since different datasets used different tiling systems, it was necessary to find matching tiles across the datasets. This matching process was automated using Python pandas, shapely, rasterio, and geopandas libraries.&amp;nbsp;&lt;/div&gt;&lt;div&gt;&lt;br&gt;&lt;/div&gt;&lt;div&gt;A reference dataset was selected to serve as a guidance for the CRS, extent, and spatial resolution of MOLCA tiles. A tile from the ESA CCI HRLC product was chosen, which had a size of 100 km × 100 km, a resolution of &lt;font color=&quot;#3399ff&quot;&gt;10 m&lt;/font&gt;, and used the &lt;font color=&quot;#3399ff&quot;&gt;WGS84&lt;/font&gt; CRS. Information about spatially matching tiles of reference dataset with non-reference datasets was stored in a CSV file.&lt;/div&gt;" style="text;html=1;align=right;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;" vertex="1" parent="1">
           <mxGeometry x="-110" y="320" width="280" height="220" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram name="MOLCA (NO EXPLAIN)" id="p-ukh-Dap85NURpx3XpF">
+    <mxGraphModel dx="1220" dy="659" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="1">
+      <root>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-0" />
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-1" parent="WU1-IpUkXN1MRTj_TmOA-0" />
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-3" target="WU1-IpUkXN1MRTj_TmOA-9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-3" value="HRLC download" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="180" y="200" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-4" style="rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-5" target="WU1-IpUkXN1MRTj_TmOA-9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-5" value="Tile matching" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https://fonts.googleapis.com/css?family=Architects+Daughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="180" y="360" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-7" target="WU1-IpUkXN1MRTj_TmOA-13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-7" value="Legend harmonization" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https://fonts.googleapis.com/css?family=Architects+Daughter;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="180" y="520" width="140" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-9" target="WU1-IpUkXN1MRTj_TmOA-11">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-9" value="HRLC import and reprojection" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="510" y="200" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-11" target="WU1-IpUkXN1MRTj_TmOA-13">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-11" value="Tile clipping/merging" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="510" y="360" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-13" target="WU1-IpUkXN1MRTj_TmOA-18">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-13" value="Reclassification to MOLCA legend" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="510" y="520" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-14" value="Extraction of agreement combinations (MOLCA)" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="790" y="200" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-16" target="WU1-IpUkXN1MRTj_TmOA-14">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-16" value="Identification of agreement combinations" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="790" y="360" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-17" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" edge="1" parent="WU1-IpUkXN1MRTj_TmOA-1" source="WU1-IpUkXN1MRTj_TmOA-18" target="WU1-IpUkXN1MRTj_TmOA-16">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-18" value="Computation of cross product" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="790" y="520" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-19" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="270" y="241" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-20" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="280" y="410" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-21" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="520" y="250" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-22" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="900" y="250" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-23" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="610" y="409" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-24" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="900" y="409" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-25" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="610" y="570" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-26" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://www.python.org/static/img/python-logo@2x.png;clipPath=inset(2.94% 75.67% 0% 0.33%);fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="900" y="570" width="26.18181818181818" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-27" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="248.12" y="241" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-28" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="546.1800000000001" y="250" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-29" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="636.1800000000001" y="409" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-30" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="636.1800000000001" y="570" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-31" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="926.18" y="250" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-32" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="926.18" y="410" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-33" value="" style="shape=image;verticalLabelPosition=bottom;labelBackgroundColor=default;verticalAlign=top;aspect=fixed;imageAspect=0;image=https://grass.osgeo.org//images/logos/grasslogo.svg;fontSize=14;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="926.18" y="570" width="21.88" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-34" value="&lt;font style=&quot;font-size: 18px;&quot;&gt;&lt;b style=&quot;&quot;&gt;Preparation&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="229.06" y="110" width="60" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-35" value="&lt;font style=&quot;font-size: 18px;&quot;&gt;&lt;b style=&quot;&quot;&gt;Data harmonization&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="510" y="110" width="160" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="WU1-IpUkXN1MRTj_TmOA-36" value="&lt;font style=&quot;font-size: 18px;&quot;&gt;&lt;b style=&quot;&quot;&gt;MOLCA generation&lt;/b&gt;&lt;/font&gt;" style="text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontFamily=Architects Daughter;fontSource=https%3A%2F%2Ffonts.googleapis.com%2Fcss%3Ffamily%3DArchitects%2BDaughter;" vertex="1" parent="WU1-IpUkXN1MRTj_TmOA-1">
+          <mxGeometry x="770" y="110" width="200" height="30" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

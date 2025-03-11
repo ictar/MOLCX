@@ -157,6 +157,7 @@ def main(argv):
     fail_results = {}
     if csv_dir:
         for f in os.listdir(csv_dir):
+            print("Handle csv file:", f)
             fp = os.path.join(csv_dir, f)
             if os.path.isfile(fp) and fp.endswith(".csv"):
                 print(f"Begin to handle {fp}....")

@@ -1,0 +1,9 @@
+21 22 = 20 Forest
+40 = 5 Shrubland
+30 31 32 = 7 Grassland
+10 11 13 94 = 8 Cropland
+50 51 = 9 Wetland
+52 90 91 92 93 96 = 12 Bareland
+80 81 82 12 = 13 Built-up
+60 61 62 63 64 = 15 Water
+100 101 102 = 16 Permanent_ice_and_snow

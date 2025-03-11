@@ -7,41 +7,43 @@
 '''
 from grass.script import run_command, parse_command
 import os
+from pathlib import Path
 import numpy as np 
 import pandas as pd
-from utils import timing
-import validator
-from data_harmonization import *
+
+from utils.path import make_sure_dir_exist
+from validator.error_matrix import error_matrix
+from molcx.data_harmonization import *
 
 
-def molcx_generator(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, map_generator, map_generator_params, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
-    """MOLCX creation based on the reference datasets. Written based on "CINECA_processing_and_data\\Static_products_processing\MOLCA_only_Amazon\\MOLCA_creation_and_accuracy_assessment.py" in Phase 1. 
+def molcx_generator(rr_matcher_fpath, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+    """MOLCX creation based on the existing datasets.
 
     Args:
         rr_matcher_fpath (str): csv file path to the tile matching result
-        clsfied_rec_rule (str): reclassification rule file path which converts the legend of classfied data to MOLCA legend
-        ref_rec_rules (str): reclassification rule file folder path which converts the legends of reference data to MOLCA legend
+        ed_rec_rule (str): reclassification rule file path which converts the legend of existing data to MOLCA legend
+        ed_rec_rules (str): reclassification rule file folder path which converts the legends of reference data to MOLCA legend
         map_generator (function): a function to generate the required map. the signature of this function is `map_generator(tile_id, list_of_EDnamesper_tile, **kwgs)`. It returns (1) `ok` which indicates if there is agreement (2) a list of map name which are generated in the process and the final element in this list means the final map
         map_generator_params (dict): extra parameters dict for map_generator
-        clsfied_column_name (str, optional): column name of the classified data in the macher file. Defaults to 'CCI_location'.
-        ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
+        ref_column_name (str, optional): column name of the reference data in the macher file. Defaults to 'CCI_location'.
+        ed_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information. None means that the error matrix generation will skip. Defaults to None.
         only_tiles (int|string|list|None): tiles that required to handle. None means no restriction, that is, handle every tile; if a number is given, it indicates the number of tiles to be handled; if a string is given, it means only the tile id this parameter indicates will be handled; if a list is given, it means only the tile ids included in this parameter will be handle.
     """    
     datasets_all=pd.read_csv(rr_matcher_fpath)
-    clsfied_unique_values=datasets_all[clsfied_column_name].unique()
+    ref_unique_values=datasets_all[ref_column_name].unique()
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
     used_datasets_unique = set()
     used_datasets = []
-    for idx, clsfied_unique in np.ndenumerate(clsfied_unique_values):
+    for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
-        clsfied_tif_name=clsfied_unique.split("/")[-1][0:-4]
+        ref_tif_name=Path(ref_unique).stem
         #split name and get the meaning of peaces
-        region = clsfied_tif_name.split("-")[6]
-        tile_id = clsfied_tif_name.split("-")[7]
-        year_satel = clsfied_tif_name.split("-")[10]
+        region = ref_tif_name.split("-")[5]
+        tile_id = ref_tif_name.split("-")[6]
+        year_satel = ref_tif_name.split("-")[9]
         if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
             continue
         
@@ -54,25 +56,29 @@ def molcx_generator(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, map_gener
                 continue
             elif isinstance(only_tiles, list) and tile_id not in only_tiles:
                 continue
-                
-        # Step: Data Harmonization for classified dataset
-        rec_clsfied_name = "R_"+clsfied_tif_name+"_to_CP"
-        simple_data_harmonization(clsfied_unique, clsfied_tif_name, rec_clsfied_name, clsfied_rec_rule)
     
+        # import reference tif
+        run_command('r.import', input=ref_unique, output=ref_tif_name, overwrite=True)
+        
         # Step: Data Harmonization for reference datasets
-        ref_dataset_per_tile=datasets_all.loc[datasets_all[clsfied_column_name]==clsfied_unique]
-        ref_dataset_per_tile=ref_dataset_per_tile[[ref_column_name, 'layer']]
-        ref_ds_unique_values=ref_dataset_per_tile['layer'].unique()
-        for ref_ds_unique in ref_ds_unique_values:
-            ref_ds_tiles=ref_dataset_per_tile.loc[ref_dataset_per_tile['layer']==ref_ds_unique]
+        ed_per_tile=datasets_all.loc[datasets_all[ref_column_name]==ref_unique]
+        ed_per_tile=ed_per_tile[[ed_column_name, 'layer']]
+        ed_unique_values=ed_per_tile['layer'].unique()
+        for ed_unique in ed_unique_values:
+            print("Handle Existing Product", ed_unique)
+            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique]
+            rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
+            if not os.path.exists(rec_rule_path):
+                tmp_rule_fn = "_".join(ed_unique.split('_')[:-1])
+                rec_rule_path = os.path.join(ed_rec_rules, f"{tmp_rule_fn}.txt")
             batch_data_harmonization(
-                ref_ds_unique, ref_ds_tiles, clsfied_tif_name,
-                f"{region}_{year_satel}_{ref_ds_unique}_{tile_id}_M",
-                f"{region}_{year_satel}_{ref_ds_unique}_{tile_id}_M_R",
-                f"{ref_rec_rules}{ref_ds_unique}.txt"
+                ed_unique, ed_tiles, ref_tif_name,
+                f"{region}_{year_satel}_{ed_unique}_{tile_id}_M",
+                f"{region}_{year_satel}_{ed_unique}_{tile_id}_M_R",
+                rec_rule_path
             )
 
-        run_command("g.region", raster=clsfied_tif_name)
+        run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
         print(EDs_per_tile)
@@ -81,25 +87,31 @@ def molcx_generator(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, map_gener
         ok, map_names = map_generator(
                 tile_id, 
                 EDs_per_tile,
-                map_generator_params
+                **map_generator_params
             )
         if not ok:
             tiles_with_no_agreement.append(tile_id)    
        
         if stat_dir is not None:
+            make_sure_dir_exist(stat_dir)
             # validation
-            validator.error_matrix(
-                (rec_clsfied_name, map_names[-1]),
-                os.path.join(stat_dir, "EMs"),
-                tile_id
-            )
+            rec_ref_name = "R_"+ref_tif_name+"_to_CP"
+            if ref_rec_rule:
+                # Step: Data Harmonization for reference dataset
+                simple_data_harmonization(ref_unique, ref_tif_name, rec_ref_name, ref_rec_rule)
+                error_matrix(
+                    (rec_ref_name, map_names[-1]),
+                    os.path.join(stat_dir, "EMs"),
+                    tile_id
+                )
             # TODO record existing datasets used, aka, ref_ds_unique_values
-            used_datasets_unique.update(ref_ds_unique_values)
-            ud = {ele: 1 for ele in ref_ds_unique_values}
+            used_datasets_unique.update(ed_unique_values)
+            ud = {ele: 1 for ele in ed_unique_values}
             ud['tile_id'] = tile_id
             used_datasets.append(ud)
 
     if stat_dir:
+        make_sure_dir_exist(stat_dir)
         used_datasets_df = pd.DataFrame(used_datasets)
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
         

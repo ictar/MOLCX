@@ -4,11 +4,11 @@
 ## Download
 Mutiple Downloaders are implementaion
 - Basic
-  - `type=URL`
-  - `type=URL_UNARCHIVE`
-  - `type=GEE`
+  - `type=URL`: Based on the given url, the raster file can be obtained directly.
+  - `type=URL_UNARCHIVE`: Based on the given url, an archived file is obtained and unarchive operation will be execute to get the raster file.
+  - `type=GEE`: Download from Google Earth Egnine.
 - Custom for some datasets
-  - `type=GLC_FCS30D`
+  - `type=GLC_FCS30D`: Used for GLC_FCS30D
 
 ```sh
 # basic download
@@ -56,17 +56,28 @@ Steps:
 
 ### MOLCA
 
-### MOLCAP
+### MOLCPA
 
 # How to run in CINECA
 
 ## Using GRASS GIS
-1. Install grass gis
-```
+1. Install grass gis in CINECA
+```sh
+wget https://github.com/OSGeo/grass/releases/download/8.4.1/grass-8.4.1.tar.gz
+tar -xvzf grass-8.4.1.tar.gz
+cd grass-8.4.1
+CFLAGS="-g -Wall" ./configure --prefix=$HOME/local/grass-8.4.1 --with-zstd-includes=$HOME/local/zstd/include --with-zstd-libs=$HOME/local/zstd/lib  --with-proj-includes=$HOME/local/proj-9.3.1/include --with-proj-libs=$HOME/local/proj-9.3.1/lib64 --with-proj-share=$HOME/local/proj-9.3.1/share --without-pdal --with-fftw-libs=$HOME/local/fftw/lib --with-fftw-includes=$HOME/local/fftw/include --with-gdal=$HOME/local/gdal-3.10.0/bin/gdal-config
 
+make
 ```
-2. Create a new grass data location
-3. Upload scripts to CINECA
-4. Upload required data to CINECA
-5. Write a job (a `.slurm` script)
-6. Submit a job
+1. Create a new grass data location
+```
+export GISDBASE=$WORK/GRASSDATA
+mkdir -p $GISDBASE
+grass -c EPSG:4326 $GISDBASE/my_location
+grass $GISDBASE/my_location/PERMANENT
+```
+1. Upload scripts to CINECA
+2. Upload required data to CINECA
+3. Write a job (a `.slurm` script)
+4. Submit a job

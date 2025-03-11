@@ -1,0 +1,4 @@
+255 = 255 Built-up
+1 = 255 Built-up
+0 = 0 Non_Built-up
+* = 0 Non_Built-up 

@@ -3,7 +3,7 @@ import pandas as pd
 from grass.script import parse_command
 
 def error_matrix(layers, em_dir, name):
-    """Calculate the error matrix between the given layers. Written based on "CINECA_processing_and_data\Static_products_processing\MOLCA_only_Amazon\MOLCA_creation_and_accuracy_assessment.py" in Phase 1. 
+    """Calculate the error matrix between the given layers. 
 
     Args:
         layers (tuple): a tuple of layer which used as the input to calculate the error matrix

@@ -1,0 +1,7 @@
+2 = 20 Forest
+5 = 8 Cropland
+4 = 9 Wetland
+8 = 12 Bareland
+7 = 13 Built-up
+1 = 15 Water
+9 = 16 Permanent_ice_and_snow

@@ -1,0 +1,3 @@
+2 = 2 Water_seasonal
+3 = 3 Water_permanent
+1 = 1 Non_Water

@@ -19,6 +19,10 @@ def extract_archive(file_path, dest_dir):
         with tarfile.open(file_path) as tar:
             tar.extractall(path=dest_dir)  
     elif zipfile.is_zipfile(file_path):
+        # 处理长路径，Windows 需要加 "\\?\" 前缀
+        if os.name == 'nt':  # 仅 Windows 需要
+            file_path = r"\\?\\" + os.path.abspath(file_path)
+            dest_dir = r"\\?\\" + os.path.abspath(dest_dir)
         with zipfile.ZipFile(file_path, 'r') as zip_ref:
             zip_ref.extractall(dest_dir)
     elif rarfile.is_rarfile(file_path):
