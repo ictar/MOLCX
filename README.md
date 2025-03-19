@@ -1,6 +1,25 @@
 
 
 # Introduction
+
+Folder Structure:
+```py
+├───config # Global default configuration
+├───datasets # Classes for different datasets
+├───downloader # For Data Downloading
+├───matcher
+│   ├───legend_matcher
+│   ├───notebooks
+├───molcx
+│   ├───harmonized_rec_rules
+├───notebooks
+├───preprocessors # preprocess policy for different datasets
+├───test_reports
+├───tools
+├───usecases
+├───utils # utilities
+└───validator # result validation
+```
 ## Download
 Mutiple Downloaders are implementaion
 - Basic

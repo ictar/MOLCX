@@ -11,12 +11,14 @@ from pathlib import Path
 import numpy as np 
 import pandas as pd
 
+from colorama import Fore, Style
+
 from utils.path import make_sure_dir_exist
 from validator.error_matrix import error_matrix
-from molcx.data_harmonization import *
+from molcx.preprocess import *
 
 
-def molcx_generator(rr_matcher_fpath, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
     """MOLCX creation based on the existing datasets.
 
     Args:
@@ -62,27 +64,35 @@ def molcx_generator(rr_matcher_fpath, map_generator, map_generator_params, ed_re
         
         # Step: Data Harmonization for reference datasets
         ed_per_tile=datasets_all.loc[datasets_all[ref_column_name]==ref_unique]
+        #print(f"[DEBUG] columsn: {ed_per_tile.columns}; ed_column_name = {ed_column_name}")
         ed_per_tile=ed_per_tile[[ed_column_name, 'layer']]
         ed_unique_values=ed_per_tile['layer'].unique()
         for ed_unique in ed_unique_values:
-            print("Handle Existing Product", ed_unique)
-            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique]
+            print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+            ed_name = "_".join(ed_unique.split('_')[:-1])
+            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
             rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
             if not os.path.exists(rec_rule_path):
-                tmp_rule_fn = "_".join(ed_unique.split('_')[:-1])
-                rec_rule_path = os.path.join(ed_rec_rules, f"{tmp_rule_fn}.txt")
-            batch_data_harmonization(
-                ed_unique, ed_tiles, ref_tif_name,
-                f"{region}_{year_satel}_{ed_unique}_{tile_id}_M",
-                f"{region}_{year_satel}_{ed_unique}_{tile_id}_M_R",
-                rec_rule_path
-            )
+                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
+            
+            prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
+            global_params = {
+                'region': ref_tif_name,
+                'year': int(year_satel),
+                'prefix': prefix,
+                'outp': f"{prefix}_M", 
+                'rule_path': rec_rule_path, 
+                'rec_outp': f"{prefix}_M_R"
+            }
+            prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+            preprocess_dataset(ed_tiles, prep_steps, global_params)
 
+        print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
         run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
-        print(EDs_per_tile)
-        # by now, all data have been reclassified to MOLCX legend.
+        print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
+        # by now, all data have been pre-processed to reclassified to MOLCX legend.
         # let's generate MOLCX!
         ok, map_names = map_generator(
                 tile_id, 

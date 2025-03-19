@@ -20,7 +20,7 @@
         "skip": false
     },
     "molca": {
-        "handle_number_of_tiles": 3,
+        "handle_number_of_tiles": 1,
         "reclassified_rules_dir": "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCAP\\molcx\\harmonized_rec_rules",
         "skip": false
     }

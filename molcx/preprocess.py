@@ -1,4 +1,8 @@
+from colorama import Fore, Style
+
 from grass.script import run_command, parse_command
+import preprocessors # make sure all the preproceesors registered. 
+from preprocessors.decorator import PREPROCESSING_REGISTRY
 
 def reclassification(in_ds, out_ds, rule_path):
     run_command("r.reclass", input=in_ds, rules= rule_path, output=out_ds, overwrite=True)
@@ -23,8 +27,7 @@ def simple_data_harmonization(in_ds, out_ds, rec_out_ds, rule_path, region_ref=N
     reclassification(out_ds, rec_out_ds, rule_path)
 
 def default_null_setter(in_map):
-    """Written based on Phase1\CINECA_processing_and_data\Static_products_processing\Africa_v2\Import_missing_WSF.py
-
+    """
     Args:
         inp (str): Name of raster map for which to edit null values
     """
@@ -77,5 +80,19 @@ def batch_data_harmonization(ds_name, ds_tiles, region_ref, out_ds, rec_out_ds, 
     #3. Reclassification to MOLCA legend. The non-reference tiles were reclassified in accordance with the MOLCA target legend, following reclassification rules.
     reclassification(out_ds, rec_out_ds, rule_path)
 
+def preprocess_dataset(ins, steps, global_params):
+    outs = None
+    for step in steps:
+        step_name = step["name"]
+        params = step.get("params", {})
+        params.update(global_params)
+        print(f"{Fore.CYAN} [PRE-PROCESS] {step_name} {Style.RESET_ALL} on {ins} with parameters {params}")
+        processing_func = PREPROCESSING_REGISTRY[step_name]
+        outs = processing_func(ins, **params)
+        if outs:
+            ins = outs
+    return outs
+    
+    
 if __name__ == '__main__':
     pass

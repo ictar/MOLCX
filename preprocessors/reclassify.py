@@ -1,0 +1,14 @@
+import grass.script as gs
+
+from preprocessors.decorator import register_preprocessing_step
+
+@register_preprocessing_step("reclassify")       
+def reclassification(inp, **params):
+    """Reclassification to Harmonized legend. The non-reference tiles were reclassified in accordance with the harmonized target legend, following reclassification rules."""
+    rule_path = params['rule_path']
+    outp = params['rec_outp']
+    print("Before relcassified: ", gs.parse_command("r.stats", input=inp, flags='c'))
+    gs.run_command("r.reclass", input=inp, rules= rule_path, output=outp, overwrite=True)
+    print("After relcassified: ", gs.parse_command("r.stats", input=outp, flags='c'))
+    
+    return outp

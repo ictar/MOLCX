@@ -11,7 +11,7 @@ from grass.script import run_command, parse_command
 import numpy as np 
 import pandas as pd
 from utils.timing import timing
-from molcx.data_harmonization import *
+from molcx.preprocess import *
 from molcx.generator import molcx_generator
 
 MOLCA_label_vals={'Shrubland':5, 'Grassland':7, 'Cropland':8, 'Built-up':13, 'Bareland':12, 'Permanent_ice_and_snow':16, 'Water':15, 'Wetland':9, 'Lichens_and_mosses':11,'Forest':20}
@@ -29,7 +29,7 @@ def molca_generation(tid, dss, **kws):
         bool: indicate if the MOLCA is generated or not
     """
     output_map_names = []
-    cp_name, molca_name = "MOLCA_{tid}", "MOLCA_{tid}_F"
+    cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
     #1. Computation of Cross Product. A cross-product was computed from the non-reference datasets, which generated a raster map with different values representing combinations of class values found within the input layers.
     run_command("r.cross", input=dss, output=cp_name, overwrite=True)
     output_map_names.append(cp_name)
@@ -41,7 +41,7 @@ def molca_generation(tid, dss, **kws):
     col_names=dss
     cp_combinations.columns=col_names
     list_combinations=cp_combinations.set_index('Value')
-    
+    print(f"[DEBUG] list_combinations: \n{list_combinations}")
     # extraction of agreement combinations
     # create an empty list where to store IDs for which all maps show the same class
     suitable_IDs=[]
@@ -87,7 +87,7 @@ def molca_generation(tid, dss, **kws):
     suitable_IDs=pd.DataFrame(suitable_IDs)
     suitable_IDs.columns=['Class_label', 'count_ED', 'ID']
 
-    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_label_vals)
+    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_label_vals).astype(str)
     rec_rules=suitable_IDs['ID'].astype(str)+" = "+suitable_IDs['New_val'].astype(str)+" "+suitable_IDs['Class_label'].astype(str)
 
     rec_rules=pd.concat([rec_rules, pd.Series("* = NULL")])
@@ -104,8 +104,8 @@ def molca_generation(tid, dss, **kws):
 
 
 @timing
-def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
-    """MOLCA creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCA if needed. Written based on "CINECA_processing_and_data\Static_products_processing\MOLCA_only_Amazon\MOLCA_creation_and_accuracy_assessment.py" in Phase 1. 
+def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+    """MOLCA creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCA if needed.
 
     Args:
         rr_matcher_fpath (str): csv file path to the tile matching result
@@ -117,7 +117,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, clsfied_column_name
     """    
     map_generator_params = {}
     return molcx_generator(
-        rr_matcher_fpath, 
+        rr_matcher_fpath, preprocessors,
         molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,
         clsfied_column_name, ref_column_name, stat_dir, only_tiles)
 

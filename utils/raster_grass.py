@@ -3,6 +3,8 @@ import grass.script as gs
 import grass.script.array as garray
 import subprocess
 import os
+import tempfile
+from colorama import Fore, Style
 
 from pathlib import Path
 
@@ -84,7 +86,7 @@ def import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
     gs.run_command('r.import', input=input_tif, output=output_map, band=band, overwrite=overwrite)
     print(f"Imported band {band} from {input_tif} as {output_map}")
     
-def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
+def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, extent="input"):
     """
     Safely import a raster into GRASS GIS.
         Fixes potential flipping/rotation issues using gdalwarp if necessary.
@@ -94,28 +96,24 @@ def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
         output_map (str): Name of the output GRASS raster map.
         band (int): The band number to import (default: 1).
     """
-    to_remove = []
+    temp_dir = tempfile.mkdtemp()
     if not is_north_up(input_tif):
-        print(f"{input_tif} is not North-up, need to fix!")
-        corrected_path = input_tif.replace('.tif', '_corrected.tif')
+        print(Fore.RED + f"{input_tif} is not North-up, need to fix!" + Style.RESET_ALL)
+        corrected_path = os.path.join(temp_dir, f"{Path(input_tif).stem}_corrected.tif")
         fix_to_north_up(input_tif, corrected_path)
-        to_remove.append(corrected_path)
     else:
         corrected_path = input_tif
     
     try:
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite)
+        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent)
     except Exception as e:
-        print(f"Try to import fail, with error: {e}. Thus we need to reproject and import again")
+        print(Fore.RED + f"Try to import fail, with error: {e}. Thus we need to reproject and import again" + Style.RESET_ALL)
         current_corrected_path = corrected_path
-        corrected_path = current_corrected_path.replace('.tif', '_reproj.tif')
+        corrected_path = os.path.join(temp_dir, f"{Path(current_corrected_path).stem}_reproj.tif")
         reproject_raster(current_corrected_path, corrected_path, target_srs="EPSG:4326")
-        to_remove.append(corrected_path)
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite)
+        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent)
         
-    for ele in to_remove: # clear
-        os.remove(ele)
-    print(f"Imported band {band} from {input_tif} as {output_map} with {to_remove} removed")
+    print(f"Imported band {band} from {input_tif} as {output_map}")
 
 def extract_band_from_grass(raster_map):
     """

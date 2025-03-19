@@ -1,6 +1,7 @@
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import json
+import yaml
 from matcher.clsfied_ref_matcher import classified_reference_matcher
 from molcx.molca import MOLCA
 from config import consts
@@ -11,8 +12,8 @@ def MOLCA_cycle1_tiles(config_path):
     # load configs
     print(f"Loading configuration {config_path}")
     config = {}
-    with open(config_path) as f:
-        config = json.load(f)
+    with open(config_path, "r") as f:
+        config = yaml.safe_load(f)
     # base configs
     base_config = config['base']
     dst_crs= base_config['dst_crs'] if base_config.get('dst_crs') else consts.DEFAULT_CRS
@@ -37,16 +38,18 @@ def MOLCA_cycle1_tiles(config_path):
     else:
         print("Skip tile matching")
     
+    pre_steps = config['preprocessing_steps']
     # molca
-    molca_config = config['molca']
-    only_tiles = molca_config['handle_number_of_tiles']
-    ref_rec_rules = molca_config['reclassified_rules_dir']
-    clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
-    if not molca_config.get('skip', False):
-        res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
-        print(f"Result: ", res)
-    else:
-        print("Skip MOLC generation")
+    if 'molca' in config:
+        molca_config = config['molca']
+        only_tiles = molca_config['handle_number_of_tiles']
+        ref_rec_rules = molca_config['reclassified_rules_dir']
+        clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
+        if not molca_config.get('skip', False):
+            res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, preprocessors=pre_steps, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
+            print(f"Result: ", res)
+        else:
+            print("Skip MOLC generation")
     
     # validation
     

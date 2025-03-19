@@ -20,7 +20,7 @@ def tif_file_iter(dir):
                 #get bounds of raster tile
                 bounds=raster.bounds
                 #construct bounding box from bounds
-                gpd_box= box(bounds[0], bounds[1], bounds[2], bounds[3])
+                gpd_box= box(bounds.left, bounds.bottom, bounds.right, bounds.top)
                 
                 yield {"path": raster_path, "geometry": gpd_box, 'crs': raster.crs, 'layer': layer}
 
