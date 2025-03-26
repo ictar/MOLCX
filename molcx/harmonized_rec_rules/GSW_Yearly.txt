@@ -1,2 +1,2 @@
 2 3 = 15 Water
-1 = 1 Non_Water
+1 = -15 Non_Water

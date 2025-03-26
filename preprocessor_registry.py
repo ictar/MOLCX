@@ -3,7 +3,7 @@ from preprocessors.reclassify import ReclassifyPreprocessor
 from preprocessors.select_bands import SelectBandsPreprocessor
 from preprocessors.set_null import SetNullPreprocessor
 from preprocessors.threshold import ThresholdPreprocessor
-from preprocessors.tile_clip_merge import TileClipOrMergePreprocessor
+from MOLCAP.preprocessors.tile_to_region import TileClipOrMergePreprocessor
 
 available_preprocessors = {
     "import_grass": Import2GrassPreprocessor,

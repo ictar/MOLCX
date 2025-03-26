@@ -17,7 +17,6 @@ from utils.path import make_sure_dir_exist
 from validator.error_matrix import error_matrix
 from molcx.preprocess import *
 
-
 def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
     """MOLCX creation based on the existing datasets.
 
@@ -51,7 +50,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         
         # PreCheck
         if only_tiles is not None:
-            if isinstance(only_tiles, int) and idx[0]>only_tiles:
+            if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
                 break
             elif isinstance(only_tiles, str) and tile_id != only_tiles:

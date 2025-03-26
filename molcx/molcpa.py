@@ -68,10 +68,9 @@ def molcpa_generator(tid, dss):
      return True, output_map_names
 
 @timing
-def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None):
+def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
      map_generator_params = {}
-     molcx_generator(
-          rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules,
-          molcopa_generator, map_generator_params,
-        clsfied_column_name, ref_column_name, stat_dir
-    )
+     return molcx_generator(
+        rr_matcher_fpath, preprocessors,
+        molcpa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,
+        clsfied_column_name, ref_column_name, stat_dir, only_tiles)

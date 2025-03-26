@@ -1,0 +1,21 @@
+MOLCO Band Name,MOLCO Value,Label
+MOLCO_35PRS_Shrubland,0,Shrubland
+MOLCO_35PRS_Grassland,0,Grassland
+MOLCO_35PRS_Cropland,0,Cropland
+MOLCO_35PRS_Wetland,0,Wetland
+MOLCO_35PRS_Lichens_and_mosses,0,Lichens_and_mosses
+MOLCO_35PRS_Bareland,5,Bareland
+MOLCO_35PRS_Built-up,0,Built-up
+MOLCO_35PRS_Water,0,Water
+MOLCO_35PRS_Permanent_ice_and_snow,0,Permanent_ice_and_snow
+MOLCO_35PRS_Forest,0,Forest
+MOLCO_35PRS_Non_Shrubland,0,Non_Shrubland
+MOLCO_35PRS_Non_Grassland,0,Non_Grassland
+MOLCO_35PRS_Non_Cropland,0,Non_Cropland
+MOLCO_35PRS_Non_Wetland,1,Non_Wetland
+MOLCO_35PRS_Non_Lichens_and_mosses,0,Non_Lichens_and_mosses
+MOLCO_35PRS_Non_Bareland,0,Non_Bareland
+MOLCO_35PRS_Non_Built-up,2,Non_Built-up
+MOLCO_35PRS_Non_Water,0,Non_Water
+MOLCO_35PRS_Non_Permanent_ice_and_snow,0,Non_Permanent_ice_and_snow
+MOLCO_35PRS_Non_Forest,1,Non_Forest

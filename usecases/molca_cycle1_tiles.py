@@ -4,6 +4,7 @@ import json
 import yaml
 from matcher.clsfied_ref_matcher import classified_reference_matcher
 from molcx.molca import MOLCA
+from molcx.molco import MOLCO
 from config import consts
 from utils import timing
 
@@ -16,7 +17,7 @@ def MOLCA_cycle1_tiles(config_path):
         config = yaml.safe_load(f)
     # base configs
     base_config = config['base']
-    dst_crs= base_config['dst_crs'] if base_config.get('dst_crs') else consts.DEFAULT_CRS
+    dst_crs_epsg= base_config['dst_crs_epsg'] if base_config.get('dst_crs_epsg') else consts.DEFAULT_CRS_EPSG_CODE
     # input configs
     input_config = config['input']
     ref_data_dir =input_config['existing_products_dir']
@@ -34,7 +35,7 @@ def MOLCA_cycle1_tiles(config_path):
     clsfied_data_dir = matcher_config['clsfied_data_dir']
     clsfied_column_name = matcher_config['clsfied_column_name']
     if not matcher_config.get('skip', False):
-        classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_file, dst_crs=dst_crs, clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
+        classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_file, dst_crs=f"EPSG:{dst_crs_epsg}", clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
     else:
         print("Skip tile matching")
     
@@ -49,7 +50,19 @@ def MOLCA_cycle1_tiles(config_path):
             res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, preprocessors=pre_steps, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
             print(f"Result: ", res)
         else:
-            print("Skip MOLC generation")
+            print("Skip MOLCA generation")
+    
+    # molco
+    if 'molco' in config:
+        molco_config = config['molco']
+        only_tiles = molco_config['handle_number_of_tiles']
+        ref_rec_rules = molco_config['reclassified_rules_dir']
+        clsfied_rec_rule = molco_config.get('clsfied_rec_rule', None)
+        if not molco_config.get('skip', False):
+            res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, preprocessors=pre_steps, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
+            print(f"Result: ", res)
+        else:
+            print("Skip MOLCO generation")
     
     # validation
     

@@ -13,8 +13,7 @@ import pandas as pd
 from utils.timing import timing
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
-
-MOLCA_label_vals={'Shrubland':5, 'Grassland':7, 'Cropland':8, 'Built-up':13, 'Bareland':12, 'Permanent_ice_and_snow':16, 'Water':15, 'Wetland':9, 'Lichens_and_mosses':11,'Forest':20}
+from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA
 
 def molca_generation(tid, dss, **kws):
     """MOLCA generation
@@ -42,39 +41,43 @@ def molca_generation(tid, dss, **kws):
     cp_combinations.columns=col_names
     list_combinations=cp_combinations.set_index('Value')
     print(f"[DEBUG] list_combinations: \n{list_combinations}")
+    list_combinations.to_csv(f"tmp_{cp_name}_list_combinations_molca.csv")
+    
     # extraction of agreement combinations
     # create an empty list where to store IDs for which all maps show the same class
+    label_codes = kws.get('label_codes', MOLCA_Label_Codes)
+    lc_classes = [ele[0] for ele in sorted(label_codes.items(), key=lambda kv: (kv[1], kv[0]))]
+    non_lc_classes = [f"Non_{lc}" for lc in lc_classes]
+    
     suitable_IDs=[]
     # get list of IDs
     row_IDs=list(list_combinations.index.values)
     
     for row_ID in row_IDs:
         list_all=list(list_combinations.loc[row_ID, :])
-        if ("Built-up" in list_all) & ("Non_Built-up" in list_all):
-            replacements = { 'Non-water':'NULL', 'Water_permanent':'Water','Water_seasonal':'Water','Non-forest':'NULL'}
-            list_all = [replacements.get(x, x) for x in list_all]
-            #print("Built-up",list_all)
-        elif ("Water" in list_all) & ("Non-water" in list_all):
-            replacements = {'Non_Built-up':'NULL', 'Water_permanent':'Water','Water_seasonal':'Water','Non-forest':'NULL'}
-            list_all = [replacements.get(x, x) for x in list_all]
-            #print("Water",list_all)
-        elif ("Forest" in list_all) & ("Non-forest" in list_all):
-            replacements = {'Non_Built-up':'NULL', 'Non-water':'NULL', 'Water_permanent':'Water','Water_seasonal':'Water'}
-            list_all = [replacements.get(x, x) for x in list_all]
-            #print("Forest",list_all)
-        else:
-            replacements = {'Non_Built-up':'NULL', 'Non-water':'NULL', 'Water_permanent':'Water','Water_seasonal':'Water','Non-forest':'NULL'}
-            list_all = [replacements.get(x, x) for x in list_all]
+        # handle XX and Non_XX
+        replacements = {ele: 'NULL' for ele in non_lc_classes}
+        for non_xx in non_lc_classes:
+            xx = non_xx[len("Non_"):]
+            if xx in lc_classes:
+                if (xx in list_all) & (non_xx in list_all):
+                    #print(f"Find pair {xx} and {non_xx}")
+                    replacements.pop(non_xx, None)
+                    break
+                    
+        replacements.update({'Water_permanent':'Water','Water_seasonal':'Water',})
+        list_all = [replacements.get(x, x) for x in list_all]
 
         unique_IDs=np.unique(list_all, return_counts=True)
-        comb=list(unique_IDs[0])
-        if "NULL" in comb:
+        comb=list(unique_IDs[0]) # unique lc class, including 'NULL'
+        if "NULL" in comb: # drop NULL
             comb.remove('NULL')
         count=unique_IDs[1][np.where(unique_IDs[0]==comb[0])[0][0]]
         comb.append(count)
         comb.append(row_ID)
+        # now var `comb` is [lc1, lc2, ..., lcN, num_lc1, row_ID]  
         #print(row_ID, len(comb),comb)
-        if ((len(comb)<4) & (count>1)):
+        if ((len(comb)<4) & (count>1)): # only one lc class and more than one map have this class. This means that we can assign this lc class to this pixel. In this case, var `comb` is [lc, num_lc(>1), row_ID]
             print(count)
             print(list_all)
             suitable_IDs.append(comb)
@@ -87,11 +90,12 @@ def molca_generation(tid, dss, **kws):
     suitable_IDs=pd.DataFrame(suitable_IDs)
     suitable_IDs.columns=['Class_label', 'count_ED', 'ID']
 
-    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_label_vals).astype(str)
+    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_Label_Codes).astype(str)
     rec_rules=suitable_IDs['ID'].astype(str)+" = "+suitable_IDs['New_val'].astype(str)+" "+suitable_IDs['Class_label'].astype(str)
 
     rec_rules=pd.concat([rec_rules, pd.Series("* = NULL")])
-    print(len(rec_rules))
+    print(f"[DEBUG]Reclassified rules for tile {tid}:\n{rec_rules}")
+    print("Number of reclassified rules:", len(rec_rules))
     tmp_rec_rules_path="temp_rec.txt"
     rec_rules.to_csv(tmp_rec_rules_path, header=False, index=False)
 
@@ -104,7 +108,7 @@ def molca_generation(tid, dss, **kws):
 
 
 @timing
-def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA):
     """MOLCA creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCA if needed.
 
     Args:
@@ -115,7 +119,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
         ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information, including error matrix file. None means that the error matrix generation will skip. Defaults to None.
     """    
-    map_generator_params = {}
+    map_generator_params = {"target_no_data": target_no_data}
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,

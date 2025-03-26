@@ -1,3 +1,3 @@
 1 2 = 20 Forest
 4 = 15 Water
-3 = 3 Non_Forest
+3 = -20 Non_Forest
