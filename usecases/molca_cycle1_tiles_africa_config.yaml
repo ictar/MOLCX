@@ -17,11 +17,11 @@ matcher:
   skip: true
 molca:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCAP\\molcx\\harmonized_rec_rules"
+  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: false
 molco:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCAP\\molcx\\harmonized_rec_rules"
+  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: true
 reference_ds:
   - name: CCI_HRLC

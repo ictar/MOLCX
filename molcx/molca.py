@@ -103,6 +103,9 @@ def molca_generation(tid, dss, **kws):
     run_command("r.reclass", input=cp_name, output=molca_name, rules=tmp_rec_rules_path, overwrite=True)
     os.remove(tmp_rec_rules_path)
     output_map_names.append(molca_name)
+    
+    # output for debug
+    run_command("r.out.gdal", input=molca_name, output=f"{molca_name}.tif", overwrite=True, flags='f')
 
     return True, output_map_names
 

@@ -1,10 +1,10 @@
 MOLCO Band Name,MOLCO Value,Label
 MOLCO_35PRS_Shrubland,0,Shrubland
-MOLCO_35PRS_Grassland,0,Grassland
+MOLCO_35PRS_Grassland,3,Grassland
 MOLCO_35PRS_Cropland,0,Cropland
 MOLCO_35PRS_Wetland,0,Wetland
 MOLCO_35PRS_Lichens_and_mosses,0,Lichens_and_mosses
-MOLCO_35PRS_Bareland,5,Bareland
+MOLCO_35PRS_Bareland,2,Bareland
 MOLCO_35PRS_Built-up,0,Built-up
 MOLCO_35PRS_Water,0,Water
 MOLCO_35PRS_Permanent_ice_and_snow,0,Permanent_ice_and_snow
