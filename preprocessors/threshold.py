@@ -12,7 +12,10 @@ def threshold(inp, **params):
     outside_val="null()" if params.get('outside_val') is None else params['outside_val']
     outp = f"{inp}_threshold"
     expression = f"{outp} = if({inp} >= {min_val} && {inp} <= {max_val}, {inside_val}, {outside_val})"
-
+    
+    # set the region for the raster to be calculated
+    gs.run_command("g.region", raster=inp)
+    # calulcate
     gs.run_command("r.mapcalc", expression=expression, overwrite=True)
 
 

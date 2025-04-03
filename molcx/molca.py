@@ -11,6 +11,7 @@ from grass.script import run_command, parse_command
 import numpy as np 
 import pandas as pd
 from utils.timing import timing
+from utils.visualization import vis_raster_class_dist
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA
@@ -27,6 +28,8 @@ def molca_generation(tid, dss, **kws):
     Returns:
         bool: indicate if the MOLCA is generated or not
     """
+    label_codes = kws.get('label_codes', MOLCA_Label_Codes)
+    stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
     cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
     #1. Computation of Cross Product. A cross-product was computed from the non-reference datasets, which generated a raster map with different values representing combinations of class values found within the input layers.
@@ -41,11 +44,10 @@ def molca_generation(tid, dss, **kws):
     cp_combinations.columns=col_names
     list_combinations=cp_combinations.set_index('Value')
     print(f"[DEBUG] list_combinations: \n{list_combinations}")
-    list_combinations.to_csv(f"tmp_{cp_name}_list_combinations_molca.csv")
+    list_combinations.to_csv(os.path.join(stat_dir, f"tmp_{cp_name}_list_combinations_molca.csv"))
     
     # extraction of agreement combinations
     # create an empty list where to store IDs for which all maps show the same class
-    label_codes = kws.get('label_codes', MOLCA_Label_Codes)
     lc_classes = [ele[0] for ele in sorted(label_codes.items(), key=lambda kv: (kv[1], kv[0]))]
     non_lc_classes = [f"Non_{lc}" for lc in lc_classes]
     
@@ -105,7 +107,11 @@ def molca_generation(tid, dss, **kws):
     output_map_names.append(molca_name)
     
     # output for debug
-    run_command("r.out.gdal", input=molca_name, output=f"{molca_name}.tif", overwrite=True, flags='f')
+    out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
+    run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
+    # generate some graphs
+    code_labels = {int(v): k for k, v in label_codes.items()}
+    vis_raster_class_dist(out_rpath, code_labels, stat_dir)
 
     return True, output_map_names
 
@@ -122,7 +128,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
         ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information, including error matrix file. None means that the error matrix generation will skip. Defaults to None.
     """    
-    map_generator_params = {"target_no_data": target_no_data}
+    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir}
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,

@@ -18,6 +18,9 @@ def MOLCA_cycle1_tiles(config_path):
     # base configs
     base_config = config['base']
     dst_crs_epsg= base_config['dst_crs_epsg'] if base_config.get('dst_crs_epsg') else consts.DEFAULT_CRS_EPSG_CODE
+    if  base_config.get('num_workers'):
+        consts.set_number_of_workers(base_config['num_workers'])
+
     # input configs
     input_config = config['input']
     ref_data_dir =input_config['existing_products_dir']

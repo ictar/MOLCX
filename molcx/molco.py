@@ -7,10 +7,9 @@
 '''
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from grass.script import run_command, parse_command, read_command
+from grass.script import run_command, read_command
 import numpy as np 
 import pandas as pd
-from osgeo import gdal
 from colorama import Fore, Style
 from utils.timing import timing
 from molcx.preprocess import *
@@ -36,6 +35,7 @@ def molco_generation(tid, dss, **kws):
     """
     target_no_data = kws.get('target_no_data', DEFAULT_TARGET_NO_DATA)
     label_codes = kws.get('label_codes', MOLCA_Label_Codes)
+    stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
     # 1. define all LC class
     lc_classes = [ele[0] for ele in sorted(label_codes.items(), key=lambda kv: (kv[1], kv[0]))]
@@ -45,10 +45,10 @@ def molco_generation(tid, dss, **kws):
     # 2. calculate for each LC class
     ## get label_to_value for each ds for convinience
     dss_label_to_val = {ds: get_ds_label_to_val(ds) for ds in dss}
-    band_metadata = []
     for lc in all_classes:
         print(f"[DEBUG] Calucate MOLCO for class {lc} for tile {tid}")
         presence_maps = []
+        # TODO parallizing....
         for _, map_name in enumerate(dss):
             # generate binary map for each input and each lc class
             # if value of a pixel in input is NULL, keep NULL;
@@ -59,7 +59,6 @@ def molco_generation(tid, dss, **kws):
             if lc in ds_label_to_val: # this map doe this {lc}
                 expression = f'"{temp_map}" = if(isnull({map_name}), null(), if({map_name} == {ds_label_to_val[lc]}, 1, 0))'
             else:
-                non_exist_val = max(ds_label_to_val.values())+1
                 # this map does not have this {lc}
                 # thus, set NULL NULL and all other value to 0
                 expression = f'"{temp_map}" = if(isnull({map_name}), null(), 0)'
@@ -79,9 +78,9 @@ def molco_generation(tid, dss, **kws):
     out_group = f"MOLCO_{tid}_group"
     run_command("i.group", group=out_group, subgroup=out_group, input=",".join(output_map_names))
     # then we can export all bands
-    run_command("r.out.gdal", input=out_group, output=f"MOLCO_{tid}.tif", type="Byte", nodata=target_no_data, overwrite=True, flags='f')
+    run_command("r.out.gdal", input=out_group, output=os.path.join(stat_dir, f"MOLCO_{tid}.tif"), type="Byte", nodata=target_no_data, overwrite=True, flags='f')
     for ds in dss:
-        run_command("r.out.gdal", input=ds, output=f"{ds}.tif", nodata=target_no_data, overwrite=True, flags='f')
+        run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
     return True, output_map_names
 
 
@@ -97,7 +96,7 @@ def MOLCO(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
         ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information, including error matrix file. None means that the error matrix generation will skip. Defaults to None.
     """    
-    map_generator_params = {"target_no_data": target_no_data}
+    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir}
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molco_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,

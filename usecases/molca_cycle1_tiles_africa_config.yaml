@@ -1,5 +1,6 @@
 base:
   dst_crs_epsg: 4326
+  num_workers: 10
 input:
   base_dir: ""
   existing_products_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\Existing_products\\Africa\\2019"
@@ -14,9 +15,9 @@ matcher:
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"
-  skip: true
+  skip: false
 molca:
-  handle_number_of_tiles: 1
+  handle_number_of_tiles: 15
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: false
 molco:

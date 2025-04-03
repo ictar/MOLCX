@@ -1,6 +1,6 @@
 <mxfile host="Electron" agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) draw.io/26.1.1 Chrome/132.0.6834.210 Electron/34.3.3 Safari/537.36" version="26.1.1" pages="4">
   <diagram name="MOLCA" id="NVx4ELpw6VEIQqiCR7-T">
-    <mxGraphModel dx="1553" dy="1134" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="1">
+    <mxGraphModel dx="1114" dy="804" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="0" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="1">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -44,7 +44,7 @@
           <mxGeometry x="630" y="520" width="160" height="60" as="geometry" />
         </mxCell>
         <mxCell id="uFQekMScZ83jwXDO-mlq-11" value="Extraction of agreement combinations (MOLCA)" style="rounded=0;whiteSpace=wrap;html=1;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;fontFamily=Verdana;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
-          <mxGeometry x="910" y="200" width="160" height="60" as="geometry" />
+          <mxGeometry x="910" y="190" width="160" height="70" as="geometry" />
         </mxCell>
         <mxCell id="uFQekMScZ83jwXDO-mlq-21" style="edgeStyle=orthogonalEdgeStyle;rounded=0;sketch=1;hachureGap=4;jiggle=2;curveFitting=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;fontFamily=Verdana;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" source="uFQekMScZ83jwXDO-mlq-12" target="uFQekMScZ83jwXDO-mlq-11" edge="1">
           <mxGeometry relative="1" as="geometry" />

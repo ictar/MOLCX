@@ -16,6 +16,7 @@ from colorama import Fore, Style
 from utils.path import make_sure_dir_exist
 from validator.error_matrix import error_matrix
 from molcx.preprocess import *
+from config import consts
 
 def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
     """MOLCX creation based on the existing datasets.
@@ -30,7 +31,9 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         ed_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information. None means that the error matrix generation will skip. Defaults to None.
         only_tiles (int|string|list|None): tiles that required to handle. None means no restriction, that is, handle every tile; if a number is given, it indicates the number of tiles to be handled; if a string is given, it means only the tile id this parameter indicates will be handled; if a list is given, it means only the tile ids included in this parameter will be handle.
-    """    
+    """
+    if stat_dir is not None:
+        make_sure_dir_exist(stat_dir)
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
 
@@ -87,10 +90,12 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
             preprocess_dataset(ed_tiles, prep_steps, global_params)
 
         print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
+        # set current region to the reference tile
         run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
         print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
+        
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
         # let's generate MOLCX!
         ok, map_names = map_generator(
@@ -102,7 +107,6 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
             tiles_with_no_agreement.append(tile_id)    
        
         if stat_dir is not None:
-            make_sure_dir_exist(stat_dir)
             # validation
             rec_ref_name = "R_"+ref_tif_name+"_to_CP"
             if ref_rec_rule:
@@ -113,7 +117,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
                     os.path.join(stat_dir, "EMs"),
                     tile_id
                 )
-            # TODO record existing datasets used, aka, ref_ds_unique_values
+            # record existing datasets used, aka, ref_ds_unique_values
             used_datasets_unique.update(ed_unique_values)
             ud = {ele: 1 for ele in ed_unique_values}
             ud['tile_id'] = tile_id
