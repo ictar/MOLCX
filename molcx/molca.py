@@ -16,7 +16,7 @@ from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA
 
-def molca_generation(tid, dss, **kws):
+def molca_generation(tid, dss, region, **kws):
     """MOLCA generation
 
     Args:
@@ -32,6 +32,8 @@ def molca_generation(tid, dss, **kws):
     stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
     cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
+    #0. Set region
+    run_command("g.region", raster=region)
     #1. Computation of Cross Product. A cross-product was computed from the non-reference datasets, which generated a raster map with different values representing combinations of class values found within the input layers.
     run_command("r.cross", input=dss, output=cp_name, overwrite=True)
     output_map_names.append(cp_name)
@@ -109,6 +111,9 @@ def molca_generation(tid, dss, **kws):
     # output for debug
     out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
     run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
+    for ds in dss:
+        if ds == 'Value': continue
+        run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
     # generate some graphs
     code_labels = {int(v): k for k, v in label_codes.items()}
     vis_raster_class_dist(out_rpath, code_labels, stat_dir)

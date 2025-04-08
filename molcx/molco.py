@@ -21,7 +21,7 @@ def get_ds_label_to_val(ds):
     categories = read_command("r.category", map=ds, separator=sep).strip().split("\n")
     return {cat.split(sep)[1].strip(): int(cat.split(sep)[0]) for cat in categories}
     
-def molco_generation(tid, dss, **kws):
+def molco_generation(tid, dss, region, **kws):
     """MOLCO generation
 
     Args:
@@ -37,6 +37,8 @@ def molco_generation(tid, dss, **kws):
     label_codes = kws.get('label_codes', MOLCA_Label_Codes)
     stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
+    # 0. Set region
+    run_command("g.region", raster=region)
     # 1. define all LC class
     lc_classes = [ele[0] for ele in sorted(label_codes.items(), key=lambda kv: (kv[1], kv[0]))]
     non_lc_classes = [f"Non_{lc}" for lc in lc_classes]

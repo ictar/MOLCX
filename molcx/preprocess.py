@@ -1,6 +1,7 @@
 from colorama import Fore, Style
 
 from grass.script import run_command, parse_command
+from grass.script.core import use_temp_region
 import preprocessors # make sure all the preproceesors registered. 
 from preprocessors.decorator import PREPROCESSING_REGISTRY
 
@@ -92,7 +93,10 @@ def preprocess_dataset(ins, steps, global_params):
         if outs:
             ins = outs
     return outs
-    
+
+def preprocess_dataset_with_temp_region(ins, steps, global_params):
+    with use_temp_region():  # 每个进程使用独立 region
+        preprocess_dataset(ins, steps, global_params)
     
 if __name__ == '__main__':
     pass

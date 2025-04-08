@@ -86,7 +86,7 @@ def import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
     gs.run_command('r.import', input=input_tif, output=output_map, band=band, overwrite=overwrite)
     print(f"Imported band {band} from {input_tif} as {output_map}")
     
-def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, extent="input"):
+def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, extent="input", resolution="estimated"):
     """
     Safely import a raster into GRASS GIS.
         Fixes potential flipping/rotation issues using gdalwarp if necessary.
@@ -105,13 +105,13 @@ def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, exte
         corrected_path = input_tif
     
     try:
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent)
+        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent, resolution=resolution)
     except Exception as e:
         print(Fore.RED + f"Try to import fail, with error: {e}. Thus we need to reproject and import again" + Style.RESET_ALL)
         current_corrected_path = corrected_path
         corrected_path = os.path.join(temp_dir, f"{Path(current_corrected_path).stem}_reproj.tif")
         reproject_raster(current_corrected_path, corrected_path, target_srs="EPSG:4326")
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent)
+        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent,resolution=resolution)
         
     print(f"Imported band {band} from {input_tif} as {output_map}")
 

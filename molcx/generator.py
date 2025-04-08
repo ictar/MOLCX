@@ -41,6 +41,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
     tiles_with_no_agreement = []
     used_datasets_unique = set()
     used_datasets = []
+    #TODO Parallel Computing?!
     for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
@@ -69,6 +70,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         #print(f"[DEBUG] columsn: {ed_per_tile.columns}; ed_column_name = {ed_column_name}")
         ed_per_tile=ed_per_tile[[ed_column_name, 'layer']]
         ed_unique_values=ed_per_tile['layer'].unique()
+        #NOTE Keep this part serially!!!
         for ed_unique in ed_unique_values:
             print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
             ed_name = "_".join(ed_unique.split('_')[:-1])
@@ -101,6 +103,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         ok, map_names = map_generator(
                 tile_id, 
                 EDs_per_tile,
+                ref_tif_name,
                 **map_generator_params
             )
         if not ok:
