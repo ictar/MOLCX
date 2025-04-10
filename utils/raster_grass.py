@@ -192,3 +192,26 @@ def align_tiles(tile1_path, tile2_path, tile1_band=1, tile2_band=1):
 # 提取每个样本点在不同栅格图层中的值
 def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average"):
     gs.run_command('r.sample', input=raster_layer, points=geojson_file, output=output_csv, method=sample_method)
+    
+    
+# grass_utils.py
+
+import grass.script as gs
+from contextlib import contextmanager
+
+@contextmanager
+def grass_temp_region():
+    """
+    使用临时 GRASS GIS region 的上下文管理器。
+    进入时自动设置临时 region，退出时自动删除临时 region。
+    """
+    # store the current region settings and installs an atexit
+    # handler to recover the current region on script termination
+    gs.use_temp_region()  # 设置临时 region
+    try:
+        yield
+    finally:
+        # after making operations using the temporary region,
+        # to unset the temporary WIND_OVERRIDE file and remove any 
+        # region named by it, it is possible to use del_temp_region
+        gs.del_temp_region()  # 清理临时 region

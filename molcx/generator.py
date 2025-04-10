@@ -11,6 +11,9 @@ from pathlib import Path
 import numpy as np 
 import pandas as pd
 
+import concurrent
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import cpu_count
 from colorama import Fore, Style
 
 from utils.path import make_sure_dir_exist
@@ -41,7 +44,7 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
     tiles_with_no_agreement = []
     used_datasets_unique = set()
     used_datasets = []
-    #TODO Parallel Computing?!
+    #TODO Parallel Computing in tiles level?!
     for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
@@ -70,26 +73,34 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         #print(f"[DEBUG] columsn: {ed_per_tile.columns}; ed_column_name = {ed_column_name}")
         ed_per_tile=ed_per_tile[[ed_column_name, 'layer']]
         ed_unique_values=ed_per_tile['layer'].unique()
-        #NOTE Keep this part serially!!!
-        for ed_unique in ed_unique_values:
-            print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
-            ed_name = "_".join(ed_unique.split('_')[:-1])
-            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
-            rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
-            if not os.path.exists(rec_rule_path):
-                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
-            
-            prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
-            global_params = {
-                'region': ref_tif_name,
-                'year': int(year_satel),
-                'prefix': prefix,
-                'outp': f"{prefix}_M", 
-                'rule_path': rec_rule_path, 
-                'rec_outp': f"{prefix}_M_R"
-            }
-            prep_steps = preprocessors.get(ed_name, preprocessors['default'])
-            preprocess_dataset(ed_tiles, prep_steps, global_params)
+        # Parallel Computing in ED level!
+        num_workers = min(consts.NUM_WORKERS, cpu_count())
+        with ProcessPoolExecutor(max_workers=num_workers) as pool:
+            futures = []
+            for ed_unique in ed_unique_values:
+                print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+                ed_name = "_".join(ed_unique.split('_')[:-1])
+                ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
+                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
+                if not os.path.exists(rec_rule_path):
+                    rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
+                
+                prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
+                global_params = {
+                    'region': ref_tif_name,
+                    'year': int(year_satel),
+                    'prefix': prefix,
+                    'outp': f"{prefix}_M", 
+                    'rule_path': rec_rule_path, 
+                    'rec_outp': f"{prefix}_M_R"
+                }
+                prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+                #preprocess_dataset(ed_tiles, prep_steps, global_params)
+                future = pool.submit(preprocess_dataset_with_temp_region, ed_tiles, prep_steps, global_params)
+                futures.append(future)
+            # wait all the processes completed
+            for future in concurrent.futures.as_completed(futures):
+                result = future.result()
 
         print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
         # set current region to the reference tile

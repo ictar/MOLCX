@@ -11,6 +11,7 @@ def reclassification(inp, **params):
     gs.run_command("g.region", raster=inp)
     
     print("Before relcassified: ", gs.parse_command("r.stats", input=inp, flags='c'))
+    # Note: before `r.reclass`, the `inp` is clipped/mergged to match the tile, which means the `inp` is "tile-specific".  so the `r.reclass` will not be applied in the same raster if in the parallization environment.
     gs.run_command("r.reclass", input=inp, rules= rule_path, output=outp, overwrite=True)
     print("After relcassified: ", gs.parse_command("r.stats", input=outp, flags='c'))
     

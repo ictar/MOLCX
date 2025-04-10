@@ -1,9 +1,10 @@
+import os
 from colorama import Fore, Style
 
 from grass.script import run_command, parse_command
-from grass.script.core import use_temp_region
-import preprocessors # make sure all the preproceesors registered. 
+import preprocessors # DO NOT DELETE IT! It makes sure all the preproceesors registered. 
 from preprocessors.decorator import PREPROCESSING_REGISTRY
+from utils.raster_grass import grass_temp_region
 
 def reclassification(in_ds, out_ds, rule_path):
     run_command("r.reclass", input=in_ds, rules= rule_path, output=out_ds, overwrite=True)
@@ -87,7 +88,7 @@ def preprocess_dataset(ins, steps, global_params):
         step_name = step["name"]
         params = step.get("params", {})
         params.update(global_params)
-        print(f"{Fore.CYAN} [PRE-PROCESS] {step_name} {Style.RESET_ALL} on {ins} with parameters {params}")
+        print(f"{Fore.CYAN} [PRE-PROCESS] #{os.getpid()} {step_name} {Style.RESET_ALL} on {ins} with parameters {params}")
         processing_func = PREPROCESSING_REGISTRY[step_name]
         outs = processing_func(ins, **params)
         if outs:
@@ -95,8 +96,10 @@ def preprocess_dataset(ins, steps, global_params):
     return outs
 
 def preprocess_dataset_with_temp_region(ins, steps, global_params):
-    with use_temp_region():  # 每个进程使用独立 region
+    print(Fore.BLUE + f"[BEGIN PRE-PROCESS #{os.getpid()}]" + Style.RESET_ALL)
+    with grass_temp_region():  # 每个进程使用独立 region
         preprocess_dataset(ins, steps, global_params)
+    print(Fore.BLUE + f"[END PRE-PROCESS #{os.getpid()}]" + Style.RESET_ALL)
     
 if __name__ == '__main__':
     pass

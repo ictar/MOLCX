@@ -104,6 +104,7 @@ def molca_generation(tid, dss, region, **kws):
     rec_rules.to_csv(tmp_rec_rules_path, header=False, index=False)
 
     #3. Extraction of agreement combinations. The cross-product was reclassified into the MOLCA.
+    # Note: each `cp_name` is isolated, so the `r.reclass` will not be applied in the same raster if in the parallization environment.
     run_command("r.reclass", input=cp_name, output=molca_name, rules=tmp_rec_rules_path, overwrite=True)
     os.remove(tmp_rec_rules_path)
     output_map_names.append(molca_name)
@@ -111,9 +112,9 @@ def molca_generation(tid, dss, region, **kws):
     # output for debug
     out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
     run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
-    for ds in dss:
-        if ds == 'Value': continue
-        run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
+    #for ds in dss:
+    #    if ds == 'Value': continue
+    #    run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
     # generate some graphs
     code_labels = {int(v): k for k, v in label_codes.items()}
     vis_raster_class_dist(out_rpath, code_labels, stat_dir)
