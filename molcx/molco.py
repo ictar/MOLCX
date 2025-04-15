@@ -87,7 +87,7 @@ def molco_generation(tid, dss, region, **kws):
 
 
 @timing
-def MOLCO(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA):
+def MOLCO(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA, **kws):
     """MOLCN creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCN if needed.
 
     Args:
@@ -102,5 +102,5 @@ def MOLCO(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molco_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,
-        clsfied_column_name, ref_column_name, stat_dir, only_tiles)
+        clsfied_column_name, ref_column_name, stat_dir, only_tiles, **kws)
 

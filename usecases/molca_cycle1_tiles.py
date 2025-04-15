@@ -20,6 +20,7 @@ def MOLCA_cycle1_tiles(config_path):
     dst_crs_epsg= base_config['dst_crs_epsg'] if base_config.get('dst_crs_epsg') else consts.DEFAULT_CRS_EPSG_CODE
     if  base_config.get('num_workers'):
         consts.set_number_of_workers(base_config['num_workers'])
+    parallel_method = base_config['parallel_method'] if base_config.get('parallel_method') else consts.METHOD_SERIAL 
 
     # input configs
     input_config = config['input']
@@ -50,7 +51,15 @@ def MOLCA_cycle1_tiles(config_path):
         ref_rec_rules = molca_config['reclassified_rules_dir']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
         if not molca_config.get('skip', False):
-            res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, preprocessors=pre_steps, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
+            kws = {
+                'preprocessors': pre_steps,
+                'clsfied_column_name': clsfied_column_name,
+                'ref_column_name': ref_column_name,
+                'stat_dir': stat_dir,
+                'only_tiles': only_tiles,
+                'parallel_method': parallel_method,
+            }
+            res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
             print("Skip MOLCA generation")
@@ -62,7 +71,15 @@ def MOLCA_cycle1_tiles(config_path):
         ref_rec_rules = molco_config['reclassified_rules_dir']
         clsfied_rec_rule = molco_config.get('clsfied_rec_rule', None)
         if not molco_config.get('skip', False):
-            res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, preprocessors=pre_steps, clsfied_column_name=clsfied_column_name, ref_column_name=ref_column_name, stat_dir=stat_dir, only_tiles=only_tiles)
+            kws = {
+                'preprocessors': pre_steps,
+                'clsfied_column_name': clsfied_column_name,
+                'ref_column_name': ref_column_name,
+                'stat_dir': stat_dir,
+                'only_tiles': only_tiles,
+                'parallel_method': parallel_method,
+            }
+            res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
             print("Skip MOLCO generation")

@@ -12,17 +12,28 @@ import numpy as np
 import pandas as pd
 
 import concurrent
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import cpu_count
 from colorama import Fore, Style
 
 from utils.path import make_sure_dir_exist
+from utils.raster_grass import grass_temp_region
 from validator.error_matrix import error_matrix
 from molcx.preprocess import *
 from config import consts
 
-def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
-    """MOLCX creation based on the existing datasets.
+def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, parallel_method=consts.METHOD_PARALLEL_DS_PER_TILE):
+    if parallel_method == consts.METHOD_PARALLEL_DS_PER_TILE:
+        _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+    elif parallel_method == consts.METHOD_PARALLEL_TILES:
+        _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+    elif parallel_method == consts.METHOD_SERIAL:
+        _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+    else:
+        raise ValueError(f"Unknown parallel method: {parallel_method}. Please use one of the following: {consts.METHOD_PARALLEL_DS_PER_TILE}, {consts.METHOD_PARALLEL_TILES}, {consts.METHOD_SERIAL}.")
+
+def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+    """MOLCX creation based on the existing datasets. Serial processing, no parallelism. Original one
 
     Args:
         rr_matcher_fpath (str): csv file path to the tile matching result
@@ -44,7 +55,122 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
     tiles_with_no_agreement = []
     used_datasets_unique = set()
     used_datasets = []
-    #TODO Parallel Computing in tiles level?!
+    #  Traverse the tiles sequentially
+    for idx, ref_unique in np.ndenumerate(ref_unique_values):
+        #extract only tif file name
+        ref_tif_name=Path(ref_unique).stem
+        #split name and get the meaning of peaces
+        region = ref_tif_name.split("-")[5]
+        tile_id = ref_tif_name.split("-")[6]
+        year_satel = ref_tif_name.split("-")[9]
+        if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
+            continue
+        
+        # PreCheck
+        if only_tiles is not None:
+            if isinstance(only_tiles, int) and idx[0]>=only_tiles:
+                print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
+                break
+            elif isinstance(only_tiles, str) and tile_id != only_tiles:
+                continue
+            elif isinstance(only_tiles, list) and tile_id not in only_tiles:
+                continue
+    
+        # import reference tif
+        run_command('r.import', input=ref_unique, output=ref_tif_name, overwrite=True)
+        
+        # Step: Data Harmonization for reference datasets
+        ed_per_tile=datasets_all.loc[datasets_all[ref_column_name]==ref_unique]
+        #print(f"[DEBUG] columsn: {ed_per_tile.columns}; ed_column_name = {ed_column_name}")
+        ed_per_tile=ed_per_tile[[ed_column_name, 'layer']]
+        ed_unique_values=ed_per_tile['layer'].unique()
+        # Traverse the EDs sequentially
+        for ed_unique in ed_unique_values:
+            print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+            ed_name = "_".join(ed_unique.split('_')[:-1])
+            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
+            rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
+            if not os.path.exists(rec_rule_path):
+                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
+            
+            prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
+            global_params = {
+                'region': ref_tif_name,
+                'year': int(year_satel),
+                'prefix': prefix,
+                'outp': f"{prefix}_M", 
+                'rule_path': rec_rule_path, 
+                'rec_outp': f"{prefix}_M_R"
+            }
+            prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+            preprocess_dataset(ed_tiles, prep_steps, global_params)
+
+        print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
+        # set current region to the reference tile
+        run_command("g.region", raster=ref_tif_name)
+        pattern=region+"*"+tile_id+"_M_R"
+        EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+        print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
+        
+        # by now, all data have been pre-processed to reclassified to MOLCX legend.
+        # let's generate MOLCX!
+        ok, map_names = map_generator(
+                tile_id, 
+                EDs_per_tile,
+                ref_tif_name,
+                **map_generator_params
+            )
+        if not ok:
+            tiles_with_no_agreement.append(tile_id)    
+       
+        if stat_dir is not None:
+            # validation
+            rec_ref_name = "R_"+ref_tif_name+"_to_CP"
+            if ref_rec_rule:
+                # Step: Data Harmonization for reference dataset
+                simple_data_harmonization(ref_unique, ref_tif_name, rec_ref_name, ref_rec_rule)
+                error_matrix(
+                    (rec_ref_name, map_names[-1]),
+                    os.path.join(stat_dir, "EMs"),
+                    tile_id
+                )
+            # record existing datasets used, aka, ref_ds_unique_values
+            used_datasets_unique.update(ed_unique_values)
+            ud = {ele: 1 for ele in ed_unique_values}
+            ud['tile_id'] = tile_id
+            used_datasets.append(ud)
+
+    if stat_dir:
+        make_sure_dir_exist(stat_dir)
+        used_datasets_df = pd.DataFrame(used_datasets)
+        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+        
+    return tiles_with_no_agreement
+
+def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+    """MOLCX creation based on the existing datasets. Traverse the tiles sequentially and process datasets in parallel for each tile.
+
+    Args:
+        rr_matcher_fpath (str): csv file path to the tile matching result
+        ed_rec_rule (str): reclassification rule file path which converts the legend of existing data to MOLCA legend
+        ed_rec_rules (str): reclassification rule file folder path which converts the legends of reference data to MOLCA legend
+        map_generator (function): a function to generate the required map. the signature of this function is `map_generator(tile_id, list_of_EDnamesper_tile, **kwgs)`. It returns (1) `ok` which indicates if there is agreement (2) a list of map name which are generated in the process and the final element in this list means the final map
+        map_generator_params (dict): extra parameters dict for map_generator
+        ref_column_name (str, optional): column name of the reference data in the macher file. Defaults to 'CCI_location'.
+        ed_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
+        stat_dir (str, optional): path to save the static information. None means that the error matrix generation will skip. Defaults to None.
+        only_tiles (int|string|list|None): tiles that required to handle. None means no restriction, that is, handle every tile; if a number is given, it indicates the number of tiles to be handled; if a string is given, it means only the tile id this parameter indicates will be handled; if a list is given, it means only the tile ids included in this parameter will be handle.
+    """
+    if stat_dir is not None:
+        make_sure_dir_exist(stat_dir)
+    datasets_all=pd.read_csv(rr_matcher_fpath)
+    ref_unique_values=datasets_all[ref_column_name].unique()
+
+    # storing the tiels without agreement
+    tiles_with_no_agreement = []
+    used_datasets_unique = set()
+    used_datasets = []
+    #  Traverse the tiles sequentially
     for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
@@ -143,4 +269,136 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
         
     return tiles_with_no_agreement
+
+
+# TOTEST 
+def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles):
+    #extract only tif file name
+    ref_tif_name=Path(tile).stem
+    #split name and get the meaning of peaces
+    region = ref_tif_name.split("-")[5]
+    tile_id = ref_tif_name.split("-")[6]
+    year_satel = ref_tif_name.split("-")[9]
+    if stat_dir is not None and os.path.exists(os.path.join(stat_dir, f"{tile_id}.csv")):
+        print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
+        return False, tile_id, {}
+    
+    # PreCheck
+    if only_tiles is not None:
+        if isinstance(only_tiles, str) and tile_id != only_tiles:
+            return False, tile_id, {}
+        elif isinstance(only_tiles, list) and tile_id not in only_tiles:
+            return False, tile_id, {}
+
+    with grass_temp_region():  # 每个进程使用独立 region
+        # import reference tif
+        run_command('r.import', input=tile, output=ref_tif_name, overwrite=True)
+        # get all used existing datasets
+        ed_unique_values=ed_per_tile['layer'].unique()
+        #NOTE Keep this part serially!!!
+        for ed_unique in ed_unique_values:
+            print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+            ed_name = "_".join(ed_unique.split('_')[:-1])
+            ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
+            rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
+            if not os.path.exists(rec_rule_path):
+                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
+            
+            prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
+            global_params = {
+                'region': ref_tif_name,
+                'year': int(year_satel),
+                'prefix': prefix,
+                'outp': f"{prefix}_M", 
+                'rule_path': rec_rule_path, 
+                'rec_outp': f"{prefix}_M_R"
+            }
+            prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+            preprocess_dataset(ed_tiles, prep_steps, global_params)
+
+        print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
+        # set current region to the reference tile
+        run_command("g.region", raster=ref_tif_name)
+        pattern=region+"*"+tile_id+"_M_R"
+        EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+        print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
+        
+        # by now, all data have been pre-processed to reclassified to MOLCX legend.
+        # let's generate MOLCX!
+        ok, map_names = map_generator(
+                tile_id, 
+                EDs_per_tile,
+                ref_tif_name,
+                **map_generator_params
+            )   
+    
+        ud = {}
+        if stat_dir is not None:
+            # validation
+            rec_ref_name = "R_"+ref_tif_name+"_to_CP"
+            if ref_rec_rule:
+                # Step: Data Harmonization for reference dataset
+                simple_data_harmonization(tile, ref_tif_name, rec_ref_name, ref_rec_rule)
+                error_matrix(
+                    (rec_ref_name, map_names[-1]),
+                    os.path.join(stat_dir, "EMs"),
+                    tile_id
+                )
+            # record existing datasets used, aka, ref_ds_unique_values
+            ud = {ele: 1 for ele in ed_unique_values}
+            ud['tile_id'] = tile_id
+            
+    return ok, tile_id, ud
+     
+def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+    """MOLCX creation based on the existing datasets. Tiles are processed in parallel, and each tile processes datasets sequentially.
+
+    Args:
+        rr_matcher_fpath (str): csv file path to the tile matching result
+        ed_rec_rule (str): reclassification rule file path which converts the legend of existing data to MOLCA legend
+        ed_rec_rules (str): reclassification rule file folder path which converts the legends of reference data to MOLCA legend
+        map_generator (function): a function to generate the required map. the signature of this function is `map_generator(tile_id, list_of_EDnamesper_tile, **kwgs)`. It returns (1) `ok` which indicates if there is agreement (2) a list of map name which are generated in the process and the final element in this list means the final map
+        map_generator_params (dict): extra parameters dict for map_generator
+        ref_column_name (str, optional): column name of the reference data in the macher file. Defaults to 'CCI_location'.
+        ed_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
+        stat_dir (str, optional): path to save the static information. None means that the error matrix generation will skip. Defaults to None.
+        only_tiles (int|string|list|None): tiles that required to handle. None means no restriction, that is, handle every tile; if a number is given, it indicates the number of tiles to be handled; if a string is given, it means only the tile id this parameter indicates will be handled; if a list is given, it means only the tile ids included in this parameter will be handle.
+    """
+    if stat_dir is not None:
+        make_sure_dir_exist(stat_dir)
+    datasets_all=pd.read_csv(rr_matcher_fpath)
+    ref_unique_values=datasets_all[ref_column_name].unique()
+
+    # storing the tiels without agreement
+    tiles_with_no_agreement = []
+    used_datasets = []
+
+    # Parallel Computing in Tile level!
+    num_workers = min(consts.NUM_WORKERS, cpu_count())
+    with ProcessPoolExecutor(max_workers=num_workers) as pool:
+        futures = []
+        for idx, ref_unique in np.ndenumerate(ref_unique_values):
+            #PRECHECK
+            if isinstance(only_tiles, int) and idx[0]>=only_tiles:
+                print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
+                continue
+            # collect params
+            ed_per_tile=datasets_all.loc[datasets_all[ref_column_name]==ref_unique][[ed_column_name, 'layer']].copy()
+            
+            futures.append(pool.submit(_process_tile, ref_unique, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles))
+
+        # populate tiles_with_no_agreement, used_datasets_unique and used_datasets based on the results
+        for future in as_completed(futures):
+            ok, tile_id, ud = future.result()
+            if not ok:
+                tiles_with_no_agreement.append(tile_id)
+            if ud: used_datasets.append(ud)
+
+
+    if stat_dir:
+        used_datasets_df = pd.DataFrame(used_datasets)
+        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+        
+    return tiles_with_no_agreement
+
 

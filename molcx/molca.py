@@ -123,7 +123,7 @@ def molca_generation(tid, dss, region, **kws):
 
 
 @timing
-def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA):
+def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA, **kws):
     """MOLCA creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCA if needed.
 
     Args:
@@ -138,5 +138,5 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,
-        clsfied_column_name, ref_column_name, stat_dir, only_tiles)
+        clsfied_column_name, ref_column_name, stat_dir, only_tiles, **kws)
 

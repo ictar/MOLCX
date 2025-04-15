@@ -1,6 +1,7 @@
 base:
   dst_crs_epsg: 4326
   num_workers: 10
+  parallel_method: "tiles"
 input:
   base_dir: ""
   existing_products_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\Existing_products\\Africa\\2019"
