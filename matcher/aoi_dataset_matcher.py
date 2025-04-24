@@ -169,8 +169,8 @@ def main(argv):
         for tif, coverage in intersecting_tifs:
             print(f"{os.path.basename(tif)}: {coverage:.4f}%")
         print("TIFs that do not intersect with the region:", non_intersecting_tifs)
-        print("TIFs that do intersect with the region:", intersecting_tifs)
-        #print(f"Total coverage of the region by all intersecting TIFs: {total_coverage:.6f}%")
+        #print("TIFs that do intersect with the region:", intersecting_tifs)
+        print(f"Total coverage of the region by all intersecting TIFs: {total_coverage:.6f}%")
         if remove_non_intersect:
             for f in non_intersecting_tifs: os.remove(f)
     # save

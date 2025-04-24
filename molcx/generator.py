@@ -22,17 +22,23 @@ from validator.error_matrix import error_matrix
 from molcx.preprocess import *
 from config import consts
 
-def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, parallel_method=consts.METHOD_PARALLEL_DS_PER_TILE):
+def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
+    parallel_method = kws.get("parallel_method", consts.METHOD_PARALLEL_DS_PER_TILE)
     if parallel_method == consts.METHOD_PARALLEL_DS_PER_TILE:
-        _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+        _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_PARALLEL_TILES:
-        _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+        _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_SERIAL:
-        _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles)
+        _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     else:
         raise ValueError(f"Unknown parallel method: {parallel_method}. Please use one of the following: {consts.METHOD_PARALLEL_DS_PER_TILE}, {consts.METHOD_PARALLEL_TILES}, {consts.METHOD_SERIAL}.")
 
-def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+def ignore_this_ed(ed, ignore_eds):
+    for ied in ignore_eds:
+        if ied in ed: return True
+    return False
+    
+def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Serial processing, no parallelism. Original one
 
     Args:
@@ -50,6 +56,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         make_sure_dir_exist(stat_dir)
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
+    ignore_eds = kws.get('ignore_eds', [])
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -69,7 +76,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         # PreCheck
         if only_tiles is not None:
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
-                print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
+                print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
                 break
             elif isinstance(only_tiles, str) and tile_id != only_tiles:
                 continue
@@ -88,6 +95,11 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         for ed_unique in ed_unique_values:
             print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
             ed_name = "_".join(ed_unique.split('_')[:-1])
+            # check if ignore this ed
+            if ignore_this_ed(ed_unique, ignore_eds):
+                print(Fore.RED + f"Ignore Existing Product {ed_unique} because {ignore_eds} is set" + Style.RESET_ALL)
+                continue
+            
             ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
             rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
             if not os.path.exists(rec_rule_path):
@@ -110,6 +122,8 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+        # remove the ignore one
+        EDs_per_tile = [ele for ele in EDs_per_tile if not ignore_this_ed(ele, ignore_eds)]
         print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
@@ -147,7 +161,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         
     return tiles_with_no_agreement
 
-def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Traverse the tiles sequentially and process datasets in parallel for each tile.
 
     Args:
@@ -165,6 +179,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         make_sure_dir_exist(stat_dir)
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
+    ignore_eds = kws.get('ignore_eds', [])
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -184,7 +199,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         # PreCheck
         if only_tiles is not None:
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
-                print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
+                print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
                 break
             elif isinstance(only_tiles, str) and tile_id != only_tiles:
                 continue
@@ -205,6 +220,10 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
             futures = []
             for ed_unique in ed_unique_values:
                 print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+                # check if ignore this ed
+                if ignore_this_ed(ed_unique, ignore_eds):
+                    print(Fore.RED + f"Ignore Existing Product {ed_unique} because {ignore_eds} is set" + Style.RESET_ALL)
+                    continue
                 ed_name = "_".join(ed_unique.split('_')[:-1])
                 ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
                 rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
@@ -233,6 +252,8 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+        # remove the ignore one
+        EDs_per_tile = [ele for ele in EDs_per_tile if not ignore_this_ed(ele, ignore_eds)]
         print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
@@ -271,8 +292,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
     return tiles_with_no_agreement
 
 
-# TOTEST 
-def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles):
+def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
     #extract only tif file name
     ref_tif_name=Path(tile).stem
     #split name and get the meaning of peaces
@@ -290,6 +310,7 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
         elif isinstance(only_tiles, list) and tile_id not in only_tiles:
             return False, tile_id, {}
 
+    ignore_eds = kws.get('ignore_eds', [])
     with grass_temp_region():  # 每个进程使用独立 region
         # import reference tif
         run_command('r.import', input=tile, output=ref_tif_name, overwrite=True)
@@ -298,6 +319,10 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
         #NOTE Keep this part serially!!!
         for ed_unique in ed_unique_values:
             print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+            # check if ignore this ed
+            if ignore_this_ed(ed_unique, ignore_eds):
+                print(Fore.RED + f"Ignore Existing Product {ed_unique} because {ignore_eds} is set" + Style.RESET_ALL)
+                continue
             ed_name = "_".join(ed_unique.split('_')[:-1])
             ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
             rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
@@ -321,6 +346,8 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
         run_command("g.region", raster=ref_tif_name)
         pattern=region+"*"+tile_id+"_M_R"
         EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+        # remove the ignore one
+        EDs_per_tile = [ele for ele in EDs_per_tile if not ignore_this_ed(ele, ignore_eds)]
         print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
@@ -350,7 +377,7 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
             
     return ok, tile_id, ud
      
-def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None):
+def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Tiles are processed in parallel, and each tile processes datasets sequentially.
 
     Args:
@@ -378,14 +405,15 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
     with ProcessPoolExecutor(max_workers=num_workers) as pool:
         futures = []
         for idx, ref_unique in np.ndenumerate(ref_unique_values):
+            print(f"Handle #{idx} tile")
             #PRECHECK
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
-                print(f"Break because now we are going to handle #{idx[0]+1} tile, but only #{only_tiles} tiles are required to handle.")
+                print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
                 continue
             # collect params
             ed_per_tile=datasets_all.loc[datasets_all[ref_column_name]==ref_unique][[ed_column_name, 'layer']].copy()
             
-            futures.append(pool.submit(_process_tile, ref_unique, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles))
+            futures.append(pool.submit(_process_tile, ref_unique, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws))
 
         # populate tiles_with_no_agreement, used_datasets_unique and used_datasets based on the results
         for future in as_completed(futures):

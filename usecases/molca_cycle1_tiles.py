@@ -21,6 +21,7 @@ def MOLCA_cycle1_tiles(config_path):
     if  base_config.get('num_workers'):
         consts.set_number_of_workers(base_config['num_workers'])
     parallel_method = base_config['parallel_method'] if base_config.get('parallel_method') else consts.METHOD_SERIAL 
+    ignore_eds = base_config.get('ignore_eds', [])
 
     # input configs
     input_config = config['input']
@@ -58,6 +59,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'stat_dir': stat_dir,
                 'only_tiles': only_tiles,
                 'parallel_method': parallel_method,
+                'ignore_eds': ignore_eds,
             }
             res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
@@ -78,6 +80,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'stat_dir': stat_dir,
                 'only_tiles': only_tiles,
                 'parallel_method': parallel_method,
+                'ignore_eds': ignore_eds,
             }
             res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)

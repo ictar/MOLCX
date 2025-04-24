@@ -22,9 +22,10 @@ from utils.unarchive import extract_archive
 from matcher.aoi_dataset_matcher import check_intersection
 from config import consts
 
-GEE_CLEAN_AFTER_DOWNLOAD = bool(os.environ.get('MOLCAP_GEE_CLEAN_AFTER_DOWNLOAD', True))
-GEE_POLL_INTERVAL = int(os.environ.get('GEE_POLL_INTERVAL', 30))
+GEE_CLEAN_AFTER_DOWNLOAD = bool(os.environ.get('MOLCAP_GEE_CLEAN_AFTER_DOWNLOAD', False))
+GEE_POLL_INTERVAL = int(os.environ.get('GEE_POLL_INTERVAL', 60))
 CHUNK_SIZE = int(os.environ.get("MOLCAP_DOWNLOAD_CHUNK_SIZE", 8192))
+GEE_TILE_SIZE = int(os.environ.get('GEE_TILE_SIZE', 5))
 
 class DatasetDownloader(ABC):
     @abstractmethod
@@ -248,14 +249,16 @@ class GEEDownloader(DatasetDownloader):
         self.drive_service = build('drive', 'v3', credentials=CREDENTIALS)
 
     # 确保GOOGLE DRIVE文件夹存在
-    def make_sure_gdf_exist(self, fpath, parent_folder_id=None):
-        folder_names = fpath.split('/')
+    def make_sure_gdf_exist(self, fpath, parent_folder_id='root'):
+        folder_names = [name.strip() for name in fpath.strip('/').split('/') if name.strip()]
         current_folder_id = parent_folder_id
+
         for folder_name in folder_names:
             current_folder_id = self.create_folder_if_not_exists(folder_name, current_folder_id)
+
         return current_folder_id
     
-    def create_folder_if_not_exists(self, folder_name, parent_folder_id=None):
+    def create_folder_if_not_exists(self, folder_name, parent_folder_id):
         # CHECK IF FOLDER EXIST
         query = f"name='{folder_name}' and mimeType='application/vnd.google-apps.folder'"
         if parent_folder_id:
@@ -355,6 +358,103 @@ class GEEDownloader(DatasetDownloader):
             print(f"Failed to check existing status {info}. Error: {e}")
         return False
         
+    def _export_tile(self, image, aoi, info, projection, scale, folder_name, dest_dir,tile_size=GEE_TILE_SIZE, check_interval=GEE_POLL_INTERVAL):
+        """
+        将大的 AOI 区域按 tile_size 度数分块，并依次导出每个 tile。
+
+        Parameters:
+            image (ee.Image): 要导出的影像
+            aoi (ee.Geometry): 需要导出的总区域
+            info (dict): 包含 map_name, region, map_year 信息的字典
+            projection (dict): 包含 'crs' 和 'transform' 的字典
+            scale (float): 分辨率（米）
+            folder_name (str): Drive 导出文件夹
+            tile_size (float): 每个 tile 的大小（经纬度单位，默认 1.0 度）
+            check_interval (int): 检查任务状态的间隔时间（秒）
+        """
+        # 获取 bounding box 范围
+        bounds = aoi.bounds().coordinates().get(0).getInfo()
+        lons = [pt[0] for pt in bounds]
+        lats = [pt[1] for pt in bounds]
+        lon_min, lon_max = min(lons), max(lons)
+        lat_min, lat_max = min(lats), max(lats)
+        print(f"[DEBUG] Long range: {lon_min} - {lon_max}; lat range: {lat_min} - {lat_max}; tile size={tile_size}; tile number = {(lon_max-lon_min)*(lat_max-lat_min)//(tile_size**2)}")
+
+        # 遍历所有 tile
+        tasks = []
+        tile_index = 0
+        lat = lat_min
+        print(f"Begin to export files to googld drive folder: {folder_name}")
+        while lat < lat_max:
+            lon = lon_min
+            while lon < lon_max:
+                tile_geom = ee.Geometry.Rectangle([lon, lat, min(lon+tile_size, lon_max), min(lat+tile_size, lat_max)])
+                tile_geom = tile_geom.intersection(aoi, 1)  # 保证 tile 不超过 AOI
+
+                fileNamePrefix = f'{info["map_name"]}_{info["region"]}_{info["map_year"]}_tile_{tile_index}'
+                print(f"[DEBUG] Show {fileNamePrefix}. Info: {tile_geom.getInfo()}; Type: {tile_geom.type().getInfo()}")
+                #self._show_hist(tile_geom, image.clip(tile_geom), "composition")
+
+                task = ee.batch.Export.image.toDrive(
+                    image=image.clip(tile_geom),
+                    description=f'{info["map_name"]} image for region {info["region"]} in year {info["map_year"]} - tile {tile_index}',
+                    fileNamePrefix=fileNamePrefix,
+                    scale=scale,
+                    region=tile_geom,
+                    crs=projection['crs'],
+                    maxPixels=1e13,
+                    folder=folder_name
+                )
+
+                task.start()
+                print(f"Started export task for tile {tile_index}: {fileNamePrefix}")
+                tasks.append((fileNamePrefix, task))
+                tile_index += 1
+                lon += tile_size
+            lat += tile_size
+        
+        print(f"\n⏳ {len(tasks)} tasks are started, begin to track the status...\n")
+        # 追踪所有任务状态直到全部结束
+        while True:
+            completed, running, failed = 0, 0, 0
+            for fileNamePrefix, task in tasks:
+                task_status = task.status()
+                if task_status.get('state') in ['READY', 'RUNNING']:
+                    running += 1
+                elif task_status.get('state') == 'COMPLETED':
+                    completed += 1
+                elif task_status.get('state') == 'FAILED':
+                    failed += 1
+
+            print(f"Processing: ✅ {completed} completed, ⌛ {running} running, ❌ {failed} failed")
+            if running == 0:
+                print("\n🎉 所有导出任务已完成！")
+                break
+            time.sleep(check_interval)
+        # begin to fetch to local
+        to_remove_fiels = []
+        for fileNamePrefix, task in tasks:
+            files = self.download_file_from_google_drive_folder(folder_name, dest_dir, fileNamePrefix)
+            to_remove_fiels.extend(files)
+        # clear
+        if GEE_CLEAN_AFTER_DOWNLOAD:
+            self._delete_files_from_google_drive_forever(to_remove_fiels)
+            self._delete_folder_from_google_drive_forever(folder_name)
+            
+    def _show_hist(self, aoi, image, band_name):
+        # 1. 使用 frequencyHistogram 统计每个类别的像元数
+        hist_dict = image.select(band_name) \
+            .reduceRegion(
+                reducer=ee.Reducer.frequencyHistogram(),
+                geometry=aoi,
+                scale=10,
+                maxPixels=1e13
+            ) \
+            .get(band_name) \
+            .getInfo()
+
+        # 2. 输出直方图
+        print("Category histogram:", hist_dict)
         
     def download(self, info:dict, dest_dir: str) -> str:
         """download data in GEE
@@ -381,57 +481,41 @@ class GEEDownloader(DatasetDownloader):
                 ds = ee.ImageCollection(dataset_name).filterBounds(aoi).filter(ee.Filter.calendarRange(year, year, 'year'))
                 print(f"Number of images:", ds.size().getInfo())
                 
+                if "bands" in info: # get selected bands
+                    ds = ds.select(info['bands'])
+                # 查看图像 ID 和band
+                print("First image bands:", ds.first().bandNames().getInfo())
+                    
+                compo_img = None
                 if gee_collection_extract_method == 'MODE':
-                    ds = ds.mode()
+                    compo_img = ds.reduce(ee.Reducer.mode())
                 elif gee_collection_extract_method == 'MEDIAN':
-                    ds = ds.median()
+                    compo_img = ds.reduce(ee.Reducer.median())
                 elif gee_collection_extract_method == 'MEAN':
-                    ds = ds.mean()
+                    compo_img = ds.reduce(ee.Reducer.mean())
                 else:
-                    ds = ds.first()
+                    compo_img = ds.first()
+                compo_img = compo_img.rename("composition").clip(aoi)
+                # 检查结果
+                print("Composition image bands:", compo_img.bandNames().getInfo())
+                #self._show_hist(aoi, compo_img, "composition")
 
-                projection = ds.projection().getInfo()
-                # get selected bands
-                selected_bands = ds.select(info['bands']) if "bands" in info else ds
+                projection = compo_img.projection().getInfo()
                     
                 # create the folder if not exist
                 folder_name = f"MOLCAP_Dataset/{int(time.time())}"
                 #self.make_sure_gdf_exist(folder_name)
                 # export image to Google Drive
-                fileNamePrefix=f"{info['map_name']}_{info['map_year']}"
                 #print(f"AOI Projection: {aoi.projection().getInfo()}\nImage Projection: {projection}\nExported Image Projection: {ds.double().projection().getInfo()}")
-                task = ee.batch.Export.image.toDrive(
-                    image=selected_bands,
-                    description=f'{info["map_name"]} image for region {info["region"]} in year {info["map_year"]}',
-                    fileNamePrefix=fileNamePrefix,
+                self._export_tile(
+                    image = compo_img,
+                    aoi = aoi,
+                    info = info,
+                    projection=projection,
                     scale=scale,  # 分辨率 (米)
-                    region=aoi,
-                    crs=projection['crs'],  # 坐标参考系
-                    crsTransform = projection["transform"],
-                    maxPixels = 1e13,
-                    folder=folder_name,
-                    fileFormat='GeoTIFF'  # 文件格式
+                    folder_name=folder_name,
+                    dest_dir=dest_dir
                 )
-                
-                task.start()
-                
-                print(f"Download GEE datast {file_name} (CRS={projection['crs']}) to Google Drive with fileNamePrefix {fileNamePrefix}, task started...")
-                while task.active():
-                    print(f"Waiting for the export task (fileNamePrefix {fileNamePrefix}) to complete...")
-                    time.sleep(GEE_POLL_INTERVAL)
-
-                task_status = task.status()
-                print(f"Download GEE datast {file_name} to Google Drive with fileNamePrefix {fileNamePrefix}, task completed (status={task_status}). Now begin to download to local")
-
-                # Download to local
-                if task_status.get('state') != 'COMPLETED':
-                    print(f'We cannot download because the export task is {task_status.get("state")}')
-                else:
-                    files = self.download_file_from_google_drive_folder(folder_name, dest_dir, fileNamePrefix)
-                    if GEE_CLEAN_AFTER_DOWNLOAD:
-                        self._delete_files_from_google_drive_forever(files)
-                        self._delete_folder_from_google_drive_forever(folder_name)
-
             else:
                 print(f"File {output_path} already exists. Skipping download.")
                 

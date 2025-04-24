@@ -112,9 +112,10 @@ def molca_generation(tid, dss, region, **kws):
     # output for debug
     out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
     run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
-    #for ds in dss:
-    #    if ds == 'Value': continue
-    #    run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
+    if True:
+        for ds in dss:
+            if ds == 'Value': continue
+            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
     # generate some graphs
     code_labels = {int(v): k for k, v in label_codes.items()}
     vis_raster_class_dist(out_rpath, code_labels, stat_dir)
