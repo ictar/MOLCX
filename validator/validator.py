@@ -1,17 +1,16 @@
 import os
 import pandas as pd
-from datasets.molca import MOLCA
-from error_matrix import sum_error_matrix
-from indices import OA_PA_UA
 
 def validator(em_dir, out_dir, ds_name, classes_names=None):
+    from error_matrix import sum_error_matrix
+    from indices import OA_PA_UA
     # Calculate the overall Error Matrix
     error_matrix = sum_error_matrix(em_dir, out_path=os.path.join(out_dir, f"{ds_name}_overall.csv"), classes_names=classes_names)
     # Calculate the indices
     return OA_PA_UA(error_matrix, ds_name)
     
 def molca_validator(em_dir, out_dir):
-    """For MOLCA. Writen based on Phase1\CINECA_processing_and_data\Static_products_processing\Africa_v2\Sum_same_name_matrices.py
+    """For MOLCA. 
 
     Args:
         em_dir (str): path to the error matrix dir
@@ -23,7 +22,7 @@ def molca_validator(em_dir, out_dir):
     out_OA.to_csv(os.path.join(out_dir, "OA.csv"))
     
 def clf_refs_validator(em_dir, classes_dir, ref_dsnames, out_dir):
-    """For the classified dataset the the reference datasets. Writen based on Phase1\CINECA_processing_and_data\Static_products_processing\Africa_v2\Sum_same_name_matrices_v2.py
+    """For the classified dataset the the reference datasets. 
 
     Args:
         em_dir (str): path to the error matrix dir
