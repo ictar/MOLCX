@@ -14,7 +14,7 @@ from colorama import Fore, Style
 from utils.timing import timing
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
-from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA
+from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA, LOG_LEVEL
 
 def get_ds_label_to_val(ds):
     sep = ":"
@@ -76,13 +76,15 @@ def molco_generation(tid, dss, region, **kws):
         output_map_names.append(out_molco)
 
     # output for debug
-    # firstly, create a group
-    out_group = f"MOLCO_{tid}_group"
-    run_command("i.group", group=out_group, subgroup=out_group, input=",".join(output_map_names))
-    # then we can export all bands
-    run_command("r.out.gdal", input=out_group, output=os.path.join(stat_dir, f"MOLCO_{tid}.tif"), type="Byte", nodata=target_no_data, overwrite=True, flags='f')
-    for ds in dss:
-        run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
+    if LOG_LEVEL == 'DEBUG':
+        # firstly, create a group
+        out_group = f"MOLCO_{tid}_group"
+        run_command("i.group", group=out_group, subgroup=out_group, input=",".join(output_map_names))
+        # then we can export all bands
+        run_command("r.out.gdal", input=out_group, output=os.path.join(stat_dir, f"MOLCO_{tid}.tif"), type="Byte", nodata=target_no_data, overwrite=True, flags='f')
+        for ds in dss:
+            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
+            
     return True, output_map_names
 
 

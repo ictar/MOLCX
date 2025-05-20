@@ -18,3 +18,9 @@ def set_number_of_workers(num):
 METHOD_PARALLEL_DS_PER_TILE = "datasets_per_tile" # Traverse the tiles sequentially and process datasets in parallel for each tile.
 METHOD_PARALLEL_TILES = "tiles" # Tiles are processed in parallel, and each tile processes datasets sequentially.
 METHOD_SERIAL = "serial" # Serial processing, no parallelism.
+
+# set log
+LOG_LEVEL = 'INFO'
+def set_log_level(level):
+    global LOG_LEVEL
+    LOG_LEVEL = level.strip().upper()

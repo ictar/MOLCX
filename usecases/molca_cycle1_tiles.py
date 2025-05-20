@@ -22,6 +22,9 @@ def MOLCA_cycle1_tiles(config_path):
         consts.set_number_of_workers(base_config['num_workers'])
     parallel_method = base_config['parallel_method'] if base_config.get('parallel_method') else consts.METHOD_SERIAL 
     ignore_eds = base_config.get('ignore_eds', [])
+    if base_config.get('log_level'):
+        consts.set_log_level(base_config['log_level'])
+    print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}")
 
     # input configs
     input_config = config['input']

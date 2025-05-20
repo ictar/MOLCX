@@ -14,7 +14,7 @@ from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
-from config.consts import MOLCA_Label_Codes, DEFAULT_TARGET_NO_DATA
+from config import consts
 
 def molca_generation(tid, dss, region, **kws):
     """MOLCA generation
@@ -28,7 +28,7 @@ def molca_generation(tid, dss, region, **kws):
     Returns:
         bool: indicate if the MOLCA is generated or not
     """
-    label_codes = kws.get('label_codes', MOLCA_Label_Codes)
+    label_codes = kws.get('label_codes', consts.MOLCA_Label_Codes)
     stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
     cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
@@ -94,7 +94,7 @@ def molca_generation(tid, dss, region, **kws):
     suitable_IDs=pd.DataFrame(suitable_IDs)
     suitable_IDs.columns=['Class_label', 'count_ED', 'ID']
 
-    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(MOLCA_Label_Codes).astype(str)
+    suitable_IDs['New_val']=suitable_IDs['Class_label'].replace(consts.MOLCA_Label_Codes).astype(str)
     rec_rules=suitable_IDs['ID'].astype(str)+" = "+suitable_IDs['New_val'].astype(str)+" "+suitable_IDs['Class_label'].astype(str)
 
     rec_rules=pd.concat([rec_rules, pd.Series("* = NULL")])
@@ -110,21 +110,23 @@ def molca_generation(tid, dss, region, **kws):
     output_map_names.append(molca_name)
     
     # output for debug
-    out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
-    run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
-    if True:
+    if consts.LOG_LEVEL == 'DEBUG':
+        out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
+        run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
         for ds in dss:
             if ds == 'Value': continue
-            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
-    # generate some graphs
-    code_labels = {int(v): k for k, v in label_codes.items()}
-    vis_raster_class_dist(out_rpath, code_labels, stat_dir)
+            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
+        # generate some graphs
+        code_labels = {int(v): k for k, v in label_codes.items()}
+        vis_raster_class_dist(out_rpath, code_labels, stat_dir)
+    else:
+        print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
 
     return True, output_map_names
 
 
 @timing
-def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=DEFAULT_TARGET_NO_DATA, **kws):
+def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
     """MOLCA creation based on the reference datasets, and calculate the error matrix between the classified data and MOLCA if needed.
 
     Args:

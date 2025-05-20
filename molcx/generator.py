@@ -66,10 +66,8 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
     for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
-        #split name and get the meaning of peaces
-        region = ref_tif_name.split("-")[5]
-        tile_id = ref_tif_name.split("-")[6]
-        year_satel = ref_tif_name.split("-")[9]
+        parts=ref_tif_name.split("-")
+        region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
         if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
             continue
         
@@ -190,9 +188,8 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
         #split name and get the meaning of peaces
-        region = ref_tif_name.split("-")[5]
-        tile_id = ref_tif_name.split("-")[6]
-        year_satel = ref_tif_name.split("-")[9]
+        parts=ref_tif_name.split("-")
+        region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
         if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
             continue
         
@@ -296,9 +293,8 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
     #extract only tif file name
     ref_tif_name=Path(tile).stem
     #split name and get the meaning of peaces
-    region = ref_tif_name.split("-")[5]
-    tile_id = ref_tif_name.split("-")[6]
-    year_satel = ref_tif_name.split("-")[9]
+    parts=ref_tif_name.split("-")
+    region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
     if stat_dir is not None and os.path.exists(os.path.join(stat_dir, f"{tile_id}.csv")):
         print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
         return False, tile_id, {}
@@ -327,6 +323,7 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
             ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
             rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
             if not os.path.exists(rec_rule_path):
+                #print(f'[DEBUG]REC Rule {rec_rule_path} does not exist, use {ed_name}.txt!')
                 rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
             
             prefix = f"{region}_{year_satel}_{ed_unique}_{tile_id}"
