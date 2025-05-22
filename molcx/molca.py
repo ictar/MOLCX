@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
+from utils.path import make_sure_dir_exist
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
@@ -28,8 +29,10 @@ def molca_generation(tid, dss, region, **kws):
     Returns:
         bool: indicate if the MOLCA is generated or not
     """
+    print(f"[DEBUG]kws: {kws}")
     label_codes = kws.get('label_codes', consts.MOLCA_Label_Codes)
     stat_dir = kws.get('stat_dir', '.')
+    molca_dir = kws.get('molca_dir', None)
     output_map_names = []
     cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
     #0. Set region
@@ -100,7 +103,7 @@ def molca_generation(tid, dss, region, **kws):
     rec_rules=pd.concat([rec_rules, pd.Series("* = NULL")])
     print(f"[DEBUG]Reclassified rules for tile {tid}:\n{rec_rules}")
     print("Number of reclassified rules:", len(rec_rules))
-    tmp_rec_rules_path="temp_rec.txt"
+    tmp_rec_rules_path=f"temp_rec_{cp_name}_{molca_name}.txt"
     rec_rules.to_csv(tmp_rec_rules_path, header=False, index=False)
 
     #3. Extraction of agreement combinations. The cross-product was reclassified into the MOLCA.
@@ -109,16 +112,19 @@ def molca_generation(tid, dss, region, **kws):
     os.remove(tmp_rec_rules_path)
     output_map_names.append(molca_name)
     
-    # output for debug
-    if consts.LOG_LEVEL == 'DEBUG':
-        out_rpath = os.path.join(stat_dir, f"{molca_name}.tif")
+    if molca_dir is not None:
+        make_sure_dir_exist(molca_dir)
+        print(f"Export molca {molca_name} to {molca_dir}")
+        out_rpath = os.path.join(molca_dir, f"{molca_name}.tif")
         run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
-        for ds in dss:
-            if ds == 'Value': continue
-            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')
         # generate some graphs
         code_labels = {int(v): k for k, v in label_codes.items()}
         vis_raster_class_dist(out_rpath, code_labels, stat_dir)
+    # output for debug
+    if consts.LOG_LEVEL == 'DEBUG':
+        for ds in dss:
+            if ds == 'Value': continue
+            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  
     else:
         print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
 
@@ -137,7 +143,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
         ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information, including error matrix file. None means that the error matrix generation will skip. Defaults to None.
     """    
-    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir}
+    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molca_dir": kws.get("molca_dir", None)}
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molca_generation, map_generator_params, ref_rec_rules, clsfied_rec_rule,

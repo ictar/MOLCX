@@ -3,11 +3,12 @@
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
 #SBATCH --time=04:00:00 # up to 24h
+#SBATCH --account=IscrC_MOLCAGFM
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=g100_usr_prod
-#SBATCH --ntasks-per-node=32 # up to 36 tasks per node
-#SBATCH --cpus-per-task=2        # this task use 8 cpu cores
-#SBATCH --mail-type=END,FAIL              
+#SBATCH --ntasks-per-node=1 # up to 36 tasks per node
+#SBATCH --cpus-per-task=48        # this task use 8 cpu cores
+#SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 
 # set GRASS environment

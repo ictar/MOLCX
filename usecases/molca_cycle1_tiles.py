@@ -5,6 +5,7 @@ import yaml
 from matcher.clsfied_ref_matcher import classified_reference_matcher
 from molcx.molca import MOLCA
 from molcx.molco import MOLCO
+from molcx.molcpa import MOLCPA
 from config import consts
 from utils import timing
 
@@ -63,7 +64,9 @@ def MOLCA_cycle1_tiles(config_path):
                 'only_tiles': only_tiles,
                 'parallel_method': parallel_method,
                 'ignore_eds': ignore_eds,
+                'molca_dir': os.path.join(resdir, molca_config["export_molca_dir_name"]) if "export_molca_dir_name" in molca_config else None,
             }
+
             res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
@@ -89,6 +92,29 @@ def MOLCA_cycle1_tiles(config_path):
             print(f"Result: ", res)
         else:
             print("Skip MOLCO generation")
+        
+    # molcpa    
+    if 'molcpa' in config:
+        molcpa_config = config['molcpa']
+        only_tiles = molcpa_config['handle_number_of_tiles']
+        ref_rec_rules = molcpa_config['reclassified_rules_dir']
+        clsfied_rec_rule = molcpa_config.get('clsfied_rec_rule', None)
+        binary_ds = molcpa_config.get('binary_ds', [])
+        if not molcpa_config.get('skip', False):
+            kws = {
+                'preprocessors': pre_steps,
+                'clsfied_column_name': clsfied_column_name,
+                'ref_column_name': ref_column_name,
+                'stat_dir': stat_dir,
+                'only_tiles': only_tiles,
+                'parallel_method': parallel_method,
+                'ignore_eds': ignore_eds,
+                'binary_ds': binary_ds,
+            }
+            res = MOLCPA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
+            print(f"Result: ", res)
+        else:
+            print("Skip MOLCPA generation")
     
     # validation
     

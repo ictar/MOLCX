@@ -13,6 +13,8 @@ def import_grass(ins, **params):
     region = params['region']
     band = params.get('band', 1)
     outs = []
+    # sort it to keep the orders consistent
+    ins = sorted(ins)
     for i, inp in enumerate(ins):
         outp=f"{prefix}_{i}"
         print(f"[DEBUG] import {inp} to grass as {outp}")

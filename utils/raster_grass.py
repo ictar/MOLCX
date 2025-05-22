@@ -195,7 +195,7 @@ def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average
     
     
 # grass_utils.py
-
+import grass.script.setup as gsetup
 import grass.script as gs
 from contextlib import contextmanager
 
@@ -207,6 +207,9 @@ def grass_temp_region():
     """
     # store the current region settings and installs an atexit
     # handler to recover the current region on script termination
+    gisbase, location_name, mapset = os.environ.get('GISDBASE'), os.environ.get('LOCATION_NAME', 'MOLCX'), os.environ.get('MAPSET', 'PERMANENT')
+    #print(f"Initial Grass Env: gisbase={gisbase} | location_name={location_name} | mapset={mapset}")
+    gsetup.init(gisbase, location_name, mapset)
     gs.use_temp_region()  # 设置临时 region
     try:
         yield

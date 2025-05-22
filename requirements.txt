@@ -16,3 +16,5 @@ networkx==3.4.2
 PyYAML==6.0.2
 matplotlib==3.10.3
 colorama==0.4.6
+scikit-learn==1.5.2
+tqdm==4.66.4

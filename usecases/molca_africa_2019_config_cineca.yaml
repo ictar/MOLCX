@@ -1,6 +1,6 @@
 base:
   dst_crs_epsg: 4326
-  num_workers: 64
+  num_workers: 48
   parallel_method: "tiles"
   ignore_eds: []
   log_level: 'info'
@@ -20,8 +20,9 @@ matcher:
   clsfied_column_name: "CCI_location"
   skip: false
 molca:
-  handle_number_of_tiles: null
+  handle_number_of_tiles:  #['35PRS', '36NXP', '36NYP']
   reclassified_rules_dir: "/g100/home/userexternal/qxu00001/scripts/MOLCX/molcx/harmonized_rec_rules"
+  export_molca_dir_name: "Tiffs"
   skip: false
 molco:
   handle_number_of_tiles: 1
