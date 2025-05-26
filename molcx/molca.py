@@ -79,7 +79,10 @@ def molca_generation(tid, dss, region, **kws):
         comb=list(unique_IDs[0]) # unique lc class, including 'NULL'
         if "NULL" in comb: # drop NULL
             comb.remove('NULL')
-        count=unique_IDs[1][np.where(unique_IDs[0]==comb[0])[0][0]]
+        count=0
+        if len(comb) > 0:
+            count=unique_IDs[1][np.where(unique_IDs[0]==comb[0])[0][0]]
+        else: print(f"Empty combination: {comb} (unique_IDs: {unique_IDs})")
         comb.append(count)
         comb.append(row_ID)
         # now var `comb` is [lc1, lc2, ..., lcN, num_lc1, row_ID]  

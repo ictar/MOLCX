@@ -75,7 +75,7 @@ Steps:
 
 ### MOLCA
 
-### MOLCPA
+### MOLCOPA
 
 # How to run in CINECA
 

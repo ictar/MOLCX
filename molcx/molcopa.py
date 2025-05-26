@@ -31,8 +31,8 @@ def _divide_dss_multi_binary(dss, binary_ds_names):
      return binaries, multis
      
 # TODO
-def molcpa_generator(tid, dss, region, **kws):
-     """MOLCPA generation using GRASS GIS
+def molcopa_generator(tid, dss, region, **kws):
+     """MOLCOPA generation using GRASS GIS
 
      Args:
         tid (str): tile id
@@ -49,7 +49,7 @@ def molcpa_generator(tid, dss, region, **kws):
      stat_dir = kws.get('stat_dir', '.')       # where to save pixel statistics (optional)
      binary_ds = kws.get('binary_ds', [])      # binary map names: same size/resolution
      output_map_names = []
-     cp_name, molcpa_name = f"MOLCPA_{tid}", f"MOLCPA_{tid}_F"
+     cp_name, molcopa_name = f"MOLCOPA_{tid}", f"MOLCOPA_{tid}_F"
      
      # Step 0. Set region
      run_command("g.region", raster=region)
@@ -104,7 +104,7 @@ def molcpa_generator(tid, dss, region, **kws):
      # Save output bands
      output_map_names = []
      for cls, arr in class_bands.items():
-          outname = f"{molcpa_name}_{cls}"
+          outname = f"{molcopa_name}_{cls}"
           arr.name = outname
           arr.write(overwrite=True)
           # set null
@@ -114,19 +114,19 @@ def molcpa_generator(tid, dss, region, **kws):
      # output for debug
      if consts.LOG_LEVEL == 'DEBUG':
           # firstly, create a group
-          out_group = f"MOLCPA_{tid}_group"
+          out_group = f"MOLCOPA_{tid}_group"
           run_command("i.group", group=out_group, subgroup=out_group, input=",".join(output_map_names))
           # then we can export all bands
-          run_command("r.out.gdal", input=out_group, output=os.path.join(stat_dir, f"MOLCPA_{tid}.tif"), type="Byte", nodata=target_no_data, overwrite=True, flags='f')
+          run_command("r.out.gdal", input=out_group, output=os.path.join(stat_dir, f"MOLCOPA_{tid}.tif"), type="Byte", nodata=target_no_data, overwrite=True, flags='f')
           for ds in dss:
                run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
             
      return True, output_map_names
 
 @timing
-def MOLCPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
+def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
      map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir}
      return molcx_generator(
         rr_matcher_fpath, preprocessors,
-        molcpa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,
+        molcopa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,
         clsfied_column_name, ref_column_name, stat_dir, only_tiles, **kws)

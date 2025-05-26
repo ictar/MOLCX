@@ -21,6 +21,7 @@ from utils.raster_grass import grass_temp_region
 from validator.error_matrix import error_matrix
 from molcx.preprocess import *
 from config import consts
+from datasets.CCIHRLC import parse_cci_tif_name
 
 def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     parallel_method = kws.get("parallel_method", consts.METHOD_PARALLEL_DS_PER_TILE)
@@ -57,6 +58,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
     ignore_eds = kws.get('ignore_eds', [])
+    tif_name_type = kws.get('tif_name_type')
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -66,8 +68,8 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
     for idx, ref_unique in np.ndenumerate(ref_unique_values):
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
-        parts=ref_tif_name.split("-")
-        region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
+        parts=parse_cci_tif_name(ref_unique, tif_name_type)
+        region, tile_id, year_satel = parts.region, parts.tile_id, parts.year_satel
         if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
             continue
         
@@ -178,6 +180,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
     ignore_eds = kws.get('ignore_eds', [])
+    tif_name_type = kws.get('tif_name_type')
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -188,8 +191,8 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         #extract only tif file name
         ref_tif_name=Path(ref_unique).stem
         #split name and get the meaning of peaces
-        parts=ref_tif_name.split("-")
-        region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
+        parts=parse_cci_tif_name(ref_unique, tif_name_type)
+        region, tile_id, year_satel = parts.region, parts.tile_id, parts.year_satel
         if stat_dir is not None and os.path.exists(f"{stat_dir}{tile_id}.csv"):
             continue
         
@@ -292,9 +295,10 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
 def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
     #extract only tif file name
     ref_tif_name=Path(tile).stem
+    tif_name_type = kws.get('tif_name_type')
     #split name and get the meaning of peaces
-    parts=ref_tif_name.split("-")
-    region, tile_id, year_satel = parts[-6], parts[-5], parts[-2]
+    parts=parse_cci_tif_name(ref_tif_name, tif_name_type)
+    region, tile_id, year_satel = parts.region, parts.tile_id, parts.year_satel
     if stat_dir is not None and os.path.exists(os.path.join(stat_dir, f"{tile_id}.csv")):
         print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
         return False, tile_id, {}
