@@ -14,7 +14,7 @@ output:
   matcher_csv_name: "gpkg_Cycle1_tiles_africa_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_africa_2019_prod_exist.gpkg"
   #stat_dir_name: "Stats.paral.pro.all.ph1"
-  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840"
+  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molcopa"
 matcher:
   #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa"
   clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa_ph1_v2"

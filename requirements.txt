@@ -11,9 +11,7 @@ pyproj==3.7.0
 pyyaml==6.0.2
 rarfile==4.2
 networkx==3.4.2
-gdal==3.10
-networkx==3.4.2
-PyYAML==6.0.2
+gdal==3.9.1
 matplotlib==3.10.3
 colorama==0.4.6
 scikit-learn==1.5.2

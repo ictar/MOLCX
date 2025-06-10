@@ -115,6 +115,8 @@ def MOLCA_cycle1_tiles(config_path):
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }
+            if "label_threshold" in molcopa_config:
+                kws['label_threshold'] = molcopa_config['label_threshold']
             res = MOLCOPA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
