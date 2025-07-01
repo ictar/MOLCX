@@ -233,8 +233,9 @@ def molcopa_generator(tid, dss, region, **kws):
           # export each band separately
           for lb in label_band_names:
                run_command("r.out.gdal", input=lb, output=os.path.join(stat_dir, f"{lb}.tif"), nodata=target_no_data, overwrite=True, flags='f')
-          for ds in dss:
-               run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
+          if False:
+               for ds in dss:
+                    run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
             
      return True, output_map_names
 

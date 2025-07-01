@@ -1,6 +1,6 @@
 base:
   dst_crs_epsg: 4326
-  num_workers: 10
+  num_workers: 3
   parallel_method: "tiles"
   ignore_eds: []
   log_level: 'info'
@@ -17,7 +17,8 @@ output:
   stat_dir_name: "Stats.paral.all.ph1.v2.grass841.molcopa"
 matcher:
   #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa"
-  clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Cycle1_tiles/Africa_ph1_v2"
+  #clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Cycle1_tiles/Africa_ph1_v2"
+  clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase1/Processing_and_data/CCI_production/v2/Africa_static_2019"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"
@@ -32,7 +33,7 @@ molco:
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: true
 molcopa:
-  handle_number_of_tiles: ['35PRS', '36NXP', '36NYP']
+  handle_number_of_tiles: ['33NWJ',  '34PDQ']
   reclassified_rules_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/molcx/harmonized_rec_rules"
   binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
   label_threshold: [0.8, 0.9, 1]

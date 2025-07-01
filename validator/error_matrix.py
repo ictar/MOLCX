@@ -6,6 +6,10 @@ from pathlib import Path
 from sklearn.metrics import confusion_matrix, classification_report
 from tqdm import tqdm
 
+###############################################################################
+# Methods
+###############################################################################
+
 # in grass env
 def error_matrix(layers, em_dir, name):
     """Calculate the error matrix between the given layers. 
@@ -167,7 +171,9 @@ def sum_error_matrix(em_dir, out_path=None, classes_names=None):
     return error_matrix
 
 
-
+###############################################################################
+# Usage
+###############################################################################
 def error_matrix_ph1_molca():
     ground_truth_col = "molca_class"
     legend_path = r"D:\CCI_HRLC\Phase1\Processing_and_data\Map_Of_Land_Cover_Agreement_MOLCA\MOLCA_legend.csv"

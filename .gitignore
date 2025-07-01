@@ -326,3 +326,4 @@ matcher/legend_matcher/result
 matcher/legend_matcher/yaml
 matcher/legend_matcher/slurm
 *result*
+validator/*_report/

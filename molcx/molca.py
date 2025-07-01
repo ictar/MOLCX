@@ -95,7 +95,7 @@ def molca_generation(tid, dss, region, **kws):
     
     if len(suitable_IDs)==0:
         print(tid+" has no pixels in agreement")
-        return False
+        return False, []
     
     suitable_IDs=pd.DataFrame(suitable_IDs)
     suitable_IDs.columns=['Class_label', 'count_ED', 'ID']
