@@ -84,6 +84,84 @@ def compare_rasters_on_common_points(raster_files, gpkg_path,
     print(f"Saved comparison results to {output_csv}")
     return results
     
+
+def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, normalize=False):
+    """
+    计算两个阈值下对应的栅格分类结果的类别一致性矩阵（混淆矩阵）。
+    
+    参数:
+      raster_files1 (list of str): 第一个阈值下的栅格文件路径列表。
+      raster_files2 (list of str): 第二个阈值下的栅格文件路径列表。
+      labels (list of int): 所有类别标签列表。
+      nodata (int/float, optional): 无效像元值，用于过滤。
+      normalize (bool): 如果为 True，则返回归一化后的概率矩阵（每行归一化，总和为1）。
+
+    返回:
+      numpy.ndarray: 类别一致性混淆矩阵，形状为 (num_labels, num_labels)。
+    """
+
+    assert len(raster_files1) == len(raster_files2), "两个阈值的栅格文件数量必须一致"
+
+    total_cm = np.zeros((len(labels), len(labels)), dtype=np.int64)
+
+    for file1, file2 in zip(raster_files1, raster_files2):
+        with rasterio.open(file1) as src1, rasterio.open(file2) as src2:
+            arr1 = src1.read(1)
+            arr2 = src2.read(1)
+
+            # 过滤 nodata 像元
+            if nodata is not None:
+                mask_valid = (arr1 != nodata) & (arr2 != nodata)
+                arr1_valid = arr1[mask_valid]
+                arr2_valid = arr2[mask_valid]
+            else:
+                arr1_valid = arr1.flatten()
+                arr2_valid = arr2.flatten()
+
+            # 保证长度一致
+            min_len = min(len(arr1_valid), len(arr2_valid))
+            arr1_valid = arr1_valid[:min_len]
+            arr2_valid = arr2_valid[:min_len]
+
+            # 计算混淆矩阵
+            cm = confusion_matrix(arr1_valid, arr2_valid, labels=labels)
+            total_cm += cm
+
+    if normalize:
+        # 归一化每行，使得每行的和为1
+        row_sums = total_cm.sum(axis=1, keepdims=True)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            total_cm = np.divide(total_cm, row_sums, where=row_sums != 0)
+        total_cm = np.nan_to_num(total_cm)
+        
+    return total_cm
+
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+def plot_consistency_matrix(cm, labels, xlabel, ylabel, title="Class Consistency Matrix", cmap="Blues", out_path=None):
+    """
+    绘制类别一致性矩阵（混淆矩阵）热力图。
+    
+    参数：
+      cm (numpy.ndarray): 混淆矩阵，形状 (num_labels, num_labels)。
+      labels (list of str): 类别标签名称列表。
+      title (str): 图标题。
+      cmap (str): 颜色映射方案。
+      out_path (str or Path, optional): 如果提供，则保存图片到此路径。
+    """
+    plt.figure(figsize=(8, 6))
+    sns.heatmap(cm, annot=True, cmap=cmap, xticklabels=labels, yticklabels=labels)
+    plt.xlabel(xlabel)
+    plt.ylabel(ylabel)
+    plt.title(title)
+    plt.tight_layout()
+    
+    if out_path:
+        plt.savefig(out_path, dpi=200)
+    else: plt.show()
+
+
 if __name__ == '__main__':
     gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
     gpkg_layer = 'africa_static_area_2019_photointerpreted_UniGE_with_molca'

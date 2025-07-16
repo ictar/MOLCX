@@ -1,4 +1,3 @@
-from grass.script import run_command, parse_command, read_command
 import pandas as pd
 from os.path import exists
 
@@ -10,6 +9,7 @@ def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
         stat_save_to (str): path of the final static file, per tile
         summary_save_to (str): path of the final static file, summary
     """    
+    from grass.script import run_command, parse_command
     maps = list(parse_command("g.list", type="raster", pattern=map_ptrn).keys())
     
     stat_df = pd.DataFrame()
@@ -46,3 +46,119 @@ def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
     ratio = (total-sum_df["NoData"]) / total
     print(f"#TotalPixel={total}, RatioOfInvalidPixel={ratio:.4f}")
     
+
+import rasterio
+from pyproj import Geod
+import numpy as np
+from collections import defaultdict
+
+def _compute_pixel_area(rpath):
+    with rasterio.open(rpath) as src:
+        pixel_area_m2 = 0
+        if src.crs.is_geographic and src.crs.to_epsg() == 4326:
+            transform = src.transform
+            width = transform.a
+            height = -transform.e
+            
+            # 取一个像素中心点坐标（如左上角第一个像素）
+            lon, lat = transform * (0.5, 0.5)
+            
+            # 创建该像素的四个角的坐标（在 degree）
+            ul = (lon - width / 2, lat + height / 2)
+            ur = (lon + width / 2, lat + height / 2)
+            lr = (lon + width / 2, lat - height / 2)
+            ll = (lon - width / 2, lat - height / 2)
+            
+            # 多边形计算面积（返回平方米）
+            geod = Geod(ellps="WGS84")
+            area, _ = geod.polygon_area_perimeter(
+                [ul[0], ur[0], lr[0], ll[0]],
+                [ul[1], ur[1], lr[1], ll[1]]
+            )
+
+            pixel_area_m2 = abs(area)
+            
+        else:
+            profile = src.profile
+            pixel_area_m2 = abs(profile['transform'][0] * profile['transform'][4])
+          
+        #print(f"每个像素面积（平方米）: {pixel_area_m2:.2f}")  
+        return pixel_area_m2
+    
+def compute_class_area(inputs):
+    """统计inputs中所有 tile 的每类像素面积"""
+    area_stats = defaultdict(dict)
+
+    for ip in inputs:
+        pixel_area = _compute_pixel_area(ip)
+        #print(f"Pixel area is {pixel_area}")
+        with rasterio.open(ip) as src:
+            data = src.read(1)
+            unique, counts = np.unique(data[data != src.nodata], return_counts=True)
+            for cls, cnt in zip(unique, counts):
+                if int(cls) not in area_stats:
+                    area_stats[int(cls)] = {
+                        'class': int(cls),
+                        'pixels': int(cnt),
+                        'area_m2': cnt * pixel_area,
+                        'area_ha': cnt * pixel_area / 10000
+                    }
+                else:
+                    area_stats[int(cls)]['pixels'] + int(cnt)
+                    area_stats[int(cls)]['area_m2'] + cnt * pixel_area
+                    area_stats[int(cls)]['area_ha'] + cnt * pixel_area / 10000
+
+    return list(area_stats.values())
+
+import matplotlib.pyplot as plt
+import seaborn as sns
+def plot_class_areas_by(df, by, class_labels=None, title="Class Areas", log_scale=True, out_path=None):
+    """
+    绘制不同阈值下的每类面积变化条形图。
+
+    参数：
+      df (pd.DataFrame): 包含列 ['class', 'pixels', 'area_m2', 'area_ha', 'threshold'] 的 DataFrame。
+      class_labels (dict): 可选，将类别 ID 映射为可读名称，如 {1: "Forest", 2: "Water"}。
+      title (str): 图标题。
+      out_path (str): 如果给定，则保存图像为 PNG。
+    """
+    # 类别名称替换（可选）
+    if class_labels:
+        df["class_name"] = df["class"].map(class_labels)
+    else:
+        df["class_name"] = df["class"].astype(str)
+
+    #print(df)
+    # 设置图形风格
+    sns.set_theme(style="whitegrid", font_scale=1.2)
+
+    # 创建图形
+    plt.figure(figsize=(20, 10))
+    ax = sns.barplot(
+        data=df,
+        x="class_name",
+        y="area_ha",
+        hue=by
+    )
+
+    # 添加数值标签
+    for container in ax.containers:
+        ax.bar_label(container, fmt="%.0f", label_type="edge", padding=3, fontsize=10)
+
+    # 设置标题与标签
+    plt.title(title)
+    plt.xlabel("Class")
+    if log_scale:
+        plt.yscale("log")
+        plt.ylabel("Area (ha, log scale)")
+    else: plt.ylabel("Area (ha)")
+    
+    plt.xticks(rotation=45, ha='right')
+    plt.tight_layout()
+
+    # 保存或显示图像
+    if out_path:
+        plt.savefig(out_path, dpi=300)
+        print(f"Saved to {out_path}")
+    else:
+        plt.show()

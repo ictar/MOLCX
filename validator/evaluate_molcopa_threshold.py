@@ -32,20 +32,26 @@ Dependencies
 `pip install geopandas rasterio shapely scikit-learn pandas matplotlib tqdm tabulate`  
 (ensure GDAL/GEOS are available).
 """
-
+import itertools
+import os
 import argparse
 from pathlib import Path
 from typing import List, Dict, Tuple
+from collections import defaultdict
 
 import geopandas as gpd
 import pandas as pd
 import numpy as np
 import rasterio
 from rasterio.coords import BoundingBox
-from shapely.geometry import box, Point
+
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score
+
 import matplotlib.pyplot as plt
+
+from stats import compute_class_area, plot_class_areas_by
+from comparator import calc_consistency_matrix, plot_consistency_matrix
+from indices import evaluate_based_samples, assign_predictions
 
 ###############################################################################
 # Utilities
@@ -59,50 +65,7 @@ def build_tile_index(raster_paths: List[Path]) -> Dict[str, Tuple[BoundingBox, r
         index[str(p)] = (ds.bounds, ds)
     return index
 
-def sample_points_from_tile(gdf: gpd.GeoDataFrame, ds: rasterio.DatasetReader, nodata) -> np.ndarray:
-    coords = [(geom.x, geom.y) for geom in gdf.geometry]
-    vals = list(ds.sample(coords))  # returns list of arrays shape (1,)
-    vals = np.array([v[0] for v in vals], dtype='float32')
-    vals[vals == nodata] = np.nan
-    return vals
-
-
-def assign_predictions(gdf: gpd.GeoDataFrame, tile_index: Dict[str, Tuple[BoundingBox, rasterio.DatasetReader]], nodata):
-    """Mutate gdf to add column 'pred' by checking each tile that covers the point."""
-    preds = np.full(len(gdf), np.nan)
-    for tile_path, (bounds, ds) in tile_index.items():
-        # check: align CRS
-        if gdf.crs != ds.crs:
-            gdf = gdf.to_crs(ds.crs)
-            
-        print(gdf.crs, ds.crs)  # 确保一致
-        print(ds.bounds)        # 检查 tile 边界
-        print(ds.res)           # 分辨率
-        print(ds.nodata, nodata)        # 检查是否有 NODATA
-
-        # obtain points within this tile
-        subset_idx = gdf.geometry.intersects(box(*bounds))
-        if subset_idx.sum() == 0:
-            continue
-        subset = gdf[subset_idx]
-        # sample tile values
-        preds_subset = sample_points_from_tile(subset, ds, nodata)
-        # get integer indices in the full gdf
-        subset_indices = np.where(subset_idx)[0]
-
-        for i, idx in enumerate(subset_indices):
-            if np.isnan(preds[idx]) and not np.isnan(preds_subset[i]):
-                preds[idx] = preds_subset[i]
-    gdf["pred"] = preds
-    print(gdf[['land_cover_label', "land_cover", "pred"]].head())       # 看几何坐标是否合理
-    return gdf
-
-
-def prf_metrics(y_true, y_pred, labels):
-    prec, rec, f1, _ = precision_recall_fscore_support(y_true, y_pred, labels=labels, zero_division=0, average=None)
-    oa = accuracy_score(y_true, y_pred)
-    return prec, rec, f1, oa
-
+      
 ###############################################################################
 # Main workflow
 ###############################################################################
@@ -116,94 +79,72 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         raise ValueError(f"samples geojson must contain '{sample_col_name}' field")
 
     # Stratified split
-    val_gdf, test_gdf = train_test_split(
-        gdf_full, test_size=test_size, stratify=gdf_full[sample_col_name], random_state=42
-    )
+    val_gdf, test_gdf = None, None
+    if test_size == 0:
+        val_gdf = gdf_full.copy()
+    elif test_size == 1:
+        test_gdf = gdf_full.copy()
+    else:
+        val_gdf, test_gdf = train_test_split(
+            gdf_full, test_size=test_size, stratify=gdf_full[sample_col_name], random_state=42
+        )
 
     thresholds = [str(t) for t in thresholds]
     label_codes = list(label_map.values())
 
-    # DataFrame to collect metrics
-    records = []
-
+    # Find all rasters for all thresholds
+    thresholds_flist = defaultdict(list)
     for thr in thresholds:
         # gather all raster tiles for this threshold
         pattern = f"M*threshold_{thr}*.tif" if thr != "softmax" else "M*_softmax*.tif"
         raster_paths = list(Path(raster_dir).rglob(pattern))
+        raster_paths.sort()
+        thresholds_flist[thr] = raster_paths
         
+    # DataFrame to collect metrics
+    records = []
+
+    for thr, raster_paths in thresholds_flist.items():
         if not raster_paths:
             print(f"[Warn] No rasters found for threshold {thr} pattern {pattern}")
             continue
         tile_index = build_tile_index(raster_paths)
 
         # ----- validation set -----
-        val_copy = val_gdf.copy()
-        val_copy = assign_predictions(val_copy, tile_index, nodata)
-        val_valid = val_copy.dropna(subset=["pred"])
-        cover_ratio_val = len(val_valid) / len(val_copy)
-        val_copy.to_file(out_dir / f"val_with_pred_thr_{thr}.geojson", driver="GeoJSON")
-
-        prec, rec, f1, oa = prf_metrics(
-            val_valid[sample_col_name].map(label_map).values.astype(int),
-            val_valid["pred"].values.astype(int),
-            labels=label_codes,
-        )
-
-        records.append({
-            "set": "val",
-            "threshold": thr,
-            "supports": len(val_valid),
-            "coverage": cover_ratio_val,
-            "overall_acc": oa,
-            **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_map.keys(), prec)},
-            **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_map.keys(), rec)},
-            **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_map.keys(), f1)},
-        })
+        if val_gdf is not None:
+            val_copy = val_gdf.copy()
+            record = evaluate_based_samples(val_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"val_with_pred_thr_{thr}.geojson")
+            record["set"] = "val"
+            record["threshold"] = thr
+            records.append(record)
 
         # ----- test set (only for final metrics if needed) -----
-        test_copy = test_gdf.copy()
-        test_copy = assign_predictions(test_copy, tile_index, nodata)
-        test_valid = test_copy.dropna(subset=["pred"])
-        cover_ratio_test = len(test_valid) / len(test_copy)
-        test_copy.to_file(out_dir / f"test_with_pred_thr_{thr}.geojson", driver="GeoJSON")
-
-        prec_t, rec_t, f1_t, oa_t = prf_metrics(
-            test_valid[sample_col_name].map(label_map).values.astype(int),
-            test_valid["pred"].values.astype(int),
-            labels=label_codes,
-        )
-        records.append({
-            "set": "test",
-            "threshold": thr,
-            "supports": len(test_valid),
-            "coverage": cover_ratio_test,
-            "overall_acc": oa_t,
-            **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_map.keys(), prec_t)},
-            **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_map.keys(), rec_t)},
-            **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_map.keys(), f1_t)},
-        })
-    
+        if test_gdf is not None:
+            test_copy = test_gdf.copy()
+            record = evaluate_based_samples(test_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"test_with_pred_thr_{thr}.geojson")
+            record["set"] = "test"
+            record["threshold"] = thr
+            records.append(record)
+            
     # ----- evaludate based a robust subset-----
     if robust_subset:
         print("Computing robust subset...")
         valid_masks = []
 
-        for thr in thresholds:
-            pattern = f"M*threshold_{thr}*.tif" if thr != "softmax" else "M*_softmax*.tif"
-            raster_paths = list(Path(raster_dir).rglob(pattern))
+        for thr, raster_paths in thresholds_flist.items():
             if not raster_paths:
                 continue
             tile_index = build_tile_index(raster_paths)
-            val_copy = val_gdf.copy()
+            val_copy = gdf_full.copy()
             val_copy = assign_predictions(val_copy, tile_index, nodata)
             valid_mask = ~val_copy["pred"].isna()
             valid_masks.append(valid_mask)
 
         # 逻辑与：所有阈值下都为有效预测点
         robust_mask = np.logical_and.reduce(valid_masks)
-        robust_gdf = val_gdf[robust_mask].copy()
+        robust_gdf = gdf_full[robust_mask].copy()
 
-        print(f"Robust subset size: {len(robust_gdf)} ({len(robust_gdf)/len(val_gdf):.2%})")
+        print(f"Robust subset size: {len(robust_gdf)} ({len(robust_gdf)/len(gdf_full):.2%})")
 
         # 对 robust_gdf 在所有 thresholds 上进行评估
         for thr in thresholds:
@@ -211,25 +152,10 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
             raster_paths = list(Path(raster_dir).rglob(pattern))
             tile_index = build_tile_index(raster_paths)
             gdf_r = robust_gdf.copy()
-            gdf_r = assign_predictions(gdf_r, tile_index, nodata)
-            gdf_r = gdf_r.dropna(subset=["pred"])
-
-            prec_r, rec_r, f1_r, oa_r = prf_metrics(
-                gdf_r[sample_col_name].map(label_map).values.astype(int),
-                gdf_r["pred"].values.astype(int),
-                labels=label_codes,
-            )
-
-            records.append({
-                "set": "robust",
-                "threshold": thr,
-                "supports": len(robust_gdf),
-                "coverage": 1.0,
-                "overall_acc": oa_r,
-                **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_map.keys(), prec_r)},
-                **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_map.keys(), rec_r)},
-                **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_map.keys(), f1_r)},
-            })
+            record = evaluate_based_samples(gdf_r, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"robust_with_pred_thr_{thr}.geojson")
+            record["set"] = "robust"
+            record["threshold"] = thr
+            records.append(record)
 
 
     # Save metrics table
@@ -243,7 +169,8 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         plt.figure(figsize=(6, 4))
         for s in ["val", "test"]:
             subset = df_metrics[df_metrics["set"] == s]
-            plt.plot(subset["threshold"], subset[metric], marker="o", label=s)
+            if not subset.empty:
+                plt.plot(subset["threshold"], subset[metric], marker="o", label=s)
         plt.title(f"{metric} vs Threshold")
         plt.xlabel("Threshold")
         plt.ylabel(metric)
@@ -252,22 +179,85 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         plt.tight_layout()
         plt.savefig(out_dir / f"{metric}_curve.png", dpi=200)
     
-    # Save markdown summary table
-    md_path = out_dir / "threshold_metrics.md"
+    # ----- evaludate area and consistency-----
+    print("Analyze class area...")
+    class_areas_by_threshold = []
+    for thr, raster_paths in thresholds_flist.items():
+        if not raster_paths: continue
+        
+        # class areas evaluation
+        class_area_stats = compute_class_area(raster_paths)
+        for ele in class_area_stats:
+            ele['threshold'] = thr
+        class_areas_by_threshold.extend(class_area_stats)
+
+    # save area statistics
+    df_class_area = pd.DataFrame(class_areas_by_threshold)
+    csv_path = out_dir / "threshold_class_areas.csv"
+    df_class_area.to_csv(csv_path, index=False)
+    print(f"Saved class areas for each threshold → {csv_path}")
+    # plot area statistics
+    plot_class_areas_by(df_class_area, by="threshold",class_labels={v:k for k, v in label_map.items()}, out_path=out_dir / "threshold_class_areas.png", log_scale=True)
+        
+    # class consistency evaluation
+    print("Analyze class consistency...")
+    total_cms = {}
+    threshold_pairs = list(itertools.combinations(thresholds, 2))
+    for thr1, thr2 in threshold_pairs:
+        tiles1 = thresholds_flist[thr1]
+        tiles2 = thresholds_flist[thr2]
+
+        if not tiles1 or not tiles2:
+            continue
+        
+        total_cm = calc_consistency_matrix(tiles1, tiles2, list(label_map.values()), nodata, normalize=True)
+        plot_consistency_matrix(total_cm, list(label_map.keys()), thr2, thr1, out_path=out_dir / f"{thr1}_{thr2}_consistency_matrix.png")
+        df_total_cm = pd.DataFrame(total_cm)
+        df_total_cm.to_csv(out_dir / f"{thr1}_{thr2}_consistency_matrix.csv", index=False)
+        total_cms[(thr1, thr2)] = df_total_cm
+
+    # ----- Save markdown final report -----
+    md_path = out_dir / "threshold_evaluation_report.md"
     with open(md_path, "w") as f:
         f.write("# MOLCOPA Threshold Evaluation Report\n\n")
+        f.write(f"## Configuration\n\n")
+        f.write(f"- Sample Path: {samples_path}\n")
+        f.write(f"- Sample Column Name: {sample_col_name}\n")
+        f.write(f"- Raster Folder: {raster_dir}\n")
+        f.write(f"- Thresholds: {thresholds}\n")
+        f.write(f"- Label To Code: {label_map}\n")
+        f.write(f"- NoData: {nodata}\n")
+        f.write(f"- Test Ratio: {test_size}\n")
+        f.write(f"- Output Folder: {out_dir}\n")
+        
+        f.write(f"## Based on Samples\n\n")
         for s in df_metrics["set"].unique():
             subset = df_metrics[df_metrics["set"] == s]
-            f.write(f"## Set: {s}\n\n")
+            f.write(f"### Set: {s}\n\n")
             f.write(subset.to_markdown(index=False))
             f.write("\n\n")
             
-        f.write(f"## Plots\n\n")
+        f.write(f"### Plots\n\n")
         for metric in ["overall_acc", "coverage"]:
             ppath = f"{metric}_curve.png"
             f.write(f"![{metric} curve]({ppath})\n\n")
             f.write("\n\n")
             
+        f.write(f"## Based on Maps\n\n")
+        f.write(f"### Class Area Analysis\n\n\n")
+        f.write(df_class_area.to_markdown(index=False))
+        f.write("\n\n")
+        f.write(f"![{thr1} v.s. {thr2}](threshold_class_areas.png)\n\n")
+        f.write(f"### Class Consistency Analysis\n\n\n")
+        for thr1, thr2 in threshold_pairs:
+            df_total_cm = total_cms[(thr1, thr2)]
+            f.write(f"#### Threshold: {thr1} v.s. {thr2}\n\n")
+            #f.write(df_total_cm.to_markdown(index=False))
+            #f.write("\n\n")
+            ppath = f"{thr1}_{thr2}_consistency_matrix.png"
+            f.write(f"![{thr1} v.s. {thr2}]({ppath})\n\n")
+            f.write("\n\n")
+        
     print(f"Saved markdown report → {md_path}")
 
     print("Evaluation complete.")

@@ -1,0 +1,8 @@
+3 9 = 20 Forest
+4 = 5 Shrubland
+12 15 = 7 Grassland
+18 19 = 8 Cropland
+5 6 11 = 9 Wetland
+23 25 29 30 32 = 12 Bareland
+24 = 13 Built-up
+31 33 = 15 Water

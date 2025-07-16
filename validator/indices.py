@@ -4,7 +4,14 @@ import glob
 import pandas as pd
 import geopandas as gpd
 import numpy as np
-from utils import timing
+import matplotlib.pyplot as plt
+import rasterio
+
+from rasterio.coords import BoundingBox
+from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score
+from shapely.geometry import box, Point
+from typing import Tuple, Dict
+
 
 def OA_PA_UA(error_matrix, ds_name):
     """Calculating the overall Error Matrix, Overall Accuracy, Producer Accuracy and User Accuracy based on the Error Matrix of the single tile. Written based on "CINECA_processing_and_data\Static_products_processing\MOLCA_only_Amazon\Sum_matrices.py" in Phase 1. 
@@ -70,7 +77,6 @@ def OA_PA_UA(error_matrix, ds_name):
     return outs_OA, outs
     
 
-@timing
 def OA_csv2gpkg(oa_csv, tiles_def, out_name):
     """Convert the OA results from csv format to gpkg format. Writen based on "Phase1\CINECA_processing_and_data\Static_products_processing\Africa_v2\Final_vector.py"
 
@@ -99,3 +105,89 @@ def OA_csv2gpkg(oa_csv, tiles_def, out_name):
     #store final DataFrame
 
     df_final.to_file(out_name, layer=os.path.basename(out_name).split('.')[0], driver="GPKG")
+    
+ 
+###############################################################################
+# Indices generated based on sample points
+############################################################################### 
+def sample_points_from_tile(gdf: gpd.GeoDataFrame, ds: rasterio.DatasetReader, nodata) -> np.ndarray:
+    coords = [(geom.x, geom.y) for geom in gdf.geometry]
+    vals = list(ds.sample(coords))  # returns list of arrays shape (1,)
+    vals = np.array([v[0] for v in vals], dtype='float32')
+    vals[vals == nodata] = np.nan
+    return vals
+
+
+def assign_predictions(gdf: gpd.GeoDataFrame, tile_index: Dict[str, Tuple[BoundingBox, rasterio.DatasetReader]], nodata):
+    """Mutate gdf to add column 'pred' by checking each tile that covers the point."""
+    preds = np.full(len(gdf), np.nan)
+    for tile_path, (bounds, ds) in tile_index.items():
+        # check: align CRS
+        if gdf.crs != ds.crs:
+            gdf = gdf.to_crs(ds.crs)
+            
+        #print(gdf.crs, ds.crs)  # 确保一致
+        #print(ds.bounds)        # 检查 tile 边界
+        #print(ds.res)           # 分辨率
+        #print(ds.nodata, nodata)        # 检查是否有 NODATA
+
+        # obtain points within this tile
+        subset_idx = gdf.geometry.intersects(box(*bounds))
+        if subset_idx.sum() == 0:
+            continue
+        subset = gdf[subset_idx]
+        # sample tile values
+        preds_subset = sample_points_from_tile(subset, ds, nodata)
+        # get integer indices in the full gdf
+        subset_indices = np.where(subset_idx)[0]
+
+        for i, idx in enumerate(subset_indices):
+            if np.isnan(preds[idx]) and not np.isnan(preds_subset[i]):
+                preds[idx] = preds_subset[i]
+    gdf["pred"] = preds
+    #print(gdf[['land_cover_label', "land_cover", "pred"]].head())       # 看几何坐标是否合理
+    return gdf
+  
+def prf_metrics(y_true, y_pred, labels):
+    prec, rec, f1, _ = precision_recall_fscore_support(y_true, y_pred, labels=labels, zero_division=0, average=None)
+    oa = accuracy_score(y_true, y_pred)
+    return prec, rec, f1, oa
+
+def plot_sample_points_hist(sample_df, sample_col_name, out_path=None):
+    #print(sample_df[sample_col_name])
+    ax = sample_df[sample_col_name].hist(bins=30, color='skyblue', edgecolor='black', grid=True)
+    ax.set_title(f"Value Distribution of Sample Points (total={len(sample_df)})")
+    ax.set_xlabel("Value")
+    ax.set_ylabel("Count")
+    if out_path:
+        plt.savefig(out_path, dpi=300)
+        print(f"Saved to {out_path}")
+    else:
+        plt.show()
+        
+    
+def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, nodata, out_path=None):
+    sample_df = assign_predictions(sample_df, tile_index, nodata)
+    val_valid = sample_df.dropna(subset=["pred"])
+    # valid point coverage ratio
+    cover_ratio_val = len(val_valid) / len(sample_df)
+    if out_path: sample_df.to_file(out_path, driver="GeoJSON")
+    
+    # valid point statistics
+    #plot_sample_points_hist(val_valid, sample_col_name, out_path.parent /f"{out_path.stem}_validpoints_hist.png")
+
+    label_codes = list(label_map.values())
+    prec, rec, f1, oa = prf_metrics(
+        val_valid[sample_col_name].map(label_map).values.astype(int),
+        val_valid["pred"].values.astype(int),
+        labels=label_codes,
+    ) 
+    
+    return {
+        "supports": len(val_valid),
+        "coverage": cover_ratio_val,
+        "overall_acc": oa,
+        **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_map.keys(), prec)},
+        **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_map.keys(), rec)},
+        **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_map.keys(), f1)},
+    } 
