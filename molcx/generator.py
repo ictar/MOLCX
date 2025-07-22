@@ -128,7 +128,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
         # let's generate MOLCX!
-        ok, map_names = map_generator(
+        ok, map_names, used_eds = map_generator(
                 tile_id, 
                 EDs_per_tile,
                 ref_tif_name,
@@ -151,7 +151,14 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             # record existing datasets used, aka, ref_ds_unique_values
             used_datasets_unique.update(ed_unique_values)
             ud = {ele: 1 for ele in ed_unique_values}
+            ud['meta'] = used_eds
             ud['tile_id'] = tile_id
+            for ele in ed_unique_values:
+                for ele2 in used_eds:
+                    if ele in ele2:
+                        ud[ele] = used_eds[ele2]
+                        break
+            
             used_datasets.append(ud)
 
     if stat_dir:
@@ -258,7 +265,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
         # let's generate MOLCX!
-        ok, map_names = map_generator(
+        ok, map_names,used_eds = map_generator(
                 tile_id, 
                 EDs_per_tile,
                 ref_tif_name,
@@ -281,7 +288,13 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
             # record existing datasets used, aka, ref_ds_unique_values
             used_datasets_unique.update(ed_unique_values)
             ud = {ele: 1 for ele in ed_unique_values}
+            ud['meta'] = used_eds
             ud['tile_id'] = tile_id
+            for ele in ed_unique_values:
+                for ele2 in used_eds:
+                    if ele in ele2:
+                        ud[ele] = used_eds[ele2]
+                        break
             used_datasets.append(ud)
 
     if stat_dir:
@@ -353,7 +366,7 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
         
         # by now, all data have been pre-processed to reclassified to MOLCX legend.
         # let's generate MOLCX!
-        ok, map_names = map_generator(
+        ok, map_names, used_eds = map_generator(
                 tile_id, 
                 EDs_per_tile,
                 ref_tif_name,
@@ -373,8 +386,15 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
                     tile_id
                 )
             # record existing datasets used, aka, ref_ds_unique_values
-            ud = {ele: 1 for ele in ed_unique_values}
+            ud = {ele: 0 for ele in ed_unique_values}
+            for ele in ed_unique_values:
+                for ele2 in used_eds:
+                    if ele in ele2:
+                        ud[ele] = used_eds[ele2]
+                        break
+            ud['meta'] = used_eds
             ud['tile_id'] = tile_id
+            print(f"used_eds: {used_eds}\nud:{ud}")
             
     return ok, tile_id, ud
      

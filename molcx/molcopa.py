@@ -11,30 +11,24 @@ from grass.script import run_command, parse_command
 import grass.script.array as garray
 import numpy as np 
 import pandas as pd
-from collections import Counter
+from collections import Counter, defaultdict
 
 
 from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from utils.process_bar import print_progress_bar
+from utils.string import divide_dss_multi_binary
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
 
-def _divide_dss_multi_binary(dss, binary_ds_names):
-     binaries, multis = [], []
-     for dn in dss:
-          is_binary = False
-          for bn in binary_ds_names:
-               if bn in dn:
-                    is_binary = True
-                    break
-          if is_binary: binaries.append(dn)
-          else: multis.append(dn)
-     return binaries, multis
+DEFAULT_LABEL_THRESHOLDS = {1: {'M': 2}, 'N-1': {'M': 3}}
+
      
-def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, threshold):
-     if prob and len(multi_pixel_values)+len([ele for ele in binary_pixel_values if ele > 0]) > 1: # at least two maps have valid positive values (note that positive values indicate lc class while negative values indicate non-lc class)) 
+def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, threshold, threshold_conf):
+     M = threshold_conf['M']
+     N = len(multi_pixel_values)
+     if prob and N >= M and threshold > 0: # at least M maps have valid positive values (note that positive values indicate lc class while negative values indicate non-lc class)) 
           max_cls = max(prob, key=prob.get)  # class with maximum probability
           max_prob = prob[max_cls]
           if max_prob != 0 and max_prob >= threshold:  # check against threshold
@@ -45,9 +39,6 @@ def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, 
      else:
           return None
 
-def softmax(x):
-    e_x = np.exp(x - np.max(x))  # 减去 max 防止溢出
-    return e_x / e_x.sum()
 
 # TOTEST
 def molcopa_generator(tid, dss, region, **kws):
@@ -67,25 +58,28 @@ def molcopa_generator(tid, dss, region, **kws):
      label_codes = kws.get('label_codes', consts.MOLCA_Label_Codes)  # e.g., {'Forest': 1, 'Water': 2, ...}
      stat_dir = kws.get('stat_dir', '.')       # where to save pixel statistics (optional)
      binary_ds = kws.get('binary_ds')      # binary map names: same size/resolution
-     label_thresholds = kws.get('label_threshold', [1]) # If threshold is 1, it is similar to MOLCA.
-     if not isinstance(label_thresholds, list):
-        label_thresholds = [label_thresholds]
-     label_thresholds = sorted(label_thresholds)  # sort thresholds for consistent output
+     label_thresholds = kws.get('label_threshold', DEFAULT_LABEL_THRESHOLDS) # If threshold is 1, it is similar to MOLCA.
+     #label_thresholds = sorted(label_thresholds)  # sort thresholds for consistent output
      if 'N-1' not in label_thresholds:  # add N-1 agreement threshold if not present
-          label_thresholds.append('N-1') # N-1 agreement
+          label_thresholds['N-1'] = {'M': 3} # N-1 agreement
      print(f"[tid={tid}] label_thresholds: {label_thresholds}")
      output_map_names = []
      molcopa_name = f"MOLCOPA_{tid}"
+     used_eds = defaultdict(int)
      
      # Step 0. Set region
      run_command("g.region", raster=region)
      
      # Step 1: Load data into arrays
-     binary_maps, multi_maps = _divide_dss_multi_binary(dss, binary_ds)
+     binary_maps, multi_maps = divide_dss_multi_binary(dss, binary_ds)
      print(f"[tid={tid}] binary_ds is {binary_ds}; binary_eds is {binary_maps}; multi_eds is {multi_maps}")
           
      multi_arrays = [garray.array(mapname=ds, null=target_no_data) for ds in multi_maps]
+     for idx, arr in enumerate(multi_arrays):
+          used_eds[multi_maps[idx]] = arr.size- (arr==target_no_data).sum()
      binary_arrays = [garray.array(mapname=ds, null=target_no_data) for ds in binary_maps]
+     for idx, arr in enumerate(binary_arrays):
+          used_eds[binary_maps[idx]] = arr.size- (arr==target_no_data).sum()
      
      rows, cols = multi_arrays[0].shape
      class_names = list(label_codes.keys())
@@ -93,13 +87,16 @@ def molcopa_generator(tid, dss, region, **kws):
      class_bands = {cls: garray.array(dtype="float32") for cls in class_names}
      # label bands in different scenarios
      label_bands = {}  # 用于保存每个阈值对应的 label band
-     for t in label_thresholds:
+     for t in label_thresholds.keys():
           b = garray.array(dtype="uint8")
           b[...] = target_no_data
           label_bands[t] = b
-     # initialize a label band for softmax output
-     softmax_label_band = garray.array(dtype="uint8")
-     softmax_label_band[...] = target_no_data
+     # initialize a label band for max probability output
+     max_label_band = garray.array(dtype="uint8")
+     max_label_band[...] = target_no_data
+     # initialize a band for number of multi-class EDs used
+     N_band = garray.array(dtype="uint8")
+     max_label_band[...] = target_no_data
 
      # auxiliary variables
      code_labels = {label_codes[cls]: cls for cls in class_names}  # reverse mapping for convenience
@@ -111,6 +108,8 @@ def molcopa_generator(tid, dss, region, **kws):
           for c in range(cols):
                pixel_values = [int(m[r, c]) for m in multi_arrays if int(m[r, c]) != target_no_data] # ignore no-data values
                total = len(pixel_values)
+               # Set number of multi-class EDs
+               N_band[r,c] = total
                if total == 0:
                     # no valid pixel values, set all classes to target_no_data
                     for cls in class_names:
@@ -164,25 +163,22 @@ def molcopa_generator(tid, dss, region, **kws):
                               class_bands[cls][r, c] = prob[cls]
                
                # Set label bands for different thresholds
-               for threshold in label_thresholds:
+               for threshold, threshold_conf in label_thresholds.items():
                     cur_threshold = threshold
                     if threshold == 'N-1':
-                         cur_threshold = (total - 1) / total  # N-1 agreement threshold
+                         cur_threshold = (total - 1) / total  # N-1 agreement threshold, here, total is N
                          if cur_threshold <= 0: # no valid pixel values, set to target_no_data
                               label_bands[threshold][r, c] = target_no_data
                               continue
-                    label_code = get_label_class(prob, pixel_values, binary_pixel_values, label_codes, cur_threshold)
+                    label_code = get_label_class(prob, pixel_values, binary_pixel_values, label_codes, cur_threshold, threshold_conf)
                     label_bands[threshold][r, c] = label_code if label_code is not None else target_no_data
-               # Set softmax label band
-               if prob is not None:
-                    logits = np.array([prob.get(cls, 0.0) for cls in class_names])
-                    sm_probs = softmax(logits)
-                    best_idx = int(np.argmax(sm_probs))
-                    best_class = class_names[best_idx]
-                    softmax_label_band[r, c] = label_codes[best_class]
+               # Set max probability label band
+               if prob is not None and len(pixel_values) >= 3:
+                    best_class = max(prob, key=prob.get)  # class with maximum probability
+                    max_label_band[r, c] = label_codes[best_class]
                else:
-                    softmax_label_band[r, c] = target_no_data
-               
+                    max_label_band[r, c] = target_no_data
+                    
                #if prob: print(f"[tid={tid}]Pixel ({r}, {c}) - Values(multi): {pixel_values}, Values(binary): {binary_pixel_values}; Probabilities: {prob}")
 
                iter_i+=1
@@ -214,17 +210,26 @@ def molcopa_generator(tid, dss, region, **kws):
           label_band_names.append(outname)
           output_map_names.append(outname)
 
-     # Save softmax-based label band
-     softmax_outname = f"{molcopa_name}_label_softmax"
-     print(f"[tid={tid}]Saving softmax label band to {softmax_outname}, stat: {np.unique(softmax_label_band, return_counts=True)}")
-     softmax_label_band.name = softmax_outname
-     softmax_label_band.write(mapname=softmax_outname, overwrite=True)
-     run_command("r.null", map=softmax_outname, null=target_no_data)
-     label_band_names.append(softmax_outname)
-     output_map_names.append(softmax_outname)
+     # Save max-prob-based label band
+     max_outname = f"{molcopa_name}_label_max"
+     print(f"[tid={tid}]Saving max-prob label band to {max_outname}, stat: {np.unique(max_label_band, return_counts=True)}")
+     max_label_band.name = max_outname
+     max_label_band.write(mapname=max_outname, overwrite=True)
+     run_command("r.null", map=max_outname, null=target_no_data)
+     label_band_names.append(max_outname)
+     output_map_names.append(max_outname)
+     
+     # Save N band
+     N_outname = f"{molcopa_name}_mcm_count"
+     print(f"[tid={tid}]Saving N band to {N_outname}, stat: {np.unique(N_band, return_counts=True)}")
+     N_band.name = N_outname
+     N_band.write(mapname=N_outname, overwrite=True)
+     run_command("r.null", map=N_outname, null=target_no_data)
+     label_band_names.append(N_outname)
+     output_map_names.append(N_outname)
 
      # output for debug
-     if True:#consts.LOG_LEVEL == 'DEBUG':
+     if consts.get_log_level() == 'DEBUG':
           # firstly, create a group
           out_group = f"MOLCOPA_{tid}_group"
           run_command("i.group", group=out_group, subgroup=out_group, input=",".join(class_band_names))
@@ -233,15 +238,15 @@ def molcopa_generator(tid, dss, region, **kws):
           # export each band separately
           for lb in label_band_names:
                run_command("r.out.gdal", input=lb, output=os.path.join(stat_dir, f"{lb}.tif"), nodata=target_no_data, overwrite=True, flags='f')
-          if False:
+          if consts.get_log_level().upper() == 'DEBUG':
                for ds in dss:
                     run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
             
-     return True, output_map_names
+     return True, output_map_names, used_eds
 
 @timing
 def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
-     map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "binary_ds": kws["binary_ds"], "label_threshold": kws.get("label_threshold", 1)}
+     map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "binary_ds": kws["binary_ds"], "label_threshold": kws.get("label_threshold", DEFAULT_LABEL_THRESHOLDS)}
      return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molcopa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,

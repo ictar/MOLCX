@@ -3,9 +3,6 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import json
 import yaml
 from matcher.clsfied_ref_matcher import classified_reference_matcher
-from molcx.molca import MOLCA
-from molcx.molco import MOLCO
-from molcx.molcopa import MOLCOPA
 from config import consts
 from utils import timing
 
@@ -25,7 +22,8 @@ def MOLCA_cycle1_tiles(config_path):
     ignore_eds = base_config.get('ignore_eds', [])
     if base_config.get('log_level'):
         consts.set_log_level(base_config['log_level'])
-    print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}")
+    binary_ds = base_config.get('binary_ds', [])
+    print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}; binary datasets: {binary_ds}")
 
     # input configs
     input_config = config['input']
@@ -52,6 +50,7 @@ def MOLCA_cycle1_tiles(config_path):
     pre_steps = config['preprocessing_steps']
     # molca
     if 'molca' in config:
+        from molcx.molca import MOLCA
         molca_config = config['molca']
         only_tiles = molca_config['handle_number_of_tiles']
         ref_rec_rules = molca_config['reclassified_rules_dir']
@@ -66,6 +65,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'parallel_method': parallel_method,
                 'ignore_eds': ignore_eds,
                 'molca_dir': os.path.join(resdir, molca_config["export_molca_dir_name"]) if "export_molca_dir_name" in molca_config else None,
+                'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }
 
@@ -76,6 +76,7 @@ def MOLCA_cycle1_tiles(config_path):
     
     # molco
     if 'molco' in config:
+        from molcx.molco import MOLCO
         molco_config = config['molco']
         only_tiles = molco_config['handle_number_of_tiles']
         ref_rec_rules = molco_config['reclassified_rules_dir']
@@ -89,6 +90,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'only_tiles': only_tiles,
                 'parallel_method': parallel_method,
                 'ignore_eds': ignore_eds,
+                'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }
             res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
@@ -98,11 +100,11 @@ def MOLCA_cycle1_tiles(config_path):
         
     # molcopa    
     if 'molcopa' in config:
+        from molcx.molcopa import MOLCOPA
         molcopa_config = config['molcopa']
         only_tiles = molcopa_config['handle_number_of_tiles']
         ref_rec_rules = molcopa_config['reclassified_rules_dir']
         clsfied_rec_rule = molcopa_config.get('clsfied_rec_rule', None)
-        binary_ds = molcopa_config.get('binary_ds', [])
         if not molcopa_config.get('skip', False):
             kws = {
                 'preprocessors': pre_steps,

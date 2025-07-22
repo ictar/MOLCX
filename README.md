@@ -74,8 +74,40 @@ Steps:
 ## Map Generator
 
 ### MOLCA
+#### Windows
+> Make sure we have set the environment variable "MOLCX_DIR" to the path of this repo.
+1. Open GRASS GIS
+2. Run the following commands in GRASS GIS terminal:
+```sh
+cd %MOLCX_DIR%/usecases
+set GISDBASE=C:\Users\XU\Documents\grassdata
+set LOCATION_NAME=MOLCX_Cycle1
+set MAPSET=PERMANENT
+python molca_cycle1_tiles.py "%MOLCX_DIR%/usecases/molca_cycle1_tiles_africa_2019_config.yaml"
+```
+
+#### MacOS
+
+#### CINECA
+
 
 ### MOLCOPA
+
+#### Windows
+
+#### MacOS
+> Make sure we have set the environment variable "MOLCX_DIR" to the path of this repo.
+1. Open GRASS GIS
+2. Run the following commands in GRASS GIS terminal:
+```sh
+cd $MOLCX_DIR/usecases
+export GISDBASE=/Users/qiong/grassdata
+export LOCATION_NAME=MOLCX_Cycle1
+export MAPSET=PERMANENT
+python molca_cycle1_tiles.py molcopa_cycle1_tiles_africa_2019_config_macos.yaml
+```
+
+#### CINECA
 
 # How to run in CINECA
 

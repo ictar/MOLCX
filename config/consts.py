@@ -20,7 +20,10 @@ METHOD_PARALLEL_TILES = "tiles" # Tiles are processed in parallel, and each tile
 METHOD_SERIAL = "serial" # Serial processing, no parallelism.
 
 # set log
-LOG_LEVEL = 'INFO'
+LOG_LEVEL = 'DEBUG'
 def set_log_level(level):
     global LOG_LEVEL
     LOG_LEVEL = level.strip().upper()
+    
+def get_log_level():
+    return LOG_LEVEL
