@@ -21,7 +21,13 @@ export MAPSET=PERMANENT
 export SINGULARITY_HOME=$WORK
 export SINGULARITY_TMPDIR="/qxu00001/userexternal/qxu00001/tmp_singularity/"
 export MOLCX_SCRIPT_HOME=/g100/home/userexternal/qxu00001/scripts/MOLCX
+export MOLCX_RESULT_DIR=/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing
 
 module load python gcc/12.2.0
+# check gcc and python version
+gcc --version
+python --version
+# make sure the output dir exists
+mkdir -p $MOLCX_RESULT_DIR/MOLCA/Africa_2019
 cd $GRASS_HOME/bin
 ./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_africa_2019_config_cineca.yaml

@@ -229,7 +229,7 @@ def molcopa_generator(tid, dss, region, **kws):
      output_map_names.append(N_outname)
 
      # output for debug
-     if consts.get_log_level() == 'DEBUG':
+     if True:#consts.get_log_level().upper() == 'DEBUG':
           # firstly, create a group
           out_group = f"MOLCOPA_{tid}_group"
           run_command("i.group", group=out_group, subgroup=out_group, input=",".join(class_band_names))

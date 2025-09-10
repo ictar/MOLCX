@@ -19,7 +19,7 @@ from molcx.generator import molcx_generator
 from config import consts
 
 def molca_generation_v1(tid, dss, region, **kws):
-    """MOLCA generation (consistent with phase 1)
+    """Depreciated: MOLCA generation (consistent with phase 1)
 
     Args:
         tid (str): tile id
@@ -247,7 +247,7 @@ def molca_generation_v2(tid, dss, region, **kws):
         code_labels = {int(v): k for k, v in label_codes.items()}
         #vis_raster_class_dist(out_rpath, code_labels, stat_dir)
     # output for debug
-    if consts.get_log_level().upper() == 'DEBUG':
+    if True:#consts.get_log_level().upper() == 'DEBUG':
         for ds in dss:
             if ds == 'Value': continue
             run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  

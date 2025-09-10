@@ -6,6 +6,12 @@ from matcher.clsfied_ref_matcher import classified_reference_matcher
 from config import consts
 from utils import timing
 
+from colorama import init as colorama_init
+from colorama import Fore
+from colorama import Style
+
+colorama_init()
+
 @timing.timing
 def MOLCA_cycle1_tiles(config_path):
     # load configs
@@ -23,6 +29,9 @@ def MOLCA_cycle1_tiles(config_path):
     if base_config.get('log_level'):
         consts.set_log_level(base_config['log_level'])
     binary_ds = base_config.get('binary_ds', [])
+    if not binary_ds:
+        # warning with yellow color
+        print(f"{Fore.YELLOW}Warning: binary datasets are not specified!!{Style.RESET_ALL}")
     print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}; binary datasets: {binary_ds}")
 
     # input configs

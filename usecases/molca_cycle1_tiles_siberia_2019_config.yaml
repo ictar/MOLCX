@@ -1,9 +1,10 @@
 base:
   dst_crs_epsg: 4326
-  num_workers: 10
+  num_workers: 3
   parallel_method: "tiles"
   ignore_eds: []
-  log_level: 'info'
+  log_level: 'debug'
+  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
 input:
   base_dir: ""
   existing_products_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\Existing_products\\Siberia\\2019"
@@ -14,7 +15,7 @@ output:
   matcher_csv_name: "gpkg_Cycle1_tiles_siberia_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_siberia_2019_prod_exist.gpkg"
   #stat_dir_name: "Stats.paral.pro.all.ph1"
-  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molcopa"
+  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2"
 matcher:
   #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Siberia"
   clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Siberia_ph1_v2"
@@ -23,19 +24,18 @@ matcher:
   clsfied_column_name: "CCI_location"
   skip: false
 molca:
-  handle_number_of_tiles: ['35PRS']
+  handle_number_of_tiles: 3
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   export_molca_dir_name: "Tiffs"
-  skip: true
+  skip: false
 molco:
   handle_number_of_tiles: 1
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: true
 molcopa:
-  handle_number_of_tiles: ['35PRS']
+  handle_number_of_tiles: 1
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
-  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
-  skip: false
+  skip: true
 reference_ds:
   - name: CCI_HRLC
 preprocessing_steps:

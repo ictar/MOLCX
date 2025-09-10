@@ -87,8 +87,12 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
     #go through all tif files
     for info in tif_file_iter(ref_data_dir):
         #TOTEST transform CRS directly here such that we can skip the CRS alignment later.
-        reproj_gdf = gen_reprojected_gdf(info['geometry'], info['crs'], dst_crs, {ref_column_name:[info['path']], 'layer':[info['layer']]})
-        ed_df = pd.concat([ed_df, reproj_gdf], axis=0)
+        try:
+            reproj_gdf = gen_reprojected_gdf(info['geometry'], info['crs'], dst_crs, {ref_column_name:[info['path']], 'layer':[info['layer']]})
+            ed_df = pd.concat([ed_df, reproj_gdf], axis=0)
+        except Exception as e:
+            print(f"Error in processing {info}, dst_crs is {dst_crs}: {e}")
+            raise e
     
     #print(ed_df)
     check_geom_validity(ed_df)

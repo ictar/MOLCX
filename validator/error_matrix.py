@@ -144,6 +144,13 @@ def error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, lege
             columns=[label_codes.get(int(l), f"{l}") for l in known_labels]
         ).to_csv(os.path.join(out_dir, "total_confusion_matrix_with_label.csv"))
         print("[Total] Confusion matrix saved.")
+        
+        # Classification report
+        report = classification_report(all_y_true, all_y_pred, labels=known_labels, target_names=[label_codes.get(int(l), f"{l}") for l in known_labels], zero_division=0)
+        print(f"Classification Report:\n{report}")
+        with open(os.path.join(out_dir, "classification_report.txt"), 'w') as f:
+            f.write(report)
+        print("[Total] Classification report saved.")
     else:
         print("No valid data points found for total confusion matrix.")
     
@@ -199,6 +206,19 @@ def error_matrix_ph1_molca():
     out_dir = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase 1\Map_Of_Land_Cover_Agreement_MOLCA\validation\Amazon"
     error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, legend_path, out_dir)
     
+def error_matrix_ph2_molca():
+    ground_truth_col = "molca_class"
+    legend_path = r"D:\CCI_HRLC\Phase1\Processing_and_data\Map_Of_Land_Cover_Agreement_MOLCA\MOLCA_legend.csv"
+    def get_raster_files(fpath):
+        return glob.glob(f"{fpath}/MOLCA_*.tif")
+    
+    # Africa
+    raster_files = get_raster_files(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Tiffs")
+    gpkg_path, gpkg_layer = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase 1\Map_Of_Land_Cover_Agreement_MOLCA\validation\africa_static_area_2019_photointerpreted_UniGE_merged.gpkg", "africa_static_area_2019_photointerpreted_UniGE_merged"
+    out_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Validation"
+    error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, legend_path, out_dir)
+    
     
 if __name__ == '__main__':
-    error_matrix_ph1_molca()
+    #error_matrix_ph1_molca()
+    error_matrix_ph2_molca()

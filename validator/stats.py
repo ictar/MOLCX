@@ -2,7 +2,7 @@ import pandas as pd
 from os.path import exists
 
 def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
-    """calculate cell counts for each class of all classified tiles for one specific location. It can be used for any classified maps, including HRLC and MOLCA. Ref: CINECA_processing_and_data\MOA_stored\MOA_N_pixels.py
+    """calculate cell counts for each class of all classified tiles for one specific location. It can be used for any classified maps, including HRLC and MOLCA. Ref: CINECA_processing_and_data\\MOA_stored\\MOA_N_pixels.py
 
     Args:
         map_ptrn (str): pattern of map name, used to seach maps in GRASS DB

@@ -1,0 +1,6 @@
+18 19 20 = 20 Forest
+8 9 12 13 14 16 17 = 5 Shrubland
+2 3 4 = 9 Wetland
+6 15 21 = 12 Bareland
+1 = 15 Water
+22 = 16 Permanent_ice_and_snow

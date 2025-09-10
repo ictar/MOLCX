@@ -14,7 +14,7 @@ from typing import Tuple, Dict
 
 
 def OA_PA_UA(error_matrix, ds_name):
-    """Calculating the overall Error Matrix, Overall Accuracy, Producer Accuracy and User Accuracy based on the Error Matrix of the single tile. Written based on "CINECA_processing_and_data\Static_products_processing\MOLCA_only_Amazon\Sum_matrices.py" in Phase 1. 
+    """Calculating the overall Error Matrix, Overall Accuracy, Producer Accuracy and User Accuracy based on the Error Matrix of the single tile. Written based on "CINECA_processing_and_data\\Static_products_processing\\MOLCA_only_Amazon\\Sum_matrices.py" in Phase 1. 
 
     Args:
         error_matrix (pandas.DataFrame): error matrix
@@ -78,7 +78,7 @@ def OA_PA_UA(error_matrix, ds_name):
     
 
 def OA_csv2gpkg(oa_csv, tiles_def, out_name):
-    """Convert the OA results from csv format to gpkg format. Writen based on "Phase1\CINECA_processing_and_data\Static_products_processing\Africa_v2\Final_vector.py"
+    """Convert the OA results from csv format to gpkg format. Writen based on "Phase1\\CINECA_processing_and_data\\Static_products_processing\\Africa_v2\\Final_vector.py"
 
     Args:
         oa_csv (str): path to the overall accuracy file in csv format
