@@ -1,4 +1,4 @@
-earthengine_api==0.1.408
+earthengine_api==1.2.0
 geopandas==1.0.1
 grass==0.1.2
 numpy==2.0.1
@@ -16,3 +16,4 @@ matplotlib==3.10.3
 colorama==0.4.6
 scikit-learn==1.5.2
 tqdm==4.66.4
+rarfile==4.2

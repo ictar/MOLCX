@@ -10,6 +10,9 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from grass.script import run_command, parse_command
 import numpy as np 
 import pandas as pd
+
+from collections import defaultdict, Counter
+
 from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from utils.path import make_sure_dir_exist
@@ -178,25 +181,29 @@ def molca_generation_v2(tid, dss, region, **kws):
     non_lc_classes = [f"Non_{lc}" for lc in lc_classes]
     
     suitable_IDs=[]
-    # get list of IDs
-    row_IDs=list(list_combinations.index.values)
-    
+    # initial statistics of nodata
+    nodata_stats_ds = defaultdict(int)       # in terms of datasets
+    nodata_stats_class = defaultdict(int)    # in terms of lc classes
+    nodata_stats_combo = defaultdict(int)    # in terms of combinations
+    nodata_stats_ds_classdist = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))  # in terms of datasets and class distribution
     for row_ID, row in list_combinations.iterrows():
         N = len([k for k, v in row.to_dict().items() if v != 'NULL' and k in multi_maps])
         if N < 2: continue # number of existing multi-class lc maps should not less than 2
         list_all=list(row)
         # handle XX and Non_XX
-        replacements = {ele: 'NULL' for ele in non_lc_classes}
+        replacements = {ele: 'NULL' for ele in non_lc_classes} # default: Non_XX -> NULL
         for non_xx in non_lc_classes:
             xx = non_xx[len("Non_"):]
             if xx in lc_classes:
-                if (xx in list_all) & (non_xx in list_all):
+                if (xx in list_all) & (non_xx in list_all): # if both XX and Non_XX appear, keep this Non_XX
                     #print(f"Find pair {xx} and {non_xx}")
                     replacements.pop(non_xx, None)
                     break
                     
-        replacements.update({'Water_permanent':'Water','Water_seasonal':'Water',})
-        list_all = [replacements.get(x, x) for x in list_all]
+        replacements.update({'Water_permanent':'Water','Water_seasonal':'Water',}) # merge Water_permanent and Water_seasonal to Water
+        #list_all = [replacements.get(x, x) for x in list_all]
+        mapped_row = {ds: replacements.get(val, val) for ds, val in row.items()} # apply replacement. If no replacement, keep the original value. In case of 'Non_XX' not having the pair 'XX', it will keep 'Non_XX'.
+        list_all = list(mapped_row.values()) # get the replaced values
 
         unique_IDs=np.unique(list_all, return_counts=True)
         comb=list(unique_IDs[0]) # unique lc class, including 'NULL'
@@ -214,6 +221,30 @@ def molca_generation_v2(tid, dss, region, **kws):
             print(count)
             print(list_all)
             suitable_IDs.append(comb)
+        else: # in case of disagreement, collect nodata statistics
+            present = [(ds, val) for ds, val in mapped_row.items() 
+                       if ds != 'Value' and val != 'NULL'] # for those datasets having data
+            if len(present) == 0: continue # all NULL
+            
+            present_datasets = [ds for ds, _ in present]
+            present_classes = [val for _, val in present]
+            
+            # update stats
+            for ds, val in present:
+                nodata_stats_ds[ds] += 1
+                nodata_stats_class[val] += 1
+                
+            if len(present_datasets) > 1:
+                nodata_stats_combo[frozenset(present_datasets)] += 1
+            
+            #
+            counts = Counter(present_classes)
+            major_class, major_count = counts.most_common(1)[0]
+            #  for the dataset which disagrees with the majority, record it.
+            for ds, val in present:
+                if val != major_class:
+                    nodata_stats_ds_classdist[ds][major_class][val] += 1
+            
     #print(suitable_IDs)
     
     if len(suitable_IDs)==0:
@@ -244,15 +275,40 @@ def molca_generation_v2(tid, dss, region, **kws):
         out_rpath = os.path.join(molca_dir, f"{molca_name}.tif")
         run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
         # generate some graphs
-        code_labels = {int(v): k for k, v in label_codes.items()}
+        #code_labels = {int(v): k for k, v in label_codes.items()}
         #vis_raster_class_dist(out_rpath, code_labels, stat_dir)
     # output for debug
-    if True:#consts.get_log_level().upper() == 'DEBUG':
+    if consts.get_log_level().upper() == 'DEBUG':
         for ds in dss:
             if ds == 'Value': continue
             run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  
     else:
         print(f"Current log level is {consts.get_log_level()}, ignore.")
+        
+    # save nodata stats
+    pd.Series(nodata_stats_ds).sort_values(ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_ds.csv"))
+    pd.Series(nodata_stats_class).sort_values(ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_class.csv"))
+    combo_list = [{"datasets": ",".join(sorted(list(k))), "count": v}
+                  for k, v in nodata_stats_combo.items()]
+    pd.DataFrame(combo_list).sort_values("count", ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_combo.csv"), index=False)
+    ## dataset × majority_class -> wrong_class counts
+    rows = []
+    all_wrong_classes = set()
+    for ds, maj_dict in nodata_stats_ds_classdist.items():
+        for maj_class, wrong_dict in maj_dict.items():
+            row = {"Dataset": ds, "MajorityClass": maj_class}
+            for wrong_class, cnt in wrong_dict.items():
+                row[wrong_class] = cnt
+                all_wrong_classes.add(wrong_class)
+            rows.append(row)
+
+    if len(rows) > 0:
+        df_cond = pd.DataFrame(rows)
+        df_cond = df_cond.fillna(0).astype({c: int for c in df_cond.columns if c not in ['Dataset', 'MajorityClass']})
+        df_cond.to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_ds_majority_vs_wrongclass.csv"), index=False)
+    else:
+        # generate an empty one to make it consistent
+        pd.DataFrame(columns=["Dataset", "MajorityClass"]).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_ds_majority_vs_wrongclass.csv"), index=False)
 
     return True, output_map_names, used_eds
 

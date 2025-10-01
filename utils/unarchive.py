@@ -38,3 +38,22 @@ def extract_archive(file_path, dest_dir):
         
     print(f"Extracted {file_path} to {dest_dir}")
     return True
+
+def compress_to_tar_gz(input_filename, output_filename, remove_original=False):
+    """
+    compress a file or directory to a .tar.gz archive.
+    :param input_filename: path to the file or directory to be compressed
+    :param output_filename: path to the output .tar.gz file
+    :param remove_original: if True, remove the original file or directory after compression
+    """
+    with tarfile.open(output_filename, "w:gz") as tar:
+        tar.add(input_filename, arcname=os.path.basename(input_filename))
+    
+    print(f"Compressed {input_filename} to {output_filename}")
+    
+    if remove_original:
+        if os.path.isdir(input_filename):
+            shutil.rmtree(input_filename)
+        else:
+            os.remove(input_filename)
+        print(f"Removed original {input_filename}")

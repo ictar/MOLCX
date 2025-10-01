@@ -14,17 +14,15 @@ output:
   base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA_Siberia_2019/Results"
   matcher_csv_name: "gpkg_Cycle1_tiles_siberia_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_siberia_2019_prod_exist.gpkg"
-  #stat_dir_name: "Stats.paral.pro.all.ph1"
   stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2"
 matcher:
-  #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Siberia"
   clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Siberia_ph1_v2"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"
   skip: false
 molca:
-  handle_number_of_tiles: 3
+  handle_number_of_tiles: 5
   reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   export_molca_dir_name: "Tiffs"
   skip: false

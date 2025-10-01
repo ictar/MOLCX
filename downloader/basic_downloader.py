@@ -223,21 +223,20 @@ class FTPDownloader(DatasetDownloader):
 class GEEDownloader(DatasetDownloader):
     def __init__(self, key_path):
         super().__init__()
-        self.g_key_path = key_path
+        self.g_key_path = key_path # path of authentication file (json file)
         self.drive_service = None
         
         self.init_google_service()
         
     def init_google_service(self):
         """Authenticate and initialize the Google service like Earth Engine using service account credential"""
-        # 服务账号密钥文件的路径（即之前下载的 .json 文件）
 
         # For google earth engine
-        # 从 .json 文件中获取服务账号邮箱
+        # obtain the email of service account from authentication file
         service_account_email = json.load(open(self.g_key_path))['client_email']
-        # 使用服务账号凭证进行认证
+        # authenticate using the credentials
         credentials = ee.ServiceAccountCredentials(service_account_email, self.g_key_path)
-        # 使用服务账号凭证初始化 Earth Engine API
+        # initialize the Earth Engine API
         ee.Initialize(credentials)
         print('GEE Initialized.')
 
@@ -245,11 +244,11 @@ class GEEDownloader(DatasetDownloader):
         SCOPES = ['https://www.googleapis.com/auth/drive']
         CREDENTIALS = service_account.Credentials.from_service_account_file(self.g_key_path, scopes=SCOPES)
 
-        # 初始化 Google Drive API 客户端
+        # Initialize Google Drive API client
         self.drive_service = build('drive', 'v3', credentials=CREDENTIALS)
 
-    # 确保GOOGLE DRIVE文件夹存在
     def make_sure_gdf_exist(self, fpath, parent_folder_id='root'):
+        """Make sure the folder in google driver specified by 'fpath' exists"""
         folder_names = [name.strip() for name in fpath.strip('/').split('/') if name.strip()]
         current_folder_id = parent_folder_id
 
@@ -264,14 +263,14 @@ class GEEDownloader(DatasetDownloader):
         if parent_folder_id:
             query += f" and '{parent_folder_id}' in parents"
         
-        # 执行查询
+        # Query the folder
         results = self.drive_service.files().list(q=query, fields="files(id, name)").execute()
         items = results.get('files', [])
         if items:
-            # 如果文件夹存在，则返回其ID
+            # If the folder exists, return its id
             return items[0]['id']
         else:
-            # 如果文件夹不存在，创建一个新的文件夹
+            # If the folder does not exist, create a new folder
             folder_metadata = {
                 'name': folder_name,
                 'mimeType': 'application/vnd.google-apps.folder',
@@ -281,7 +280,7 @@ class GEEDownloader(DatasetDownloader):
             print(f"Created folder '{folder_name}' with ID: {folder['id']}")
             return folder['id']
         
-    # 查询目录
+    # Search folder based on folder name
     def search_folders(self, folder_name):
         # search folder id based on folder name
         query = f"name='{folder_name}' and mimeType = 'application/vnd.google-apps.folder'"
@@ -292,7 +291,7 @@ class GEEDownloader(DatasetDownloader):
             print(f"The folder {folder_name} cannot be found.")
         return folders
     
-    # 查询文件
+    # Search files in specific folder
     def search_files(self, folder_name):
         folders = self.search_folders(folder_name)
         if len(folders) == 0: return
@@ -312,6 +311,7 @@ class GEEDownloader(DatasetDownloader):
                 files.extend(items)
         return files
     
+    # Download files in specific folder of google driver 
     def download_file_from_google_drive_folder(self, folder_name, dest_dir, fileNamePrefix=""):
         files = []
         items = self.search_files(folder_name)
@@ -359,7 +359,7 @@ class GEEDownloader(DatasetDownloader):
         return False
         
     def _show_hist(self, aoi, image, band_name):
-        # 1. 使用 frequencyHistogram 统计每个类别的像元数
+        # 1. Use frequencyHistogram to calculate the pixel counts per class
         hist_dict = image.select(band_name) \
             .reduceRegion(
                 reducer=ee.Reducer.frequencyHistogram(),
@@ -370,7 +370,7 @@ class GEEDownloader(DatasetDownloader):
             .get(band_name) \
             .getInfo()
 
-        # 2. 输出直方图
+        # 2. print the histogram
         print("Category histogram:", hist_dict)
         
     def download(self, info:dict, dest_dir: str) -> str:
@@ -400,7 +400,7 @@ class GEEDownloader(DatasetDownloader):
                 
                 if "bands" in info: # get selected bands
                     ds = ds.select(info['bands'])
-                # 查看图像 ID 和band
+                # Print to check image id and bands
                 print("First image bands:", ds.first().bandNames().getInfo())
                     
                 compo_img = None
@@ -413,7 +413,7 @@ class GEEDownloader(DatasetDownloader):
                 else:
                     compo_img = ds.first()
                 compo_img = compo_img.rename("composition").clip(aoi)
-                # 检查结果
+                # check composition result
                 print("Composition image bands:", compo_img.bandNames().getInfo())
                 #self._show_hist(aoi, compo_img, "composition")
 

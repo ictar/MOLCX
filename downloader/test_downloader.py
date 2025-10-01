@@ -13,12 +13,12 @@ class DownloaderTest(unittest.TestCase):
     def test_gee_downloader(self):
         info = { # Africa Historical
             "region": "Africa",
-            "year": 2015,
+            "year": 2025,
             "map_name": "DynamicWorld",
-            "map_year": 2015,
+            "map_year": 2025,
             "type": "GEE",
             "url": "GOOGLE/DYNAMICWORLD/V1",
-            "aoi": [[27, 16.3], [27, 3.5], [43.3, 3.5], [43.3, 16.3], [27, 16.3]],
+            "aoi": [[[44.44566160614209, 11.20334558240936], [44.44566160614209, 11.447334767165243], [44.55593795106484, 11.447334767165243], [44.55593795106484, 11.20334558240936], [44.44566160614209, 11.20334558240936]]],
             "gee_collection_extract_method": "MODE", 
             "scale": 10,
             'bands': ['label'],

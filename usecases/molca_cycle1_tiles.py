@@ -123,6 +123,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'only_tiles': only_tiles,
                 'parallel_method': parallel_method,
                 'ignore_eds': ignore_eds,
+                'molcopa_dir': os.path.join(resdir, molcopa_config["export_molcopa_dir_name"]) if "export_molcopa_dir_name" in molcopa_config else None,
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }

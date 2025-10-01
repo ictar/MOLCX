@@ -2,7 +2,7 @@
 #SBATCH --job-name=molcopa_static_africa_2019_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=04:00:00 # up to 24h
+#SBATCH --time=22:00:00 # up to 24h
 #SBATCH --account=IscrC_MOLCAGFM
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=g100_usr_smem
@@ -15,13 +15,13 @@
 export GRASS_HOME=$HOME/local/grass
 #export PATH=$GRASS_HOME/bin:$PATH
 export GISDBASE=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/GRASS_database
-export LOCATION_NAME=Static_Africa_2019_GRASS
+export LOCATION_NAME=MOLCOPA_Static_Africa_2019_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
 export SINGULARITY_TMPDIR="/qxu00001/userexternal/qxu00001/tmp_singularity/"
 export MOLCX_SCRIPT_HOME=/g100/home/userexternal/qxu00001/scripts/MOLCX
-export MOLCX_RESULT_DIR=/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing/Cycle1_processing
+export MOLCX_RESULT_DIR=/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing
 
 module load python gcc/12.2.0
 gcc --version
@@ -29,4 +29,4 @@ python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR/MOLCOPA/Africa_2019
 cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molcopa_cycle1_tiles_africa_2019_config_cineca.yaml
+./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molcopa_africa_2019_config_cineca.yaml

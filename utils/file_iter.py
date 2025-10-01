@@ -3,9 +3,13 @@ import rasterio
 import os
 from shapely.geometry import box
 
-def tif_file_iter(dir):
+def tif_file_iter(dir, exclude_parent_folder_prefixes=['.', '_']):
     #go through all directories, subdirectiories and files
     for dir, _, files in os.walk(dir):
+        # ADD in 20250912: exclude some folders
+        if exclude_parent_folder_prefixes and any([dir.split(os.sep)[-1].startswith(ele) for ele in exclude_parent_folder_prefixes]):
+            print(f"Excluding folder {dir} ...")
+            continue
         #layer = dir.split("/")[-1] # in windows, folders are seperated by \
         layer = os.path.basename(os.path.normpath(dir))
         #for get filenames

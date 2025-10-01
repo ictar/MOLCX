@@ -15,7 +15,7 @@
 export GRASS_HOME=$HOME/local/grass
 #export PATH=$GRASS_HOME/bin:$PATH
 export GISDBASE=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/GRASS_database
-export LOCATION_NAME=Static_Amazon_Extension_2019_GRASS
+export LOCATION_NAME=MOLCA_Static_Amazon_Extension_2019_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
