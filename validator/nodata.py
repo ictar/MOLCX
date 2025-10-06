@@ -9,6 +9,7 @@ import rasterio
 from rasterio import open as rio_open
 from collections import defaultdict
 from pathlib import Path
+from tqdm import tqdm
 
 compute_nodata_mask = lambda data, nodata_value: data == nodata_value
 compute_valid_mask = lambda data, nodata_value: data != nodata_value
@@ -37,25 +38,27 @@ def overall_nodata_ratio(data, nodata_value):
 # TOTEST
 def nodata_stats_by_class(reference_data, target_data, nodata_value):
     """
-    参数：
-        reference_data: 参考的分类图
-        target_data: 要对比的分类图
-        nodata_value: 策略图中 NoData 的像素值（如 -1 或 255）
+    Calculate NoData statistics for each class in the target_data compared to reference_data.
+    
+    Parameters:
+        reference_data: class reference map (e.g., majority map)
+        target_data: class target map (e.g., threshold map)
+        nodata_value: value representing NoData in the rasters
 
-    返回：
-        Pandas DataFrame：每个类别的总像素数、NoData 像素数、比例
+    Returns:
+        Pandas DataFrame: columns: Class, Total Pixels, NoData Pixels, NoData Ratio
     """
     results = []
     class_labels = sorted(list(np.unique(reference_data)))
     nodata_mask = compute_nodata_mask(target_data, nodata_value)
     
-    # 目标类是 nodata，参考类非NODATA
+    # target is nodata, reference is class c
     for c in class_labels:
-        if c == nodata_value:  # 可选：跳过 nodata
+        if c == nodata_value:  # Option: skip nodata
             continue
         mask = reference_data == c
         total = np.sum(mask)
-        nodata = np.sum(nodata_mask & mask) # 目标类是nodata，参考类是类别C的 pixel 数
+        nodata = np.sum(nodata_mask & mask) # target is nodata & reference is class c
         percent = nodata / total if total > 0 else 0
         results.append({"Class": int(c), "Total Pixels": int(total), 
                         "NoData Pixels": int(nodata), "NoData Ratio": round(percent, 2)})
@@ -136,79 +139,66 @@ def generate_nodata_mask_stack(raster_paths, output_path):
             dst.write(stacked[i], i + 1)
             dst.set_band_description(i + 1, band_names[i])
 
-    print(f"✅ 保存成功：{output_path}")
+    print(f"✅ Saved: {output_path}")
     return profile
 
 
 #--------- MAIN: nodata analysis ---------#
 def _single_nodata_analysis(raster_dir, tid, thresholds, nodata, out_dir):
     """
-    对单个 TID 执行 nodata 分析。原始逻辑保持不变。
+    Node data analysis for a single TID.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
-    nodata_stats = {}
+    nodata_stats = {} # {raster_name: stats_dict}
     data_stack = {}
     raster_paths = []
-    for thr in thresholds:
-        rname = f"MOLCOPA_{tid}_label_max.tif" if thr == "max" else f"MOLCOPA_{tid}_label_threshold_{thr}.tif"
-        raster_paths.append(os.path.join(raster_dir, rname))
-
     ref_data = None
-    for path in raster_paths:
-        with rio_open(path) as src:
-            name = Path(path).stem
+    for thr in thresholds:
+        rname = f"MOLCOPA_{tid}_label_majority.tif" if thr == "majority" else f"MOLCOPA_{tid}_label_threshold_{thr}.tif"
+        raster_path = os.path.join(raster_dir, rname)
+        with rio_open(raster_path) as src:
             data = src.read(1)
             stats = overall_nodata_ratio(data, nodata)
-            nodata_stats[name] = stats
-            data_stack[name] = data
-            if 'label_max' in name:
+            stats["threshold"] = thr
+            nodata_stats[rname] = stats
+            data_stack[rname] = data
+            if thr == "majority":
                 ref_data = data
 
-    stats = {
+        raster_paths.append(raster_path)
+        
+
+    res_stats = {
         "raster_paths": raster_paths,
         "nodata": nodata,
         "nodata_stats": nodata_stats,
     }
 
-    # NoData 栅格合并
-    output_path = out_dir / f"{tid}_nodata_mask_stack.tif"
-    profile = generate_nodata_mask_stack(raster_paths, output_path)
-    
-    # 空间一致性
-    spatial_stats = spatial_consistency_stats(list(data_stack.values()), nodata)
-    for name, dt in spatial_stats.items():
-        if name == 'jaccard_indices':
-            stats['jaccard_indices'] = dt
-            continue
-        profile.update(count=1)
-        with rasterio.open(out_dir / f"{tid}_{name}.tif", "w", **profile) as dst:
-            dst.write(dt, 1)
-            dst.set_band_description(1, name)
-
-    # per-class 对比分析
+    # per-class stats
     nstas_class = {}
     for mname, target_data in data_stack.items():
         tmp_df = nodata_stats_by_class(ref_data, target_data, nodata)
+        tmp_df["threshold"] = nodata_stats[mname]["threshold"]
         tmp_df.to_csv(out_dir / f"{mname}_nodata_stats_by_class.csv", index=False)
         nstas_class[mname] = tmp_df
-    stats["nodata_stats_by_class"] = nstas_class
+    res_stats["nodata_stats_by_class"] = nstas_class
 
-    return stats
+    return res_stats
 
 
 def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir):
     """
-    分析多个 TID 下不同策略的 NoData 分布与一致性。
+    Analyze NoData distribution and consistency across multiple TIDs and strategies.
     
-    参数:
-        raster_dir (str or Path): 栅格文件所在目录
-        tid_list (list): 待分析的 tile ID 列表
-        thresholds (list): 策略列表，如 ['max', 0.5, 0.8]
-        nodata (int or float): NoData 值
-        out_dir (str or Path): 输出目录
+    Parameters:
+        raster_dir (str or Path): directory containing raster files
+        tid_list (list): list of TIDs to analyze
+        thresholds (list): list of strategies, e.g., ['majority', 0.5, 0.8]
+        nodata (int or float): NoData
+        out_dir (str or Path): output directory for results
 
-    返回:
-        dict: 各 TID 的整体分析结果，以及所有结果合并的表格
+    Returns:
+        dict: summary statistics including nodata ratios, jaccard indices, and per-class stats
     """
     raster_dir = Path(raster_dir)
     out_dir = Path(out_dir)
@@ -220,14 +210,13 @@ def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir)
 
     tid_results = {}
 
-    for tid in tid_list:
-        print(f"\n🔍 Analyzing TID: {tid}")
+    for tid in tqdm(tid_list, desc="Analyzing TIDs"):
 
-        # 调用原始分析函数（建议另存为 `_single_nodata_analysis`）
+        # analyze single TID
         stats = _single_nodata_analysis(raster_dir, tid, thresholds, nodata, out_dir)
         tid_results[tid] = stats
 
-        # 汇总 nodata stats
+        # summarize nodata stats
         for name, v in stats["nodata_stats"].items():
             all_nodata_stats.append({
                 "tid": tid,
@@ -235,7 +224,7 @@ def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir)
                 **v
             })
 
-        # 汇总 jaccard stats
+        # summarize jaccard stats
         if "jaccard_indices" in stats:
             for i, ji in enumerate(stats["jaccard_indices"]):
                 all_jaccard_stats.append({
@@ -244,21 +233,41 @@ def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir)
                     "jaccard_index": ji
                 })
 
-        # 汇总 per-class csv
+        # summarize per-class csv
         for name, df in stats.get("nodata_stats_by_class", {}).items():
             df["tid"] = tid
             df["raster"] = name
             all_class_stats.append(df)
 
-    # 合并 DataFrame
+    # merge DataFrame
     df_nodata = pd.DataFrame(all_nodata_stats)
     df_jaccard = pd.DataFrame(all_jaccard_stats)
     df_by_class = pd.concat(all_class_stats, ignore_index=True)
-
-    # 保存
+    # save summary CSVs
     df_nodata.to_csv(out_dir / "summary_nodata_ratio.csv", index=False)
-    df_jaccard.to_csv(out_dir / "summary_jaccard_indices.csv", index=False)
-    df_by_class.to_csv(out_dir / "summary_nodata_stats_by_class.csv", index=False)
+    if not df_jaccard.empty: df_jaccard.to_csv(out_dir / "summary_jaccard_indices.csv", index=False)
+    if not df_by_class.empty: df_by_class.to_csv(out_dir / "summary_nodata_stats_by_class.csv", index=False)
+    
+    # calculate overall nodata ratio by different method
+    overall_nodata = df_nodata.groupby("threshold").agg({
+        "total_pixels": "sum",
+        "nodata_pixels": "sum"
+    }).reset_index()
+    # calculate ratio
+    overall_nodata["nodata_ratio"] = overall_nodata["nodata_pixels"] / overall_nodata["total_pixels"]
+    overall_nodata = overall_nodata.round({"nodata_ratio": 4})
+    print(f"\nOverall NoData Ratios by Threshold:\n{overall_nodata}")
+    overall_nodata.to_csv(out_dir / "overall_nodata_ratios_by_threshold.csv", index=False)
+
+    # calculate overall nodata stats by class and threshold
+    overall_by_class = df_by_class.groupby(["threshold", "Class"]).agg({
+        "Total Pixels": "sum",
+        "NoData Pixels": "sum"
+    }).reset_index()
+    overall_by_class["NoData Ratio"] = overall_by_class["NoData Pixels"] / overall_by_class["Total Pixels"]
+    overall_by_class = overall_by_class.round({"NoData Ratio": 4})
+    print(f"\nOverall NoData Stats by Class and Threshold:\n{overall_by_class}")
+    overall_by_class.to_csv(out_dir / "overall_nodata_stats_by_class_and_threshold.csv", index=False)
 
     res = {
         "nodata_ratios": df_nodata,
@@ -266,7 +275,7 @@ def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir)
         "nodata_stats_by_class": df_by_class,
         "all_tid_stats": tid_results,
     }
-    print(res)
+
     return res
 
 
@@ -279,7 +288,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate LULC label rasters across thresholds (NODATA)")
     parser.add_argument("--raster_dir", type=Path, required=True, help="Directory containing threshold rasters")
     parser.add_argument("--tids", nargs="*", required=True, help="tile id list")
-    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "max"],
+    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "majority"],
                         help="List of thresholds to evaluate, include 'N-1' for N-1 agreement")
     parser.add_argument("--nodata", type=int, default=255, help="NoData value in rasters")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")

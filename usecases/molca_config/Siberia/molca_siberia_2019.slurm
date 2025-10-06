@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=molca_historical_africa_2000_grass_python_job
+#SBATCH --job-name=molca_static_siberia_2019_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
 #SBATCH --time=16:00:00 # up to 24h
 #SBATCH --account=IscrC_MOLCAGFM
 #SBATCH --nodes=1 # 1 node
-#SBATCH --partition=g100_usr_prod
+#SBATCH --partition=g100_usr_smem
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
 #SBATCH --cpus-per-task=48        # this task use 8 cpu cores
 #SBATCH --mail-type=END,FAIL
@@ -15,7 +15,7 @@
 export GRASS_HOME=$HOME/local/grass
 #export PATH=$GRASS_HOME/bin:$PATH
 export GISDBASE=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/GRASS_database
-export LOCATION_NAME=MOLCA_Historical_Africa_2000_GRASS
+export LOCATION_NAME=MOLCA_Static_Siberia_2019_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
@@ -28,6 +28,6 @@ module load python gcc/12.2.0
 gcc --version
 python --version
 # make sure the output dir exists
-mkdir -p $MOLCX_RESULT_DIR/MOLCA/Africa_2000
+mkdir -p $MOLCX_RESULT_DIR/MOLCA/Siberia_2019
 cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_africa_2000_config_cineca.yaml
+./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/Siberia/molca_siberia_2019_config_cineca.yaml

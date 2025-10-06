@@ -65,7 +65,7 @@ def error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, lege
             raster_bounds = src.bounds
             nodata = src.nodata
 
-            # 读取并重投影采样点
+            # read and reproject the sample points
             gdf = gpd.read_file(gpkg_path, layer=gpkg_layer)
             gdf = gdf.to_crs(raster_crs)
 

@@ -30,4 +30,4 @@ python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR/MOLCA/Africa_2019
 cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_africa_2019_config_cineca.yaml
+./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/Africa/molca_africa_2019_config_cineca.yaml

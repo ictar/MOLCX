@@ -9,7 +9,7 @@ from colorama import Fore, Style
 from pathlib import Path
 
 from osgeo import gdal
-# 启用异常
+
 gdal.UseExceptions()
 
 def is_north_up(raster_path):
@@ -196,7 +196,6 @@ def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average
     
 # grass_utils.py
 import grass.script.setup as gsetup
-import grass.script as gs
 from contextlib import contextmanager
 
 @contextmanager
@@ -217,4 +216,39 @@ def grass_temp_region():
         # after making operations using the temporary region,
         # to unset the temporary WIND_OVERRIDE file and remove any 
         # region named by it, it is possible to use del_temp_region
-        gs.del_temp_region()  # 清理临时 region
+        gs.del_temp_region()  # clean temporal region
+
+
+
+def remove_group_and_rasters(group_name, subgroup_name=None, remove_rasters=True):
+    """
+    Delete specified group and optionally its rasters in GRASS GIS.
+    
+    Parameters:
+        group_name (str): group name to delete
+        subgroup_name (str): subgroup name to delete (if any)
+        remove_rasters (bool): if True, also delete the rasters in the group
+    """
+    try:
+        # get the list of rasters in the group
+        if subgroup_name:
+            info = gs.read_command("i.group", flags="lg", group=group_name, subgroup=subgroup_name)
+        else:
+            info = gs.read_command("i.group", flags="lg", group=group_name)
+        
+        rasters = []
+        for line in info.splitlines():
+            if ":" not in line:
+                rasters.append(line.strip())
+        
+        # delete group
+        gs.run_command("i.group", flags="r", group=group_name, subgroup=subgroup_name or group_name)
+
+        # delete rasters
+        if remove_rasters and rasters:
+            gs.run_command("g.remove", type="raster", name=",".join(rasters), flags="f")
+
+    except Exception as e:
+        print(f"Delete group ({group_name}) and rasters error: {e}")
+        return False
+    return True

@@ -20,6 +20,7 @@ from utils.path import make_sure_dir_exist
 from utils.process_bar import print_progress_bar
 from utils.string import divide_dss_multi_binary
 from utils.unarchive import compress_to_tar_gz
+from utils.raster_grass import remove_group_and_rasters
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
@@ -245,6 +246,8 @@ def molcopa_generator(tid, dss, region, **kws):
           # compress the tiff to .tar.gz to save space
           compress_to_tar_gz(out_molcopa_path, out_molcopa_path+".tar.gz", remove_original=True)
           print(f"[tid={tid}]Exported MOLCOPA to {out_molcopa_path} and compressed to {out_molcopa_path}.tar.gz")
+          # TODO remove the group and corresponding rasters to save space. If we have enough space, we can comment the following line
+          remove_group_and_rasters(out_group, remove_rasters=True)
           # then, export each label band separately
           for lb in label_band_names:
                run_command("r.out.gdal", input=lb, output=os.path.join(molcopa_dir, f"{lb}.tif"), nodata=target_no_data, overwrite=True, flags='f')

@@ -96,7 +96,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     thresholds_flist = defaultdict(list)
     for thr in thresholds:
         # gather all raster tiles for this threshold
-        pattern = f"M*threshold_{thr}*.tif" if thr != "max" else "M*_max*.tif"
+        pattern = f"M*threshold_{thr}*.tif" if thr != "majority" else "M*_majority.tif"
         raster_paths = list(Path(raster_dir).rglob(pattern))
         raster_paths.sort()
         thresholds_flist[thr] = raster_paths
@@ -148,7 +148,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
 
         # 对 robust_gdf 在所有 thresholds 上进行评估
         for thr in thresholds:
-            pattern = f"M*threshold_{thr}*.tif" if thr != "max" else "M*_max*.tif"
+            pattern = f"M*threshold_{thr}*.tif" if thr != "majority" else "M*_majority.tif"
             raster_paths = list(Path(raster_dir).rglob(pattern))
             tile_index = build_tile_index(raster_paths)
             gdf_r = robust_gdf.copy()
@@ -271,7 +271,7 @@ if __name__ == "__main__":
     parser.add_argument("--samples", type=Path, required=True, help="Path to samples geojson")
     parser.add_argument("--label_colname", type=str, required=True, help="label column name of samples geojson")
     parser.add_argument("--raster_dir", type=Path, required=True, help="Directory containing threshold rasters")
-    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "max"],
+    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "majority"],
                         help="List of thresholds to evaluate, include 'N-1' for N-1 agreement")
     parser.add_argument("--legend", type=Path, required=True, help="csv file mapping class names → integer codes")
     parser.add_argument("--nodata", type=int, default=255, help="NoData value in rasters")
