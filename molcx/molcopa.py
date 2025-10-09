@@ -2,7 +2,7 @@
  * @author QiongjieX
  * @email qiongjie.xu@polimi.it
  * @create date 2024-11-19 14:52:11
- * @modify date 2025-06-04 14:52:11
+ * @modify date 2025-10-09 14:52:11
  * @desc Map of Land Cover Partial Agreement (MOLCOPA) generation
 '''
 import os,sys
@@ -12,15 +12,15 @@ import grass.script.array as garray
 import numpy as np 
 import pandas as pd
 from collections import Counter, defaultdict
+from colorama import Fore, Style
 
-
-from utils.timing import timing
+from utils.timing import timing, only_timing
 from utils.visualization import vis_raster_class_dist
-from utils.path import make_sure_dir_exist
+from utils.path import make_sure_dir_exist, check_files_exist
 from utils.process_bar import print_progress_bar
 from utils.string import divide_dss_multi_binary
 from utils.unarchive import compress_to_tar_gz
-from utils.raster_grass import remove_group_and_rasters
+from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
@@ -42,7 +42,7 @@ def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, 
      else:
           return None
 
-
+@only_timing
 def molcopa_generator(tid, dss, region, **kws):
      """MOLCOPA generation using GRASS GIS
 
@@ -59,6 +59,7 @@ def molcopa_generator(tid, dss, region, **kws):
      target_no_data = kws.get('target_no_data', -1)
      label_codes = kws.get('label_codes', consts.MOLCA_Label_Codes)  # e.g., {'Forest': 1, 'Water': 2, ...}
      stat_dir = kws.get('stat_dir', '.')       # where to save pixel statistics (optional)
+     skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
      molcopa_dir = kws.get('molcopa_dir', None)
      binary_ds = kws.get('binary_ds')      # binary map names: same size/resolution
      label_thresholds = kws.get('label_threshold', DEFAULT_LABEL_THRESHOLDS) # If threshold is 1, it is similar to MOLCA.
@@ -69,7 +70,7 @@ def molcopa_generator(tid, dss, region, **kws):
      output_map_names = []
      molcopa_name = f"MOLCOPA_{tid}"
      used_eds = defaultdict(int)
-     
+               
      # Step 0. Set region
      run_command("g.region", raster=region)
      
@@ -77,17 +78,34 @@ def molcopa_generator(tid, dss, region, **kws):
      binary_maps, multi_maps = divide_dss_multi_binary(dss, binary_ds)
      print(f"[tid={tid}] binary_ds is {binary_ds}; binary_eds is {binary_maps}; multi_eds is {multi_maps}")
           
-     multi_arrays = [garray.array(mapname=ds, null=target_no_data) for ds in multi_maps]
+     multi_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in multi_maps]
      for idx, arr in enumerate(multi_arrays):
           used_eds[multi_maps[idx]] = arr.size- (arr==target_no_data).sum()
-     binary_arrays = [garray.array(mapname=ds, null=target_no_data) for ds in binary_maps]
+     binary_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in binary_maps]
      for idx, arr in enumerate(binary_arrays):
           used_eds[binary_maps[idx]] = arr.size- (arr==target_no_data).sum()
-     
+          
      rows, cols = multi_arrays[0].shape
      class_names = list(label_codes.keys())
      if 'No data' in class_names: class_names.remove('No data')
      class_bands = {cls: garray.array(dtype="float32") for cls in class_names}
+     
+     # check if skip existing
+     if skip_existing and molcopa_dir is not None:
+          # check if all output files exist, including the compressed molcopa tiff and all label bands as well the count band
+          label_band_names = [f"{molcopa_name}_label_threshold_{t}" if t != 'N-1' else f"{molcopa_name}_label_threshold_N-1" for t in label_thresholds.keys()]
+          label_band_names.append(f"{molcopa_name}_label_majority")
+          label_band_names.append(f"{molcopa_name}_mcm_count") # count band
+          to_check_files = [os.path.join(molcopa_dir, f"{lb}.tif") for lb in label_band_names] + [os.path.join(molcopa_dir, f"{molcopa_name}.tif.tar.gz")]
+          if check_files_exist(to_check_files):
+               # all exist, skip
+               print(f"{Fore.YELLOW}[tid={tid}] All MOLCOPA output files exist in {molcopa_dir}, skip MOLCOPA generation.{Style.RESET_ALL}")
+               # we need to get output_map_names
+               output_map_names = [f"{molcopa_name}_{cls}" for cls in label_codes.keys() if cls != 'No data'] + label_band_names # output map names including class bands and label bands plus count band
+               return True, output_map_names, used_eds
+          else:
+               print(f"[tid={tid}] Some MOLCOPA output files do not exist in {molcopa_dir}, continue MOLCOPA generation.")
+     
      # label bands in different scenarios
      label_bands = {}
      for t in label_thresholds.keys():
@@ -106,7 +124,7 @@ def molcopa_generator(tid, dss, region, **kws):
      neg_code_labels = {-label_codes[cls]: "Non_"+cls for cls in class_names}  # negative codes for non-classes
 
      print(f"Loop to calculating MOLCOPA pixel by pixel, tid={tid}, rows={rows}, cols={cols}, class_names={class_names}")
-     iter_i = 0
+     iter_i, iter_total = 0, rows*cols
      for r in range(rows):
           for c in range(cols):
                pixel_values = [int(m[r, c]) for m in multi_arrays if int(m[r, c]) != target_no_data] # ignore no-data values
@@ -119,7 +137,7 @@ def molcopa_generator(tid, dss, region, **kws):
                          class_bands[cls][r, c] = target_no_data
                     #print(f"[DEBUG][tid={tid}]Pixel ({r}, {c}) has no valid multi-class values, set all classes to {target_no_data}")
                     iter_i+=1
-                    #print_progress_bar(iter_i, rows*cols, f"[tid={tid}]Calculate MOLCOPA:")
+                    #print_progress_bar(iter_i, iter_total, f"[tid={tid}]Calculate MOLCOPA:")
                     continue
 
                count = Counter(pixel_values)
@@ -189,11 +207,10 @@ def molcopa_generator(tid, dss, region, **kws):
                #if prob: print(f"[tid={tid}]Pixel ({r}, {c}) - Values(multi): {pixel_values}, Values(binary): {binary_pixel_values}; Probabilities: {prob}")
 
                iter_i+=1
-               #print_progress_bar(iter_i, rows*cols, f"[tid={tid}]Calculate MOLCOPA:")
+               #print_progress_bar(iter_i, iter_total, f"[tid={tid}]Calculate MOLCOPA:")
                     
      # Save output bands
      print(f"[tid={tid}]Saving output bands to {molcopa_name}_#class...")
-     output_map_names = []
      class_band_names = []
      for cls, arr in class_bands.items():
           outname = f"{molcopa_name}_{cls}"
@@ -241,12 +258,12 @@ def molcopa_generator(tid, dss, region, **kws):
           out_group = f"MOLCOPA_{tid}_group"
           run_command("i.group", group=out_group, subgroup=out_group, input=",".join(class_band_names))
           # then we can export all bands
-          out_molcopa_path = os.path.join(molcopa_dir, f"MOLCOPA_{tid}.tif")
+          out_molcopa_path = os.path.join(molcopa_dir, f"{molcopa_name}.tif")
           run_command("r.out.gdal", input=out_group, output=out_molcopa_path, type="Float32", nodata=target_no_data, overwrite=True, flags='f')
           # compress the tiff to .tar.gz to save space
           compress_to_tar_gz(out_molcopa_path, out_molcopa_path+".tar.gz", remove_original=True)
           print(f"[tid={tid}]Exported MOLCOPA to {out_molcopa_path} and compressed to {out_molcopa_path}.tar.gz")
-          # TODO remove the group and corresponding rasters to save space. If we have enough space, we can comment the following line
+          # remove the group and corresponding rasters to save space. If we have enough space, we can comment the following line
           remove_group_and_rasters(out_group, remove_rasters=True)
           # then, export each label band separately
           for lb in label_band_names:
@@ -260,7 +277,7 @@ def molcopa_generator(tid, dss, region, **kws):
 
 @timing
 def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
-     map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molcopa_dir": kws.get("molcopa_dir", None),"binary_ds": kws["binary_ds"], "label_threshold": kws.get("label_threshold", DEFAULT_LABEL_THRESHOLDS)}
+     map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molcopa_dir": kws.get("molcopa_dir", None),"binary_ds": kws["binary_ds"], "label_threshold": kws.get("label_threshold", DEFAULT_LABEL_THRESHOLDS), "skip_existing": kws.get("skip_existing", False)}
      return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molcopa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,

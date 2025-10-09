@@ -2,12 +2,12 @@
 #SBATCH --job-name=molcopa_static_africa_2019_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=23:30:00 # up to 24h
+#SBATCH --time=24:00:00 # up to 24h
 #SBATCH --account=IscrC_MOLCAGFM
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=g100_usr_smem
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
-#SBATCH --cpus-per-task=48        # this task use 8 cpu cores
+#SBATCH --cpus-per-task=36        # this task use 8 cpu cores
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 

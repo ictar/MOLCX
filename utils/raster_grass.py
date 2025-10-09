@@ -4,8 +4,8 @@ import grass.script.array as garray
 import subprocess
 import os
 import tempfile
+import numpy as np
 from colorama import Fore, Style
-
 from pathlib import Path
 
 from osgeo import gdal
@@ -232,17 +232,14 @@ def remove_group_and_rasters(group_name, subgroup_name=None, remove_rasters=True
     try:
         # get the list of rasters in the group
         if subgroup_name:
-            info = gs.read_command("i.group", flags="lg", group=group_name, subgroup=subgroup_name)
+            info = gs.parse_command("i.group", flags="lg", group=group_name, subgroup=subgroup_name)
         else:
-            info = gs.read_command("i.group", flags="lg", group=group_name)
+            info = gs.parse_command("i.group", flags="lg", group=group_name)
         
-        rasters = []
-        for line in info.splitlines():
-            if ":" not in line:
-                rasters.append(line.strip())
+        rasters = list(info.keys())
         
-        # delete group
-        gs.run_command("i.group", flags="r", group=group_name, subgroup=subgroup_name or group_name)
+        # delete group but the rasters still exist
+        gs.run_command("g.remove", flags="f", type="group", name=group_name)
 
         # delete rasters
         if remove_rasters and rasters:
@@ -252,3 +249,19 @@ def remove_group_and_rasters(group_name, subgroup_name=None, remove_rasters=True
         print(f"Delete group ({group_name}) and rasters error: {e}")
         return False
     return True
+
+def get_raster_auto_dtype(mapname):
+    """ Get the data type of a raster map in GRASS GIS and return the appropriate numpy dtype for garray.array. Refer to https://grass.osgeo.org/grass-stable/manuals/rasterintro.html
+    """
+    info = gs.parse_command("r.info", flags="g", map=mapname)
+    rast_type = info["datatype"]
+
+    if rast_type == "CELL":
+        return np.int32
+    elif rast_type == "FCELL":
+        return np.single
+    elif rast_type == "DCELL":
+        return np.double
+    
+    print(f"Unknown raster type: {rast_type} for raster {mapname}, default to np.double")
+    return np.double

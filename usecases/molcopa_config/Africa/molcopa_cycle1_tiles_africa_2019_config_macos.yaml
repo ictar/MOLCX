@@ -5,43 +5,40 @@ base:
   ignore_eds: []
   log_level: 'info'
   binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
+  reclassified_rules_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/molcx/harmonized_rec_rules"
 input:
   base_dir: ""
   existing_products_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/Existing_products/Africa/2019"
   molcx_legend_path: ""
   tif_name_type: 'cci_tif_10m'
 output:
-  base_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCOPA/Africa_2019/Results"
+  base_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCOPA/Africa_2019_skip_existing/Results"
   matcher_csv_name: "gpkg_Cycle1_tiles_africa_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_africa_2019_prod_exist.gpkg"
   #stat_dir_name: "Stats.paral.pro.all.ph1"
   stat_dir_name: "Stats"
 matcher:
-  #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa"
-  #clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Cycle1_tiles/Africa_ph1_v2"
   clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase1/Processing_and_data/CCI_production/v2/Africa_static_2019"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"
   skip: false
 molca:
-  handle_number_of_tiles: ['35PRS']
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
+  handle_number_of_tiles: ['35PRS'] 
   export_molca_dir_name: "Tiffs"
   skip: true
 molco:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: true
 molcopa:
-  handle_number_of_tiles:  ['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN', '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
-  reclassified_rules_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/molcx/harmonized_rec_rules"
+  handle_number_of_tiles:  ['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN'] #, '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
   label_threshold:
     1:
       M: 2
     'N-1':
       M: 3
   export_molcopa_dir_name: "Tiffs"
+  skip_existing: true
   skip: false
 reference_ds:
   - name: CCI_HRLC

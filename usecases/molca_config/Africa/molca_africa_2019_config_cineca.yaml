@@ -5,6 +5,7 @@ base:
   ignore_eds: []
   log_level: 'info'
   binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
+  reclassified_rules_dir: "/g100/home/userexternal/qxu00001/scripts/MOLCX/molcx/harmonized_rec_rules"
 input:
   base_dir: ""
   existing_products_dir: "/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Existing_products/Africa/2019"
@@ -23,16 +24,13 @@ matcher:
   skip: false
 molca:
   handle_number_of_tiles:  #['35PRS', '36NXP', '36NYP']
-  reclassified_rules_dir: "/g100/home/userexternal/qxu00001/scripts/MOLCX/molcx/harmonized_rec_rules"
   export_molca_dir_name: "Tiffs"
   skip: false
 molco:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "/g100/home/userexternal/qxu00001/scripts/MOLCX/molcx/harmonized_rec_rules"
   skip: true
 molcopa:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "/g100/home/userexternal/qxu00001/scripts/MOLCX/molcx/harmonized_rec_rules"
   skip: true
 reference_ds:
   - name: CCI_HRLC

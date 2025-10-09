@@ -32,6 +32,7 @@ def MOLCA_cycle1_tiles(config_path):
     if not binary_ds:
         # warning with yellow color
         print(f"{Fore.YELLOW}Warning: binary datasets are not specified!!{Style.RESET_ALL}")
+    ref_rec_rules = base_config['reclassified_rules_dir']
     print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}; binary datasets: {binary_ds}")
 
     # input configs
@@ -62,7 +63,6 @@ def MOLCA_cycle1_tiles(config_path):
         from molcx.molca import MOLCA
         molca_config = config['molca']
         only_tiles = molca_config['handle_number_of_tiles']
-        ref_rec_rules = molca_config['reclassified_rules_dir']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
         if not molca_config.get('skip', False):
             kws = {
@@ -88,7 +88,6 @@ def MOLCA_cycle1_tiles(config_path):
         from molcx.molco import MOLCO
         molco_config = config['molco']
         only_tiles = molco_config['handle_number_of_tiles']
-        ref_rec_rules = molco_config['reclassified_rules_dir']
         clsfied_rec_rule = molco_config.get('clsfied_rec_rule', None)
         if not molco_config.get('skip', False):
             kws = {
@@ -112,8 +111,8 @@ def MOLCA_cycle1_tiles(config_path):
         from molcx.molcopa import MOLCOPA
         molcopa_config = config['molcopa']
         only_tiles = molcopa_config['handle_number_of_tiles']
-        ref_rec_rules = molcopa_config['reclassified_rules_dir']
         clsfied_rec_rule = molcopa_config.get('clsfied_rec_rule', None)
+        skip_existing = molcopa_config.get('skip_existing', False) # default is False
         if not molcopa_config.get('skip', False):
             kws = {
                 'preprocessors': pre_steps,
@@ -126,6 +125,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'molcopa_dir': os.path.join(resdir, molcopa_config["export_molcopa_dir_name"]) if "export_molcopa_dir_name" in molcopa_config else None,
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
+                "skip_existing": skip_existing,
             }
             if "label_threshold" in molcopa_config:
                 kws['label_threshold'] = molcopa_config['label_threshold']

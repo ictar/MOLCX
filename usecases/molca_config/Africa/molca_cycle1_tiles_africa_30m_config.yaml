@@ -4,6 +4,7 @@ base:
   parallel_method: "tiles"
   ignore_eds: []
   log_level: 'debug'
+  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
 input:
   base_dir: ""
   existing_products_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\Existing_products\\Africa\\2000"
@@ -24,16 +25,13 @@ matcher:
   skip: false
 molca:
   handle_number_of_tiles: 
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   export_molca_dir_name: "Tiffs"
   skip: false
 molco:
   handle_number_of_tiles: 1
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   skip: true
 molcopa:
   handle_number_of_tiles: ['35PRS']
-  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
   binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
   skip: true
 reference_ds:
