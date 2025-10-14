@@ -278,12 +278,12 @@ def molca_generation_v2(tid, dss, region, **kws):
         #code_labels = {int(v): k for k, v in label_codes.items()}
         #vis_raster_class_dist(out_rpath, code_labels, stat_dir)
     # output for debug
-    if consts.get_log_level().upper() == 'DEBUG':
+    if consts.LOG_LEVEL.upper() == 'DEBUG':
         for ds in dss:
             if ds == 'Value': continue
             run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  
     else:
-        print(f"Current log level is {consts.get_log_level()}, ignore.")
+        print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
         
     # save nodata stats
     pd.Series(nodata_stats_ds).sort_values(ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_ds.csv"))

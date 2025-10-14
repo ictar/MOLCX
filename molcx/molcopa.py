@@ -20,7 +20,7 @@ from utils.path import make_sure_dir_exist, check_files_exist
 from utils.process_bar import print_progress_bar
 from utils.string import divide_dss_multi_binary
 from utils.unarchive import compress_to_tar_gz
-from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype
+from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype, count_valid_pixels
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
@@ -71,24 +71,16 @@ def molcopa_generator(tid, dss, region, **kws):
      molcopa_name = f"MOLCOPA_{tid}"
      used_eds = defaultdict(int)
                
-     # Step 0. Set region
+     # Step 0. Set region. IMPORTANT!
      run_command("g.region", raster=region)
      
      # Step 1: Load data into arrays
      binary_maps, multi_maps = divide_dss_multi_binary(dss, binary_ds)
      print(f"[tid={tid}] binary_ds is {binary_ds}; binary_eds is {binary_maps}; multi_eds is {multi_maps}")
-          
-     multi_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in multi_maps]
-     for idx, arr in enumerate(multi_arrays):
-          used_eds[multi_maps[idx]] = arr.size- (arr==target_no_data).sum()
-     binary_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in binary_maps]
-     for idx, arr in enumerate(binary_arrays):
-          used_eds[binary_maps[idx]] = arr.size- (arr==target_no_data).sum()
-          
-     rows, cols = multi_arrays[0].shape
-     class_names = list(label_codes.keys())
-     if 'No data' in class_names: class_names.remove('No data')
-     class_bands = {cls: garray.array(dtype="float32") for cls in class_names}
+     
+     # calculate the stats of used EDs
+     # we only count the valid pixels (not NoData) in each ED
+     used_eds = {ed: count_valid_pixels(ed, target_no_data) for ed in dss}
      
      # check if skip existing
      if skip_existing and molcopa_dir is not None:
@@ -105,6 +97,13 @@ def molcopa_generator(tid, dss, region, **kws):
                return True, output_map_names, used_eds
           else:
                print(f"[tid={tid}] Some MOLCOPA output files do not exist in {molcopa_dir}, continue MOLCOPA generation.")
+     
+     multi_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in multi_maps]
+     binary_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in binary_maps]
+     
+     class_names = list(label_codes.keys())
+     if 'No data' in class_names: class_names.remove('No data')
+     class_bands = {cls: garray.array(dtype="float32") for cls in class_names}
      
      # label bands in different scenarios
      label_bands = {}
@@ -123,6 +122,7 @@ def molcopa_generator(tid, dss, region, **kws):
      code_labels = {label_codes[cls]: cls for cls in class_names}  # reverse mapping for convenience
      neg_code_labels = {-label_codes[cls]: "Non_"+cls for cls in class_names}  # negative codes for non-classes
 
+     rows, cols = multi_arrays[0].shape
      print(f"Loop to calculating MOLCOPA pixel by pixel, tid={tid}, rows={rows}, cols={cols}, class_names={class_names}")
      iter_i, iter_total = 0, rows*cols
      for r in range(rows):
@@ -269,7 +269,7 @@ def molcopa_generator(tid, dss, region, **kws):
           for lb in label_band_names:
                run_command("r.out.gdal", input=lb, output=os.path.join(molcopa_dir, f"{lb}.tif"), nodata=target_no_data, overwrite=True, flags='f')
      # output for debug
-     if consts.get_log_level().upper() == 'DEBUG':
+     if consts.LOG_LEVEL.upper() == 'DEBUG':
           for ds in dss:
                run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=target_no_data, overwrite=True, flags='f')
             

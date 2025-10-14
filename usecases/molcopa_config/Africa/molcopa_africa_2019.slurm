@@ -7,7 +7,7 @@
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=g100_usr_smem
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
-#SBATCH --cpus-per-task=36        # this task use 8 cpu cores
+#SBATCH --cpus-per-task=40        # this task use 8 cpu cores
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 

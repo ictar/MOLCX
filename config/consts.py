@@ -1,3 +1,4 @@
+import os
 # Global default value
 DEFAULT_CRS_EPSG_CODE = 4326
 DEFAULT_CRS = f'EPSG:{DEFAULT_CRS_EPSG_CODE}'
@@ -19,11 +20,6 @@ METHOD_PARALLEL_DS_PER_TILE = "datasets_per_tile" # Traverse the tiles sequentia
 METHOD_PARALLEL_TILES = "tiles" # Tiles are processed in parallel, and each tile processes datasets sequentially.
 METHOD_SERIAL = "serial" # Serial processing, no parallelism.
 
-# set log
-LOG_LEVEL = 'info'
-def set_log_level(level):
-    global LOG_LEVEL
-    LOG_LEVEL = level.strip().upper()
-    
-def get_log_level():
-    return LOG_LEVEL
+# set log level
+# if main process set LOG_LEVEL env, child processes/workers will use it
+LOG_LEVEL = os.environ.get('MOLCX_LOG_LEVEL', 'INFO').strip().upper()

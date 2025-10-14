@@ -265,3 +265,11 @@ def get_raster_auto_dtype(mapname):
     
     print(f"Unknown raster type: {rast_type} for raster {mapname}, default to np.double")
     return np.double
+
+def count_valid_pixels(raster_map, target_no_data=None):
+    """ Count the number of valid pixels (not NoData) in a raster map in GRASS GIS.
+    """
+    info = gs.parse_command("r.stats", input=raster_map, flags="nc", sep="comma")
+    # the output is like: {"value,count":None}
+    valid_pixels = sum(int(line.split(",")[1]) for line in info.keys() if (target_no_data is None or line.split(",")[0].strip() != str(target_no_data)))
+    return valid_pixels

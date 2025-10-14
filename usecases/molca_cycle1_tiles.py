@@ -2,7 +2,6 @@ import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import json
 import yaml
-from matcher.clsfied_ref_matcher import classified_reference_matcher
 from config import consts
 from utils import timing
 
@@ -27,7 +26,8 @@ def MOLCA_cycle1_tiles(config_path):
     parallel_method = base_config['parallel_method'] if base_config.get('parallel_method') else consts.METHOD_SERIAL 
     ignore_eds = base_config.get('ignore_eds', [])
     if base_config.get('log_level'):
-        consts.set_log_level(base_config['log_level'])
+        # in main process, set env for child processes/workers
+        os.environ["MOLCX_LOG_LEVEL"] = base_config['log_level']
     binary_ds = base_config.get('binary_ds', [])
     if not binary_ds:
         # warning with yellow color
@@ -53,6 +53,7 @@ def MOLCA_cycle1_tiles(config_path):
     clsfied_data_dir = matcher_config['clsfied_data_dir']
     clsfied_column_name = matcher_config['clsfied_column_name']
     if not matcher_config.get('skip', False):
+        from matcher.clsfied_ref_matcher import classified_reference_matcher
         classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_file, dst_crs=f"EPSG:{dst_crs_epsg}", clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
     else:
         print("Skip tile matching")
@@ -60,7 +61,6 @@ def MOLCA_cycle1_tiles(config_path):
     pre_steps = config['preprocessing_steps']
     # molca
     if 'molca' in config:
-        from molcx.molca import MOLCA
         molca_config = config['molca']
         only_tiles = molca_config['handle_number_of_tiles']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
@@ -77,7 +77,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }
-
+            from molcx.molca import MOLCA
             res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
@@ -85,7 +85,6 @@ def MOLCA_cycle1_tiles(config_path):
     
     # molco
     if 'molco' in config:
-        from molcx.molco import MOLCO
         molco_config = config['molco']
         only_tiles = molco_config['handle_number_of_tiles']
         clsfied_rec_rule = molco_config.get('clsfied_rec_rule', None)
@@ -101,6 +100,7 @@ def MOLCA_cycle1_tiles(config_path):
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
             }
+            from molcx.molco import MOLCO
             res = MOLCO(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
@@ -108,7 +108,6 @@ def MOLCA_cycle1_tiles(config_path):
         
     # molcopa    
     if 'molcopa' in config:
-        from molcx.molcopa import MOLCOPA
         molcopa_config = config['molcopa']
         only_tiles = molcopa_config['handle_number_of_tiles']
         clsfied_rec_rule = molcopa_config.get('clsfied_rec_rule', None)
@@ -129,6 +128,7 @@ def MOLCA_cycle1_tiles(config_path):
             }
             if "label_threshold" in molcopa_config:
                 kws['label_threshold'] = molcopa_config['label_threshold']
+            from molcx.molcopa import MOLCOPA
             res = MOLCOPA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:

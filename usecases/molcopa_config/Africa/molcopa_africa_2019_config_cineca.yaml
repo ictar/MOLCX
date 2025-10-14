@@ -1,6 +1,6 @@
 base:
   dst_crs_epsg: 4326
-  num_workers: 36
+  num_workers: 40
   parallel_method: "tiles"
   ignore_eds: []
   log_level: 'info'
