@@ -38,7 +38,10 @@ import argparse
 from pathlib import Path
 from typing import List, Dict, Tuple
 from collections import defaultdict
+import concurrent.futures
 
+import functools
+import random
 import geopandas as gpd
 import pandas as pd
 import numpy as np
@@ -49,10 +52,14 @@ from sklearn.model_selection import train_test_split
 
 import matplotlib.pyplot as plt
 
-from stats import compute_class_area, plot_class_areas_by
+from stats import compute_class_area, plot_class_stats_by
 from comparator import calc_consistency_matrix, plot_consistency_matrix
 from indices import evaluate_based_samples, assign_predictions
 
+SEED = 42
+
+np.random.seed(SEED)
+random.seed(SEED)
 ###############################################################################
 # Utilities
 ###############################################################################
@@ -65,7 +72,43 @@ def build_tile_index(raster_paths: List[Path]) -> Dict[str, Tuple[BoundingBox, r
         index[str(p)] = (ds.bounds, ds)
     return index
 
+def process_class_area_evaluation(item: tuple):
+    thr, raster_paths = item
+    if not raster_paths: return []
+        
+    # class areas evaluation
+    try:
+        class_area_stats = compute_class_area(raster_paths)
+        for ele in class_area_stats:
+            ele['threshold'] = thr
+        return class_area_stats
+    except Exception as e:
+        print(f"Error when processing class area evaluation for {thr} : {e}")
+        return []
       
+def process_class_consistency_evaluation(pair, thresholds_flist, label_map, nodata, out_dir):
+    thr1, thr2 = pair
+    print(f"Calculate consistency matrix between threshod {thr1} and {thr2}")
+    tiles1 = thresholds_flist.get(thr1)
+    tiles2 = thresholds_flist.get(thr2)
+
+    if not tiles1 or not tiles2:
+        print(f"Skip {pair}: At least one of the list is empty")
+        return None
+    try:
+        # calculate
+        total_cm = calc_consistency_matrix(tiles1, tiles2, list(label_map.values()), nodata, normalize=True)
+        # plot
+        plot_consistency_matrix(total_cm, list(label_map.keys()), thr2, thr1, out_path=out_dir / f"{thr1}_{thr2}_consistency_matrix.png")
+        # save csv
+        df_total_cm = pd.DataFrame(total_cm)
+        df_total_cm.to_csv(out_dir / f"{thr1}_{thr2}_consistency_matrix.csv", index=False)
+        # return result
+        return (thr1, thr2), df_total_cm
+    except Exception as e:
+        print(f"Error when process class consistency evaluaton for ({thr1}, {thr2}): {e}")
+        return None 
+    
 ###############################################################################
 # Main workflow
 ###############################################################################
@@ -73,11 +116,13 @@ def build_tile_index(raster_paths: List[Path]) -> Dict[str, Tuple[BoundingBox, r
 def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, thresholds: List[str], label_map: Dict[str, int], nodata: int,
              test_size: float, robust_subset: bool, out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
+    max_workers = 2#os.environ.get('MAX_WORKERS', max(1, os.cpu_count() - 1 if os.cpu_count() else 4))
+    class_labels={v:k for k, v in label_map.items()}
 
     gdf_full = gpd.read_file(samples_path)
     if sample_col_name not in gdf_full.columns:
         raise ValueError(f"samples geojson must contain '{sample_col_name}' field")
-
+    print(f"Sample file {samples_path} is loaded.")
     # Stratified split
     val_gdf, test_gdf = None, None
     if test_size == 0:
@@ -86,7 +131,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         test_gdf = gdf_full.copy()
     else:
         val_gdf, test_gdf = train_test_split(
-            gdf_full, test_size=test_size, stratify=gdf_full[sample_col_name], random_state=42
+            gdf_full, test_size=test_size, stratify=gdf_full[sample_col_name], random_state=SEED
         )
 
     thresholds = [str(t) for t in thresholds]
@@ -96,15 +141,17 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     thresholds_flist = defaultdict(list)
     for thr in thresholds:
         # gather all raster tiles for this threshold
-        pattern = f"M*threshold_{thr}*.tif" if thr != "majority" else "M*_majority.tif"
+        pattern = f"M*_label_{thr}.tif"
         raster_paths = list(Path(raster_dir).rglob(pattern))
         raster_paths.sort()
         thresholds_flist[thr] = raster_paths
+        print(f"Find {len(raster_paths)} files for threshold {thr} in {raster_dir}")
         
     # DataFrame to collect metrics
     records = []
 
     for thr, raster_paths in thresholds_flist.items():
+        print(f"Evaludate threshod {thr} ...")
         if not raster_paths:
             print(f"[Warn] No rasters found for threshold {thr} pattern {pattern}")
             continue
@@ -112,6 +159,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
 
         # ----- validation set -----
         if val_gdf is not None:
+            print(f"\tUsing validation set ...")
             val_copy = val_gdf.copy()
             record = evaluate_based_samples(val_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"val_with_pred_thr_{thr}.geojson")
             record["set"] = "val"
@@ -120,6 +168,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
 
         # ----- test set (only for final metrics if needed) -----
         if test_gdf is not None:
+            print(f"\tUsing testing set ...")
             test_copy = test_gdf.copy()
             record = evaluate_based_samples(test_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"test_with_pred_thr_{thr}.geojson")
             record["set"] = "test"
@@ -138,6 +187,8 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
             val_copy = gdf_full.copy()
             val_copy = assign_predictions(val_copy, tile_index, nodata)
             valid_mask = ~val_copy["pred"].isna()
+            valid_count = valid_mask.sum()
+            print(f"We have {valid_count} samples for threshold {thr}")
             valid_masks.append(valid_mask)
 
         # 逻辑与：所有阈值下都为有效预测点
@@ -148,7 +199,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
 
         # 对 robust_gdf 在所有 thresholds 上进行评估
         for thr in thresholds:
-            pattern = f"M*threshold_{thr}*.tif" if thr != "majority" else "M*_majority.tif"
+            pattern = f"M*_label_{thr}.tif"
             raster_paths = list(Path(raster_dir).rglob(pattern))
             tile_index = build_tile_index(raster_paths)
             gdf_r = robust_gdf.copy()
@@ -182,39 +233,38 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     # ----- evaludate area and consistency-----
     print("Analyze class area...")
     class_areas_by_threshold = []
-    for thr, raster_paths in thresholds_flist.items():
-        if not raster_paths: continue
-        
-        # class areas evaluation
-        class_area_stats = compute_class_area(raster_paths)
-        for ele in class_area_stats:
-            ele['threshold'] = thr
-        class_areas_by_threshold.extend(class_area_stats)
-
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+        results = executor.map(process_class_area_evaluation, thresholds_flist.items())
+        for stats_list in results:
+            class_areas_by_threshold.extend(stats_list)
+            
     # save area statistics
     df_class_area = pd.DataFrame(class_areas_by_threshold)
     csv_path = out_dir / "threshold_class_areas.csv"
     df_class_area.to_csv(csv_path, index=False)
     print(f"Saved class areas for each threshold → {csv_path}")
     # plot area statistics
-    plot_class_areas_by(df_class_area, by="threshold",class_labels={v:k for k, v in label_map.items()}, out_path=out_dir / "threshold_class_areas.png", log_scale=True)
+    plot_class_stats_by(df_class_area, by="threshold", y="area_ha",class_labels=class_labels, title="Class Areas", out_path=out_dir / "threshold_class_areas.png", log_scale=True)
+    # plot pixel counts per class
+    plot_class_stats_by(df_class_area, by="threshold", y="pixels", class_labels=class_labels, title="Class Pixel Counts", ylabel="Pixel count (log scale)", out_path=out_dir / "threshold_class_pixels.png", log_scale=True)
         
     # class consistency evaluation
     print("Analyze class consistency...")
     total_cms = {}
     threshold_pairs = list(itertools.combinations(thresholds, 2))
-    for thr1, thr2 in threshold_pairs:
-        tiles1 = thresholds_flist[thr1]
-        tiles2 = thresholds_flist[thr2]
-
-        if not tiles1 or not tiles2:
-            continue
-        
-        total_cm = calc_consistency_matrix(tiles1, tiles2, list(label_map.values()), nodata, normalize=True)
-        plot_consistency_matrix(total_cm, list(label_map.keys()), thr2, thr1, out_path=out_dir / f"{thr1}_{thr2}_consistency_matrix.png")
-        df_total_cm = pd.DataFrame(total_cm)
-        df_total_cm.to_csv(out_dir / f"{thr1}_{thr2}_consistency_matrix.csv", index=False)
-        total_cms[(thr1, thr2)] = df_total_cm
+    worker_func = functools.partial(
+        process_class_consistency_evaluation,
+        thresholds_flist=thresholds_flist,
+        label_map=label_map,
+        nodata=nodata,
+        out_dir=out_dir
+    )
+    with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
+        results = executor.map(worker_func, threshold_pairs)
+        for result in results:
+            if result is not None:
+                key, value_df = result
+                total_cms[key] = value_df
 
     # ----- Save markdown final report -----
     md_path = out_dir / "threshold_evaluation_report.md"
@@ -240,22 +290,23 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         f.write(f"### Plots\n\n")
         for metric in ["overall_acc", "coverage"]:
             ppath = f"{metric}_curve.png"
-            f.write(f"![{metric} curve]({ppath})\n\n")
+            f.write(f"![{metric} curve](./{ppath})\n\n")
             f.write("\n\n")
             
         f.write(f"## Based on Maps\n\n")
         f.write(f"### Class Area Analysis\n\n\n")
         f.write(df_class_area.to_markdown(index=False))
         f.write("\n\n")
-        f.write(f"![{thr1} v.s. {thr2}](threshold_class_areas.png)\n\n")
+        f.write(f"![](./threshold_class_areas.png)\n\n")
+        f.write(f"![](./threshold_class_pixels.png)\n\n")
         f.write(f"### Class Consistency Analysis\n\n\n")
         for thr1, thr2 in threshold_pairs:
             df_total_cm = total_cms[(thr1, thr2)]
             f.write(f"#### Threshold: {thr1} v.s. {thr2}\n\n")
-            #f.write(df_total_cm.to_markdown(index=False))
-            #f.write("\n\n")
+            f.write(df_total_cm.to_markdown(index=False))
+            f.write("\n\n")
             ppath = f"{thr1}_{thr2}_consistency_matrix.png"
-            f.write(f"![{thr1} v.s. {thr2}]({ppath})\n\n")
+            f.write(f"![{thr1} v.s. {thr2}](./{ppath})\n\n")
             f.write("\n\n")
         
     print(f"Saved markdown report → {md_path}")
@@ -271,7 +322,7 @@ if __name__ == "__main__":
     parser.add_argument("--samples", type=Path, required=True, help="Path to samples geojson")
     parser.add_argument("--label_colname", type=str, required=True, help="label column name of samples geojson")
     parser.add_argument("--raster_dir", type=Path, required=True, help="Directory containing threshold rasters")
-    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "majority"],
+    parser.add_argument("--thresholds", nargs="*", default=['threshold_1', "threshold_N-1", "majority"],
                         help="List of thresholds to evaluate, include 'N-1' for N-1 agreement")
     parser.add_argument("--legend", type=Path, required=True, help="csv file mapping class names → integer codes")
     parser.add_argument("--nodata", type=int, default=255, help="NoData value in rasters")

@@ -17,7 +17,7 @@ output:
   matcher_gpkg_name: "molcx_siberia_2019_prod_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  clsfied_data_dir: "/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase1/CCI_production/v2/Siberia_static_2019"
+  clsfied_data_dir: "/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase1/CCI_production/v2/Siberia_static_2019_v2"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"

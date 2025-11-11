@@ -1,6 +1,6 @@
 
 import rasterio
-import os
+import os, re
 from shapely.geometry import box
 
 def tif_file_iter(dir, exclude_parent_folder_prefixes=['.', '_']):
@@ -40,3 +40,41 @@ def list_tif_files(dir):
                 res.append(fpath)
 
     return res
+
+def find_molcopa_files(directory: str, file_pattern:str=r"^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$") -> list[str]:
+    """
+    在指定目录中查找符合 "MOLCOPA_[number+alpha].tif.tar.gz" 格式的文件。
+
+    Args:
+        directory (str): 要搜索的目标目录路径。
+
+    Returns:
+        list[str]: 包含所有匹配文件完整路径的列表。
+    """
+    # 1. 定义正则表达式模式
+    #    ^                  - 匹配字符串的开头
+    #    MOLCOPA_           - 匹配字面量 "MOLCOPA_"
+    #    [a-zA-Z0-9]+       - 匹配一个或多个字母(大小写)或数字
+    #    \.tif\.tar\.gz     - 匹配字面量 ".tif.tar.gz" (点'.'需要转义)
+    #    $                  - 匹配字符串的结尾
+    pattern = re.compile(file_pattern)
+    
+    # 2. 检查目录是否存在
+    if not os.path.isdir(directory):
+        print(f"Erro: directory '{directory}' is invalid.")
+        return []
+
+    # 3. 遍历目录并查找匹配的文件
+    matching_files = []
+    print(f"Searching in directory '{directory}'...")
+    
+    for filename in os.listdir(directory):
+        # 使用正则表达式匹配文件名
+        if pattern.match(filename):
+            # 构建文件的完整路径
+            full_path = os.path.join(directory, filename)
+            # 确保它是一个文件，而不是一个碰巧同名的目录
+            if os.path.isfile(full_path):
+                matching_files.append(full_path)
+    
+    return matching_files

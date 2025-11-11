@@ -118,10 +118,10 @@ def sample_points_from_tile(gdf: gpd.GeoDataFrame, ds: rasterio.DatasetReader, n
     return vals
 
 
-def assign_predictions(gdf: gpd.GeoDataFrame, tile_index: Dict[str, Tuple[BoundingBox, rasterio.DatasetReader]], nodata):
+def assign_predictions_v1(gdf: gpd.GeoDataFrame, tile_index: Dict[str, Tuple[BoundingBox, rasterio.DatasetReader]], nodata):
     """Mutate gdf to add column 'pred' by checking each tile that covers the point."""
     preds = np.full(len(gdf), np.nan)
-    for tile_path, (bounds, ds) in tile_index.items():
+    for _, (bounds, ds) in tile_index.items():
         # check: align CRS
         if gdf.crs != ds.crs:
             gdf = gdf.to_crs(ds.crs)
@@ -164,8 +164,50 @@ def plot_sample_points_hist(sample_df, sample_col_name, out_path=None):
         print(f"Saved to {out_path}")
     else:
         plt.show()
-        
-    
+
+
+def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata):
+    """
+    Mutate gdf to add column 'pred' by checking each tile that covers the point.
+    Args:
+        gdf (GeoDataFrame): point geometries with CRS
+        tile_index (dict): {tile_path: (BoundingBox, rasterio.DatasetReader)}
+        nodata: nodata value in the raster
+    Returns:
+        GeoDataFrame with new column 'pred'
+    """
+    gdf = gdf.copy()
+    preds = np.full(len(gdf), np.nan)
+
+    for tile_path, (bounds, ds) in tile_index.items():
+        # 保证 CRS 一致
+        if gdf.crs != ds.crs:
+            gdf_in_ds_crs = gdf.to_crs(ds.crs)
+        else:
+            gdf_in_ds_crs = gdf
+
+        bbox = box(*bounds)
+        possible_idx = list(gdf_in_ds_crs.sindex.intersection(bbox.bounds))
+        if not possible_idx:
+            continue
+
+        subset = gdf_in_ds_crs.iloc[possible_idx]
+        subset = subset[subset.intersects(bbox)]
+        if subset.empty:
+            continue
+
+        preds_subset = sample_points_from_tile(subset, ds, nodata)
+
+        subset_indices = subset.index.to_numpy()  # 保持原索引
+        for i, idx in enumerate(subset_indices):
+            if np.isnan(preds[idx]) and not np.isnan(preds_subset[i]):
+                preds[idx] = preds_subset[i]
+
+    gdf["pred"] = preds
+    return gdf
+ 
+assign_predictions = assign_predictions_v2  # use v2 as default
+
 def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, nodata, out_path=None):
     sample_df = assign_predictions(sample_df, tile_index, nodata)
     val_valid = sample_df.dropna(subset=["pred"])

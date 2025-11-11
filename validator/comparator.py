@@ -87,20 +87,20 @@ def compare_rasters_on_common_points(raster_files, gpkg_path,
 
 def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, normalize=False):
     """
-    计算两个阈值下对应的栅格分类结果的类别一致性矩阵（混淆矩阵）。
+    Calculates the class consistency matrix (confusion matrix) of the raster classification results corresponding to two thresholds.
     
-    参数:
-      raster_files1 (list of str): 第一个阈值下的栅格文件路径列表。
-      raster_files2 (list of str): 第二个阈值下的栅格文件路径列表。
-      labels (list of int): 所有类别标签列表。
-      nodata (int/float, optional): 无效像元值，用于过滤。
-      normalize (bool): 如果为 True，则返回归一化后的概率矩阵（每行归一化，总和为1）。
+    Parameters:
+      raster_files1 (list of str): raster file paths for the first threshold.
+      raster_files2 (list of str): raster file paths for the second threshold.
+      labels (list of int): list of class labels.
+      nodata (int/float, optional): no data value to be ignored in the rasters.
+      normalize (bool): If it is True, returns the normalized probability matrix (row-normalized, sum to 1).
 
-    返回:
-      numpy.ndarray: 类别一致性混淆矩阵，形状为 (num_labels, num_labels)。
+    Returns:
+      numpy.ndarray: class consistency matrix, shape (num_labels, num_labels).
     """
 
-    assert len(raster_files1) == len(raster_files2), "两个阈值的栅格文件数量必须一致"
+    assert len(raster_files1) == len(raster_files2), f"The number of raster files for the two thresholds must be the same. Got {len(raster_files1)} and {len(raster_files2)}."
 
     total_cm = np.zeros((len(labels), len(labels)), dtype=np.int64)
 
@@ -109,7 +109,7 @@ def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, n
             arr1 = src1.read(1)
             arr2 = src2.read(1)
 
-            # 过滤 nodata 像元
+            # filter nodata values
             if nodata is not None:
                 mask_valid = (arr1 != nodata) & (arr2 != nodata)
                 arr1_valid = arr1[mask_valid]
@@ -118,17 +118,17 @@ def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, n
                 arr1_valid = arr1.flatten()
                 arr2_valid = arr2.flatten()
 
-            # 保证长度一致
+            # make sure both arrays have the same length
             min_len = min(len(arr1_valid), len(arr2_valid))
             arr1_valid = arr1_valid[:min_len]
             arr2_valid = arr2_valid[:min_len]
 
-            # 计算混淆矩阵
+            # calculate confusion matrix for this pair of rasters
             cm = confusion_matrix(arr1_valid, arr2_valid, labels=labels)
             total_cm += cm
 
     if normalize:
-        # 归一化每行，使得每行的和为1
+        # normalize the confusion matrix row-wise
         row_sums = total_cm.sum(axis=1, keepdims=True)
         with np.errstate(divide='ignore', invalid='ignore'):
             total_cm = np.divide(total_cm, row_sums, where=row_sums != 0)

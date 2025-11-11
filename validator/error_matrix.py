@@ -95,6 +95,7 @@ def error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, lege
             if valid_gdf.empty:
                 print(f"[{raster_path}] All points are NODATA.")
                 continue
+            print(f"[{raster_path}] Valid points: {len(valid_gdf)}")
             
             valid_gdf['raster_name'] = raster_name
             all_valid_samples.append(valid_gdf)
@@ -213,9 +214,15 @@ def error_matrix_ph2_molca():
         return glob.glob(f"{fpath}/MOLCA_*.tif")
     
     # Africa
-    raster_files = get_raster_files(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Tiffs")
-    gpkg_path, gpkg_layer = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase 1\Map_Of_Land_Cover_Agreement_MOLCA\validation\africa_static_area_2019_photointerpreted_UniGE_merged.gpkg", "africa_static_area_2019_photointerpreted_UniGE_merged"
-    out_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Validation"
+    #raster_files = get_raster_files(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Tiffs")
+    #gpkg_path, gpkg_layer = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase 1\Map_Of_Land_Cover_Agreement_MOLCA\validation\africa_static_area_2019_photointerpreted_UniGE_merged.gpkg", "africa_static_area_2019_photointerpreted_UniGE_merged"
+    #out_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Africa_2019\Validation"
+    #error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, legend_path, out_dir)
+    
+    # Siberia
+    raster_files = get_raster_files(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Siberia_2019\Tiffs")
+    gpkg_path, gpkg_layer = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase 1\Map_Of_Land_Cover_Agreement_MOLCA\validation\siberia_static_area_2019_photointerpreted_UniPV_merged.gpkg", "siberia_static_area_2019_photointerpreted_UniPV_merged"
+    out_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCA\Siberia_2019\Validation"
     error_matrix_raw(raster_files, gpkg_path, gpkg_layer, ground_truth_col, legend_path, out_dir)
     
     

@@ -31,7 +31,7 @@ molco:
   handle_number_of_tiles: 1
   skip: true
 molcopa:
-  handle_number_of_tiles:  ['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN'] #, '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
+  handle_number_of_tiles:  ['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN', '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
   label_threshold:
     1:
       M: 2

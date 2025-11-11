@@ -17,6 +17,7 @@ from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from utils.path import make_sure_dir_exist
 from utils.string import divide_dss_multi_binary
+from utils.raster_grass import export_raster_from_grassdb
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
@@ -122,16 +123,16 @@ def molca_generation_v1(tid, dss, region, **kws):
     if molca_dir is not None:
         make_sure_dir_exist(molca_dir)
         print(f"Export molca {molca_name} to {molca_dir}")
-        out_rpath = os.path.join(molca_dir, f"{molca_name}.tif")
-        run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
+        out_path = os.path.join(molca_dir, f"{molca_name}.tif")
+        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path)
         # generate some graphs
         code_labels = {int(v): k for k, v in label_codes.items()}
-        vis_raster_class_dist(out_rpath, code_labels, stat_dir)
+        vis_raster_class_dist(out_path, code_labels, stat_dir)
     # output for debug
     if consts.LOG_LEVEL == 'DEBUG':
         for ds in dss:
             if ds == 'Value': continue
-            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  
+            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path)
     else:
         print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
 
@@ -272,16 +273,16 @@ def molca_generation_v2(tid, dss, region, **kws):
     if molca_dir is not None:
         make_sure_dir_exist(molca_dir)
         print(f"Export molca {molca_name} to {molca_dir}")
-        out_rpath = os.path.join(molca_dir, f"{molca_name}.tif")
-        run_command("r.out.gdal", input=molca_name, output=out_rpath, overwrite=True, flags='f')
+        out_path = os.path.join(molca_dir, f"{molca_name}.tif")
+        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path)
         # generate some graphs
         #code_labels = {int(v): k for k, v in label_codes.items()}
-        #vis_raster_class_dist(out_rpath, code_labels, stat_dir)
+        #vis_raster_class_dist(out_path, code_labels, stat_dir)
     # output for debug
     if consts.LOG_LEVEL.upper() == 'DEBUG':
         for ds in dss:
-            if ds == 'Value': continue
-            run_command("r.out.gdal", input=ds, output=os.path.join(stat_dir, f"{ds}.tif"), nodata=consts.DEFAULT_TARGET_NO_DATA, overwrite=True, flags='f')  
+            if ds == 'Value': continue 
+            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path) 
     else:
         print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
         

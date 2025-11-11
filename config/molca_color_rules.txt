@@ -1,0 +1,13 @@
+# GRASS color rules file
+# Format: value R:G:B [label]
+5 139:69:19 # Shrubland
+7 50:205:50 # Grassland
+8 255:215:0 # Cropland
+9 70:130:180 # Wetland
+11 169:205:169 # Lichens and Mosses
+12 194:178:128 # Bareland
+13 128:128:128 # Built-up
+15 30:144:255 # Water
+16 176:196:222 # Permanent ice and snow
+20 0:100:0 # Forest
+255 255:255:255 # No data

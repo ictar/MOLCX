@@ -40,21 +40,46 @@ def extract_archive(file_path, dest_dir):
     print(f"Extracted {file_path} to {dest_dir}")
     return True
 
-def compress_to_tar_gz(input_filename, output_filename, remove_original=False):
+def compress_to_tar_gz(input_paths, output_filename, remove_original=False):
     """
-    compress a file or directory to a .tar.gz archive.
-    :param input_filename: path to the file or directory to be compressed
+    compress a file/directory or multiple files  to a .tar.gz archive.
+    :param input_paths: A single path (str) or a list/tuple of paths to compress (list[str] or tuple[str])
     :param output_filename: path to the output .tar.gz file
     :param remove_original: if True, remove the original file or directory after compression
     """
-    with tarfile.open(output_filename, "w:gz") as tar:
-        tar.add(input_filename, arcname=os.path.basename(input_filename))
-    
-    print(f"Compressed {input_filename} to {output_filename}")
-    
-    if remove_original:
-        if os.path.isdir(input_filename):
-            shutil.rmtree(input_filename)
+    # handle input
+    paths_to_compress = None
+    if isinstance(input_paths, str):
+        paths_to_compress = [input_paths]
+    elif isinstance(input_paths, (list, tuple)):
+        paths_to_compress = input_paths
+    else:
+        raise TypeError("input_paths should be a string, list or tuple")
+        
+    compressed_paths = []
+    try:
+        with tarfile.open(output_filename, "w:gz") as tar:
+            for path in paths_to_compress:
+                if not os.path.exists(path):
+                    print(f"Warning: path {path} does not exist, skip.")
+                    continue
+                tar.add(path, arcname=os.path.basename(path))
+                compressed_paths.append(path)
+        if compressed_paths:
+            print(f"Compressed {len(compressed_paths)} items to {output_filename}")
         else:
-            os.remove(input_filename)
-        print(f"Removed original {input_filename}")
+            print(f"No item found. {output_filename} could be empty.")
+    except Exception as e:
+        print(f"Error raised when compressing: {e}")
+        return
+    
+    if remove_original and compressed_paths:
+        for path in compressed_paths:
+            try:
+                if os.path.isdir(path):
+                    shutil.rmtree(path)
+                else:
+                    os.remove(path)
+                print(f"{path} is removed.")
+            except  Exception as e:
+                print(f"Error raised when deleting {path}: {e}")

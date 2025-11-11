@@ -96,24 +96,25 @@ def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, exte
         output_map (str): Name of the output GRASS raster map.
         band (int): The band number to import (default: 1).
     """
-    temp_dir = tempfile.mkdtemp()
-    if not is_north_up(input_tif):
-        print(Fore.RED + f"{input_tif} is not North-up, need to fix!" + Style.RESET_ALL)
-        corrected_path = os.path.join(temp_dir, f"{Path(input_tif).stem}_corrected.tif")
-        fix_to_north_up(input_tif, corrected_path)
-    else:
-        corrected_path = input_tif
-    
-    try:
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent, resolution=resolution)
-    except Exception as e:
-        print(Fore.RED + f"Try to import fail, with error: {e}. Thus we need to reproject and import again" + Style.RESET_ALL)
-        current_corrected_path = corrected_path
-        corrected_path = os.path.join(temp_dir, f"{Path(current_corrected_path).stem}_reproj.tif")
-        reproject_raster(current_corrected_path, corrected_path, target_srs="EPSG:4326")
-        gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent,resolution=resolution)
+    with tempfile.TemporaryDirectory() as temp_dir: # FIX in 20251024: temp_dir is not clear so the space of hardisk is used up
+        if not is_north_up(input_tif):
+            print(Fore.RED + f"{input_tif} is not North-up, need to fix!" + Style.RESET_ALL)
+            corrected_path = os.path.join(temp_dir, f"{Path(input_tif).stem}_corrected.tif")
+            fix_to_north_up(input_tif, corrected_path)
+        else:
+            corrected_path = input_tif
         
-    print(f"Imported band {band} from {input_tif} as {output_map}")
+        try:
+            gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent, resolution=resolution)
+        except Exception as e:
+            print(Fore.RED + f"Try to import fail, with error: {e}. Thus we need to reproject and import again" + Style.RESET_ALL)
+            current_corrected_path = corrected_path
+            corrected_path = os.path.join(temp_dir, f"{Path(current_corrected_path).stem}_reproj.tif")
+            reproject_raster(current_corrected_path, corrected_path, target_srs="EPSG:4326")
+            gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent,resolution=resolution)
+            
+        print(f"Imported band {band} from {input_tif} as {output_map}")
+    
 
 def extract_band_from_grass(raster_map):
     """
@@ -273,3 +274,14 @@ def count_valid_pixels(raster_map, target_no_data=None):
     # the output is like: {"value,count":None}
     valid_pixels = sum(int(line.split(",")[1]) for line in info.keys() if (target_no_data is None or line.split(",")[0].strip() != str(target_no_data)))
     return valid_pixels
+
+
+def export_raster_from_grassdb(raster_map, out_path, target_no_data, color_rule_file=None, createopt=None):
+    if color_rule_file:
+        # set color
+        gs.run_command('r.colors', map=raster_map, rules=color_rule_file, flags='r')
+    # export
+    if createopt:
+        gs.run_command("r.out.gdal", input=raster_map, output=out_path, nodata=target_no_data, overwrite=True, flags='f', createopt=createopt)
+    else:
+        gs.run_command("r.out.gdal", input=raster_map, output=out_path, nodata=target_no_data, overwrite=True, flags='f')

@@ -1,5 +1,6 @@
 import pandas as pd
 from os.path import exists
+from tqdm import tqdm
 
 def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
     """calculate cell counts for each class of all classified tiles for one specific location. It can be used for any classified maps, including HRLC and MOLCA. Ref: CINECA_processing_and_data\\MOA_stored\\MOA_N_pixels.py
@@ -85,36 +86,41 @@ def _compute_pixel_area(rpath):
         #print(f"每个像素面积（平方米）: {pixel_area_m2:.2f}")  
         return pixel_area_m2
     
+# FIX in 2025.11.07: the incrementation of area stats was incorrect (not added up properly)
 def compute_class_area(inputs):
-    """统计inputs中所有 tile 的每类像素面积"""
-    area_stats = defaultdict(dict)
+    """
+    Compute the area of each class in a list of classified raster files.
+    Args:
+        inputs (list): list of classified raster file paths.
+    Returns:
+        list of dict: each dict contains 'class', 'pixels', 'area_m2', 'area_ha'.
+    """
+    area_stats = defaultdict(lambda: {'class': None, 'pixels': 0, 'area_m2': 0.0, 'area_ha': 0.0})
 
-    for ip in inputs:
+
+    for ip in tqdm(inputs, desc="Compute class area"): # for each classified raster file
         pixel_area = _compute_pixel_area(ip)
         #print(f"Pixel area is {pixel_area}")
         with rasterio.open(ip) as src:
             data = src.read(1)
-            unique, counts = np.unique(data[data != src.nodata], return_counts=True)
-            for cls, cnt in zip(unique, counts):
-                if int(cls) not in area_stats:
-                    area_stats[int(cls)] = {
-                        'class': int(cls),
-                        'pixels': int(cnt),
-                        'area_m2': cnt * pixel_area,
-                        'area_ha': cnt * pixel_area / 10000
-                    }
-                else:
-                    area_stats[int(cls)]['pixels'] + int(cnt)
-                    area_stats[int(cls)]['area_m2'] + cnt * pixel_area
-                    area_stats[int(cls)]['area_ha'] + cnt * pixel_area / 10000
+            mask = data != src.nodata
+            unique, counts = np.unique(data[mask], return_counts=True)
 
-    return list(area_stats.values())
+            for cls, cnt in zip(unique, counts):
+                cls = int(cls)
+                if area_stats[cls]['class'] is None:
+                    area_stats[cls]['class'] = cls
+                area_stats[cls]['pixels'] += int(cnt)
+                area_stats[cls]['area_m2'] += cnt * pixel_area
+                area_stats[cls]['area_ha'] += cnt * pixel_area / 10000
+
+    return sorted(area_stats.values(), key=lambda x: x['class'])
 
 import matplotlib.pyplot as plt
 import seaborn as sns
-def plot_class_areas_by(df, by, class_labels=None, title="Class Areas", log_scale=True, out_path=None):
+def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Areas", ylabel="Area (ha, log scale)", log_scale=True, out_path=None):
     """
-    绘制不同阈值下的每类面积变化条形图。
+    绘制不同阈值下的每类XXT统计值变化条形图。
 
     参数：
       df (pd.DataFrame): 包含列 ['class', 'pixels', 'area_m2', 'area_ha', 'threshold'] 的 DataFrame。
@@ -137,7 +143,7 @@ def plot_class_areas_by(df, by, class_labels=None, title="Class Areas", log_scal
     ax = sns.barplot(
         data=df,
         x="class_name",
-        y="area_ha",
+        y=y,
         hue=by
     )
 
@@ -150,8 +156,7 @@ def plot_class_areas_by(df, by, class_labels=None, title="Class Areas", log_scal
     plt.xlabel("Class")
     if log_scale:
         plt.yscale("log")
-        plt.ylabel("Area (ha, log scale)")
-    else: plt.ylabel("Area (ha)")
+    plt.ylabel(ylabel)
     
     plt.xticks(rotation=45, ha='right')
     plt.tight_layout()

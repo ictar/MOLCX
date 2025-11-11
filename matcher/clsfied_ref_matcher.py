@@ -74,12 +74,15 @@ def classified_reference_matcher(clsfied_data_dir, ref_data_dir, dst_csv, dst_fi
 
     #go through all tif files
     for info in tif_file_iter(clsfied_data_dir):
-        #TOTEST transform CRS directly here such that we can skip the CRS alignment later.
+        # transform CRS directly here such that we can skip the CRS alignment later.
         reproj_gdf = gen_reprojected_gdf(info['geometry'], info['crs'], dst_crs, {clsfied_column_name:[info['path']]})
         # concat the reprojected gdf to reference dataset
         ref_df = pd.concat([ref_df, reproj_gdf], axis=0)
     
-    #print(ref_df)
+    if ref_df.empty:
+        raise Exception(f"We cannot find any classified data in {clsfied_data_dir}, please check!")
+    
+    print(f"Current reference dataframe: {ref_df.head()}")
     check_geom_validity(ref_df)
 
     #Repeat the same for existing data

@@ -2,7 +2,7 @@
 #SBATCH --job-name=molca_static_siberia_2019_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=16:00:00 # up to 24h
+#SBATCH --time=5:00:00 # up to 24h
 #SBATCH --account=IscrC_MOLCAGFM
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=g100_usr_smem
@@ -19,10 +19,17 @@ export LOCATION_NAME=MOLCA_Static_Siberia_2019_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
-export SINGULARITY_TMPDIR="/qxu00001/userexternal/qxu00001/tmp_singularity/"
+export SINGULARITY_TMPDIR="$WORK/qxu00001/tmp_singularity/"
 export MOLCX_SCRIPT_HOME=/g100/home/userexternal/qxu00001/scripts/MOLCX
 export MOLCX_RESULT_DIR=/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing
 
+# singularity temp dir setting
+mkdir -p $SINGULARITY_TMPDIR
+export TMPDIR=$SINGULARITY_TMPDIR
+export TEMP=$SINGULARITY_TMPDIR
+export TMP=$SINGULARITY_TMPDIR
+
+# main
 module load python gcc/12.2.0
 # check gcc and python version
 gcc --version

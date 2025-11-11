@@ -2,7 +2,13 @@
 This script is part of the Phase2/MOLCX validator package.
 It is designed to analysis NODATA in the generated maps, especially for MOLCOPA.
 """
-import os, argparse, json
+import os,sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+import traceback as stack
+import tarfile
+import tempfile
+import argparse, json
 import numpy as np
 import pandas as pd
 import rasterio
@@ -10,32 +16,54 @@ from rasterio import open as rio_open
 from collections import defaultdict
 from pathlib import Path
 from tqdm import tqdm
+from glob import glob
+from deprecated import deprecated 
+
+from config import consts
+from utils.file_iter import find_molcopa_files
+from utils.timing import only_timing
 
 compute_nodata_mask = lambda data, nodata_value: data == nodata_value
 compute_valid_mask = lambda data, nodata_value: data != nodata_value
 
 #--------- single map nodata analysis ---------#
-def overall_nodata_ratio(data, nodata_value):
+def valid_data_stats(data, nodata_value):
     """
-    Calculate the ratio of NODATA pixels in a raster file.
+    Calculate the statistics of valid and NODATA pixels in a raster file.
     
+    Args:
+        data (np.ndarray): The raster data array.
+        nodata_value (numeric): The NODATA value.
+        
     Returns:
-        float: The ratio of NODATA pixels to total pixels.
+        dict: Statistics including total pixels, NODATA pixels, valid pixels per class, and their ratios.
     """    
     total_pixels = data.size
-    nodata_pixels = np.sum(compute_nodata_mask(data,nodata_value))
+    nodata_mask = compute_nodata_mask(data, nodata_value)
+    nodata_pixels = int(np.sum(nodata_mask))
+    valid_pixels = int(total_pixels - nodata_pixels)
 
     statics = {
-        'total_pixels': total_pixels,
+        'total_pixels': int(total_pixels),
         'nodata_pixels': nodata_pixels,
-        'nodata_ratio': nodata_pixels / total_pixels if total_pixels > 0 else 0.0
+        'nodata_ratio': nodata_pixels / total_pixels if total_pixels > 0 else 0.0,
+        'valid_pixels': valid_pixels,
+        'valid_ratio': valid_pixels / total_pixels if total_pixels > 0 else 0.0,
     }
 
+    # calculate class-wise valid pixel counts and ratios
+    valid_data = data[~nodata_mask]
+    unique_classes, counts = np.unique(valid_data, return_counts=True)
+    for cls, count in zip(unique_classes, counts):
+        cls = int(cls)
+        cls = consts.MOLCA_Code_Labels.get(cls, cls)  # get class name if available
+        statics[f'class_{cls}_count'] = int(count)
+        statics[f'class_{cls}_ratio'] = count / valid_pixels if valid_pixels > 0 else 0.0
 
     return statics
 
 #--------- multi map nodata comparison analysis ---------#
-# TOTEST
+@deprecated(reason="Useless", version="1.0.0")
 def nodata_stats_by_class(reference_data, target_data, nodata_value):
     """
     Calculate NoData statistics for each class in the target_data compared to reference_data.
@@ -65,7 +93,7 @@ def nodata_stats_by_class(reference_data, target_data, nodata_value):
 
     return pd.DataFrame(results)
 
-# TOTEST
+@deprecated(reason="Useless", version="1.0.0")
 def spatial_consistency_stats(datas, nodata_value):
     """
     计算空间一致性统计信息。
@@ -88,7 +116,7 @@ def spatial_consistency_stats(datas, nodata_value):
         "jaccard_indices": jaccard_indices
     }
 
-# TOTEST
+@deprecated(reason="Useless", version="1.0.0")
 def generate_nodata_mask_stack(raster_paths, output_path):
     """
     生成多个 raster 的 NoData 掩码图，并写入一个多波段 GeoTIFF。
@@ -144,141 +172,168 @@ def generate_nodata_mask_stack(raster_paths, output_path):
 
 
 #--------- MAIN: nodata analysis ---------#
-def _single_nodata_analysis(raster_dir, tid, thresholds, nodata, out_dir):
+def _single_nodata_analysis(raster_path):
     """
     Node data analysis for a single TID.
     """
-    out_dir.mkdir(parents=True, exist_ok=True)
-    nodata_stats = {} # {raster_name: stats_dict}
-    data_stack = {}
-    raster_paths = []
-    ref_data = None
-    for thr in thresholds:
-        rname = f"MOLCOPA_{tid}_label_majority.tif" if thr == "majority" else f"MOLCOPA_{tid}_label_threshold_{thr}.tif"
-        raster_path = os.path.join(raster_dir, rname)
-        with rio_open(raster_path) as src:
-            data = src.read(1)
-            stats = overall_nodata_ratio(data, nodata)
-            stats["threshold"] = thr
-            nodata_stats[rname] = stats
-            data_stack[rname] = data
-            if thr == "majority":
-                ref_data = data
-
-        raster_paths.append(raster_path)
-        
-
-    res_stats = {
-        "raster_paths": raster_paths,
-        "nodata": nodata,
-        "nodata_stats": nodata_stats,
-    }
-
-    # per-class stats
-    nstas_class = {}
-    for mname, target_data in data_stack.items():
-        tmp_df = nodata_stats_by_class(ref_data, target_data, nodata)
-        tmp_df["threshold"] = nodata_stats[mname]["threshold"]
-        tmp_df.to_csv(out_dir / f"{mname}_nodata_stats_by_class.csv", index=False)
-        nstas_class[mname] = tmp_df
-    res_stats["nodata_stats_by_class"] = nstas_class
-
-    return res_stats
-
-
-def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir):
-    """
-    Analyze NoData distribution and consistency across multiple TIDs and strategies.
     
-    Parameters:
-        raster_dir (str or Path): directory containing raster files
-        tid_list (list): list of TIDs to analyze
-        thresholds (list): list of strategies, e.g., ['majority', 0.5, 0.8]
-        nodata (int or float): NoData
-        out_dir (str or Path): output directory for results
+    with rio_open(raster_path) as src:
+        data = src.read(1)
+        return valid_data_stats(data, src.nodata)
 
-    Returns:
-        dict: summary statistics including nodata ratios, jaccard indices, and per-class stats
+def summarize_nodata_analysis(df):
     """
-    raster_dir = Path(raster_dir)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    all_nodata_stats = []
-    all_jaccard_stats = []
-    all_class_stats = []
-
-    tid_results = {}
-
-    for tid in tqdm(tid_list, desc="Analyzing TIDs"):
-
-        # analyze single TID
-        stats = _single_nodata_analysis(raster_dir, tid, thresholds, nodata, out_dir)
-        tid_results[tid] = stats
-
-        # summarize nodata stats
-        for name, v in stats["nodata_stats"].items():
-            all_nodata_stats.append({
-                "tid": tid,
-                "raster": name,
-                **v
-            })
-
-        # summarize jaccard stats
-        if "jaccard_indices" in stats:
-            for i, ji in enumerate(stats["jaccard_indices"]):
-                all_jaccard_stats.append({
-                    "tid": tid,
-                    "pair": f"{i+1}",
-                    "jaccard_index": ji
-                })
-
-        # summarize per-class csv
-        for name, df in stats.get("nodata_stats_by_class", {}).items():
-            df["tid"] = tid
-            df["raster"] = name
-            all_class_stats.append(df)
-
-    # merge DataFrame
-    df_nodata = pd.DataFrame(all_nodata_stats)
-    df_jaccard = pd.DataFrame(all_jaccard_stats)
-    df_by_class = pd.concat(all_class_stats, ignore_index=True)
-    # save summary CSVs
-    df_nodata.to_csv(out_dir / "summary_nodata_ratio.csv", index=False)
-    if not df_jaccard.empty: df_jaccard.to_csv(out_dir / "summary_jaccard_indices.csv", index=False)
-    if not df_by_class.empty: df_by_class.to_csv(out_dir / "summary_nodata_stats_by_class.csv", index=False)
+    Summarize nodata analysis results from multiple TIDs.
     
-    # calculate overall nodata ratio by different method
-    overall_nodata = df_nodata.groupby("threshold").agg({
-        "total_pixels": "sum",
-        "nodata_pixels": "sum"
-    }).reset_index()
-    # calculate ratio
-    overall_nodata["nodata_ratio"] = overall_nodata["nodata_pixels"] / overall_nodata["total_pixels"]
-    overall_nodata = overall_nodata.round({"nodata_ratio": 4})
-    print(f"\nOverall NoData Ratios by Threshold:\n{overall_nodata}")
-    overall_nodata.to_csv(out_dir / "overall_nodata_ratios_by_threshold.csv", index=False)
+    """
+    # find all class_xx_count columns
+    class_count_cols = [c for c in df.columns if c.startswith("class_") and c.endswith("_count")]
 
-    # calculate overall nodata stats by class and threshold
-    overall_by_class = df_by_class.groupby(["threshold", "Class"]).agg({
-        "Total Pixels": "sum",
-        "NoData Pixels": "sum"
-    }).reset_index()
-    overall_by_class["NoData Ratio"] = overall_by_class["NoData Pixels"] / overall_by_class["Total Pixels"]
-    overall_by_class = overall_by_class.round({"NoData Ratio": 4})
-    print(f"\nOverall NoData Stats by Class and Threshold:\n{overall_by_class}")
-    overall_by_class.to_csv(out_dir / "overall_nodata_stats_by_class_and_threshold.csv", index=False)
+    # group by label_pattern and sum the class counts
+    summary = df.groupby("label_pattern")[class_count_cols].sum().reset_index()
+    summary["valid_pixel_total"] = summary[class_count_cols].sum(axis=1)
+    summary['nodata_pixel_total'] = df.groupby("label_pattern")['nodata_pixels'].sum().values
 
-    res = {
-        "nodata_ratios": df_nodata,
-        "jaccard_indices": df_jaccard,
-        "nodata_stats_by_class": df_by_class,
-        "all_tid_stats": tid_results,
-    }
+    return summary
 
-    return res
+# ==============================================================================
+# File Handler & Entry Point
+# ==============================================================================
 
+@only_timing
+def process_analysis(molcop_source_path, extra_path, label_file_patterns, nodata_value=consts.DEFAULT_TARGET_NO_DATA
+                                   ):
+    if molcop_source_path.lower().endswith('.tar.gz'):
+        print(f"The input file is a compressed file: {molcop_source_path}")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with tarfile.open(molcop_source_path, 'r:gz') as tar:
+                tar.extractall(path=temp_dir, filter='fully_trusted')
+            
+            tif_files = glob(os.path.join(temp_dir, 'MOLCOPA_*.tif'), recursive=False)
+            if not tif_files:
+                raise FileNotFoundError(f"No .tif file in the uncompressed file: {molcop_source_path}")
+            TID = Path(molcop_source_path).name.split('_')[1].split('.')[0]
 
+            extracted_molcopa_path = tif_files[0]
+            
+            # handle extra file
+            if extra_path.lower().endswith('.tar.gz'):
+                with tarfile.open(extra_path, 'r:gz') as tar:
+                    tar.extractall(path=temp_dir, filter='fully_trusted')
+               
+                # get label file
+                label_files = {}
+                for label_file_pattern in label_file_patterns:
+                    matched_files = glob(os.path.join(temp_dir, label_file_pattern), recursive=False)
+                    if not matched_files:
+                        raise FileNotFoundError(f"No {label_file_pattern} file in the uncompressed file: {extra_path}")
+                    label_files[label_file_pattern] = matched_files[0]
+            
+            print(f"Find uncompressed molcopa file ({extracted_molcopa_path}) and label files ({label_files})")
+                
+            results = []
+            for label_name, label_path in label_files.items():
+                result = _single_nodata_analysis(label_path)
+                result['label_pattern'] = label_name
+                result['tid'] = TID
+                #print(result) # DEBUG
+                results.append(result)
+            return pd.DataFrame(results)
+
+    else:
+        raise ValueError(f"Unsupport file format: {molcop_source_path}. Only .tar.gz file is allowed")
+
+    print(f"Finished! Output file is saved in {output_path}")
+  
+# ==============================================================================
+# Batch Processing Function
+# ==============================================================================
+def batch_process_directory(input_dir, extra_path, output_dir, molcopa_pattern, only_tids,
+                            extra_naming_rule, label_file_patterns, nodata_value=consts.DEFAULT_TARGET_NO_DATA):
+    """
+    [Batch function] Processes all matching files in a directory.
+    """
+    print(f"--- Begin the batch process ---")
+    print(f"Input dir: {input_dir}")
+    print(f"Extra dir: {extra_path}")
+    print(f"Output dir: {output_dir}")
+    print(f"MOLCOPA pattern: {molcopa_pattern}")
+
+    # Make sure the output dir exists
+    os.makedirs(output_dir, exist_ok=True)
+
+    # Find all matched MOLCOPA files
+    molcop_files = find_molcopa_files(input_dir, molcopa_pattern)
+
+    if not molcop_files:
+        print(f"\nWarning: cannot find matche files in '{input_dir}' with pattern {molcopa_pattern}, please check the input dir and pattern.")
+        return
+
+    print(f"\nThere are {len(molcop_files)} files found.")
+    success_count = 0
+    fail_count = 0
+
+    results = []
+    for molcopa_path in tqdm(molcop_files, desc="Processing molcopa file"):
+        try:
+            #get tid
+            tid = Path(molcopa_path).name.split('.')[0].split('_')[-1]
+            # 0. Precheck
+            if only_tids and tid not in only_tids:
+                    print(f"Skip {molcopa_path}")
+                    fail_count += 1
+                    continue
+            
+            # 1. infer name of count file and output file
+            base_name = os.path.basename(molcopa_path)
+            
+            # Find count file
+            extra_filename = extra_naming_rule(base_name)
+            current_extra_path = os.path.join(extra_path, extra_filename)
+
+            # 2. Check if extra file exists
+            if not os.path.exists(current_extra_path):
+                print(f"  -> Error: Cannot find corresponding count file: {current_extra_path}. Skip it.")
+                fail_count += 1
+                continue
+            
+            print(f"  -> Corresponding extra file: {current_extra_path}")
+            print(f"  -> The output file will be saved to {output_dir}")
+
+            # 3. process single file
+            df = process_analysis(
+                molcop_source_path=molcopa_path,
+                extra_path=current_extra_path,
+                label_file_patterns=label_file_patterns, nodata_value=nodata_value
+            )
+            if not df.empty:
+                results.append(df)
+            print(f"  -> Process successfully!")
+            success_count += 1
+
+        except Exception as e:
+            print(f"  -> !!! Process fail: {os.path.basename(molcopa_path)} !!!")
+            print(f"  -> Error information:")
+            print(stack.format_exc())
+            fail_count += 1
+            continue
+
+    # convert results to a single dataframe
+    if results:
+        final_df = pd.concat(results, axis=0).fillna(0)
+        output_csv_path = os.path.join(output_dir, f'nodata_analysis.csv')
+        #print(final_df)
+        final_df.to_csv(output_csv_path, index=False)
+        print(f"\nAll results are saved in {output_csv_path}")
+        sum_df = summarize_nodata_analysis(final_df)
+        sum_df.to_csv(os.path.join(output_dir, f'nodata_analysis_summary.csv'), index=False)
+        print(sum_df)
+    else:
+        print("\n⚠️ No valid results to save.")
+
+    print("\n--- Batch processing finishes.---")
+    print(f"Succeed: {success_count} ")
+    print(f"Fail/Skip: {fail_count}")
     
 ###############################################################################
 # CLI
@@ -287,18 +342,16 @@ def multi_tid_nodata_analysis(raster_dir, tid_list, thresholds, nodata, out_dir)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Evaluate LULC label rasters across thresholds (NODATA)")
     parser.add_argument("--raster_dir", type=Path, required=True, help="Directory containing threshold rasters")
-    parser.add_argument("--tids", nargs="*", required=True, help="tile id list")
-    parser.add_argument("--thresholds", nargs="*", default=[1, "N-1", "majority"],
-                        help="List of thresholds to evaluate, include 'N-1' for N-1 agreement")
+    parser.add_argument("--tids", nargs="*", help="tile id list")
+    parser.add_argument("--tid_pattern", default="^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$", help='tid pattern to help find tid')
+    parser.add_argument("--label_file_pattern", nargs="*", default=["MOLCOPA_*_label_majority.tif", "MOLCOPA_*_label_threshold_1", "MOLCOPA_*_label_threshold_N-1.tif"],
+                        help="List of thresholds to evaluate")
     parser.add_argument("--nodata", type=int, default=255, help="NoData value in rasters")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
 
     args = parser.parse_args()
 
-    multi_tid_nodata_analysis(
-        raster_dir=args.raster_dir,
-        tid_list=args.tids,
-        thresholds=args.thresholds,
-        nodata=args.nodata,
-        out_dir=args.out,
-    )
+    def get_extra_filename(molcop_name):
+        return molcop_name.replace('.tif.tar.gz', '_extra.tar.gz')
+
+    batch_process_directory(args.raster_dir, args.raster_dir, args.out, args.tid_pattern, args.tids, get_extra_filename, args.label_file_pattern, args.nodata)
