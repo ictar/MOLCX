@@ -274,7 +274,8 @@ def molca_generation_v2(tid, dss, region, **kws):
         make_sure_dir_exist(molca_dir)
         print(f"Export molca {molca_name} to {molca_dir}")
         out_path = os.path.join(molca_dir, f"{molca_name}.tif")
-        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path)
+        # MOD 2025-11-13: add createoptions to compress the output tif
+        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS)
         # generate some graphs
         #code_labels = {int(v): k for k, v in label_codes.items()}
         #vis_raster_class_dist(out_path, code_labels, stat_dir)
@@ -282,7 +283,8 @@ def molca_generation_v2(tid, dss, region, **kws):
     if consts.LOG_LEVEL.upper() == 'DEBUG':
         for ds in dss:
             if ds == 'Value': continue 
-            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path) 
+            # MOD 2025-11-13: add createoptions to compress the output tif
+            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS) 
     else:
         print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
         

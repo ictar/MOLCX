@@ -2,8 +2,9 @@ import os, glob
 import pandas as pd
 import geopandas as gpd
 import rasterio
+import matplotlib.pyplot as plt
 from pathlib import Path
-from sklearn.metrics import confusion_matrix, classification_report
+from sklearn.metrics import confusion_matrix, classification_report, ConfusionMatrixDisplay
 from tqdm import tqdm
 
 ###############################################################################
@@ -179,6 +180,18 @@ def sum_error_matrix(em_dir, out_path=None, classes_names=None):
     return error_matrix
 
 
+def plot_confusion_matrix(cm, display_labels, title, save_to):
+    disp = ConfusionMatrixDisplay(confusion_matrix=cm, 
+                              display_labels=display_labels)
+    disp.plot(include_values=True, cmap='Blues', xticks_rotation='vertical', values_format='d')
+    plt.title(title)
+    #plt.tight_layout()
+    if save_to:
+        plt.savefig(save_to)
+        plt.close()
+    else:
+        plt.show()
+        
 ###############################################################################
 # Usage
 ###############################################################################

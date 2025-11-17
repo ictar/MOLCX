@@ -37,7 +37,6 @@ import os
 import argparse
 from pathlib import Path
 from typing import List, Dict, Tuple
-from collections import defaultdict
 import concurrent.futures
 
 import functools
@@ -55,6 +54,7 @@ import matplotlib.pyplot as plt
 from stats import compute_class_area, plot_class_stats_by
 from comparator import calc_consistency_matrix, plot_consistency_matrix
 from indices import evaluate_based_samples, assign_predictions
+from error_matrix import plot_confusion_matrix
 
 SEED = 42
 
@@ -117,62 +117,85 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
              test_size: float, robust_subset: bool, out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
     max_workers = 2#os.environ.get('MAX_WORKERS', max(1, os.cpu_count() - 1 if os.cpu_count() else 4))
-    class_labels={v:k for k, v in label_map.items()}
 
+    # Load samples
     gdf_full = gpd.read_file(samples_path)
     if sample_col_name not in gdf_full.columns:
         raise ValueError(f"samples geojson must contain '{sample_col_name}' field")
     print(f"Sample file {samples_path} is loaded.")
+
+    thresholds = [str(t) for t in thresholds]
+    code2label = {v:k for k, v in label_map.items()} # code -> label
+    label_codes = sorted(list(label_map.values()))
+    label_names = []
+    for code in label_codes:
+        for name, c in label_map.items():
+            if c == code:
+                label_names.append(name)
+                break
+    print(f"Label codes: {label_codes}\nLabel names: {label_names}")
+
+    # get predicted value for all samples, for all thresholds, in one gdf
+    gdf_with_preds = gdf_full.copy()
+    thresholds_flist = {}
+    for thr in thresholds:
+        pattern = f"M*_label_{thr}.tif"
+        raster_paths = list(Path(raster_dir).rglob(pattern))
+        thresholds_flist[thr] = raster_paths
+        tile_index = build_tile_index(raster_paths)
+        gdf_with_preds = assign_predictions(gdf_with_preds, tile_index, nodata, pred_col_name=f"pred_thr_{thr}")
+        # clear
+        for _, (bounds, ds) in tile_index.items():
+            try:
+                ds.close()
+            except Exception:
+                pass
+
+    if out_dir: gdf_with_preds.to_file(out_dir / f"samples_full_with_pred.geojson", driver="GeoJSON")
+    print("Assigned predictions for all thresholds to samples.")
+
     # Stratified split
     val_gdf, test_gdf = None, None
     if test_size == 0:
-        val_gdf = gdf_full.copy()
+        val_gdf = gdf_with_preds.copy()
     elif test_size == 1:
-        test_gdf = gdf_full.copy()
+        test_gdf = gdf_with_preds.copy()
     else:
         val_gdf, test_gdf = train_test_split(
-            gdf_full, test_size=test_size, stratify=gdf_full[sample_col_name], random_state=SEED
+            gdf_with_preds, test_size=test_size, stratify=gdf_with_preds[sample_col_name], random_state=SEED
         )
-
-    thresholds = [str(t) for t in thresholds]
-    label_codes = list(label_map.values())
-
-    # Find all rasters for all thresholds
-    thresholds_flist = defaultdict(list)
-    for thr in thresholds:
-        # gather all raster tiles for this threshold
-        pattern = f"M*_label_{thr}.tif"
-        raster_paths = list(Path(raster_dir).rglob(pattern))
-        raster_paths.sort()
-        thresholds_flist[thr] = raster_paths
-        print(f"Find {len(raster_paths)} files for threshold {thr} in {raster_dir}")
         
     # DataFrame to collect metrics
     records = []
 
-    for thr, raster_paths in thresholds_flist.items():
+    for thr in thresholds:
         print(f"Evaludate threshod {thr} ...")
-        if not raster_paths:
-            print(f"[Warn] No rasters found for threshold {thr} pattern {pattern}")
-            continue
-        tile_index = build_tile_index(raster_paths)
-
+        pred_col_name = f"pred_thr_{thr}"
         # ----- validation set -----
         if val_gdf is not None:
             print(f"\tUsing validation set ...")
             val_copy = val_gdf.copy()
-            record = evaluate_based_samples(val_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"val_with_pred_thr_{thr}.geojson")
-            record["set"] = "val"
-            record["threshold"] = thr
+            record = evaluate_based_samples(val_copy, sample_col_name, tile_index=None, label_map=label_map, nodata=nodata, out_path=out_dir/f"val_with_pred_thr_{thr}.geojson", pred_col_name=pred_col_name)
+
+            cm = record['confusion_matrix_array']
+            ## plot confusion matrix
+            plot_confusion_matrix(cm, label_names, f"Confusion Matrix - Threshold {thr} - Set validate", out_dir / f"confusion_matrix_thr_{thr}_set_validate.png")
+            record['set'] = 'validation'
+            record['threshold'] = thr
             records.append(record)
 
         # ----- test set (only for final metrics if needed) -----
         if test_gdf is not None:
             print(f"\tUsing testing set ...")
             test_copy = test_gdf.copy()
-            record = evaluate_based_samples(test_copy, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"test_with_pred_thr_{thr}.geojson")
-            record["set"] = "test"
-            record["threshold"] = thr
+            record = evaluate_based_samples(test_copy, sample_col_name, tile_index=None, label_map=label_map, nodata=nodata, out_path=out_dir/f"samples_test_with_pred_thr_{thr}.geojson", pred_col_name=pred_col_name)
+
+            cm = record['confusion_matrix_array']
+            ## plot confusion matrix
+            plot_confusion_matrix(cm, label_names, f"Confusion Matrix - Threshold {thr} - Set test", out_dir / f"confusion_matrix_thr_{thr}_set_test.png")
+
+            record['set'] = 'test'
+            record['threshold'] = thr
             records.append(record)
             
     # ----- evaludate based a robust subset-----
@@ -180,37 +203,41 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         print("Computing robust subset...")
         valid_masks = []
 
-        for thr, raster_paths in thresholds_flist.items():
-            if not raster_paths:
-                continue
-            tile_index = build_tile_index(raster_paths)
-            val_copy = gdf_full.copy()
-            val_copy = assign_predictions(val_copy, tile_index, nodata)
-            valid_mask = ~val_copy["pred"].isna()
+        for thr in thresholds:
+            pred_col_name = f"pred_thr_{thr}"
+            valid_mask = ~gdf_with_preds[pred_col_name].isna()
             valid_count = valid_mask.sum()
             print(f"We have {valid_count} samples for threshold {thr}")
             valid_masks.append(valid_mask)
 
         # 逻辑与：所有阈值下都为有效预测点
         robust_mask = np.logical_and.reduce(valid_masks)
-        robust_gdf = gdf_full[robust_mask].copy()
+        robust_gdf = gdf_with_preds[robust_mask].copy()
 
         print(f"Robust subset size: {len(robust_gdf)} ({len(robust_gdf)/len(gdf_full):.2%})")
 
+        if out_dir: robust_gdf.to_file(out_dir / f"samples_robust_with_pred.geojson", driver="GeoJSON")
+        print(f"Robust subset size: {len(robust_gdf)} ({len(robust_gdf)/len(gdf_with_preds):.2%})")
+
         # 对 robust_gdf 在所有 thresholds 上进行评估
         for thr in thresholds:
-            pattern = f"M*_label_{thr}.tif"
-            raster_paths = list(Path(raster_dir).rglob(pattern))
-            tile_index = build_tile_index(raster_paths)
-            gdf_r = robust_gdf.copy()
-            record = evaluate_based_samples(gdf_r, sample_col_name, tile_index, label_map, nodata, out_path=out_dir / f"robust_with_pred_thr_{thr}.geojson")
-            record["set"] = "robust"
-            record["threshold"] = thr
+            print(f"Evaludate threshod {thr} ...")
+            pred_col_name = f"pred_thr_{thr}"
+            record = evaluate_based_samples(robust_gdf, sample_col_name, tile_index=None, label_map=label_map, nodata=nodata, out_path=out_dir/f"samples_robust_with_pred_{thr}.geojson", pred_col_name=pred_col_name)
+        
+            cm = record['confusion_matrix_array']
+            ## plot confusion matrix
+            plot_confusion_matrix(cm, label_names, f"Confusion Matrix - Threshold {thr} - Set Robust", out_dir / f"confusion_matrix_thr_{thr}_set_robust.png")
+
+            record['set'] = 'robust'
+            record['threshold'] = thr
+            record['coverage'] = len(robust_gdf) / len(gdf_with_preds)
             records.append(record)
 
 
     # Save metrics table
     df_metrics = pd.DataFrame(records)
+    df_metrics = df_metrics.fillna(0)
     csv_path = out_dir / "threshold_metrics.csv"
     df_metrics.to_csv(csv_path, index=False)
     print(f"Saved metrics table → {csv_path}")
@@ -218,7 +245,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     # Plot coverage and OA curves
     for metric in ["overall_acc", "coverage"]:
         plt.figure(figsize=(6, 4))
-        for s in ["val", "test"]:
+        for s in ["validation", "test"]:
             subset = df_metrics[df_metrics["set"] == s]
             if not subset.empty:
                 plt.plot(subset["threshold"], subset[metric], marker="o", label=s)
@@ -244,9 +271,9 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     df_class_area.to_csv(csv_path, index=False)
     print(f"Saved class areas for each threshold → {csv_path}")
     # plot area statistics
-    plot_class_stats_by(df_class_area, by="threshold", y="area_ha",class_labels=class_labels, title="Class Areas", out_path=out_dir / "threshold_class_areas.png", log_scale=True)
+    plot_class_stats_by(df_class_area, by="threshold", y="area_ha",class_labels=code2label, title="Class Areas", out_path=out_dir / "threshold_class_areas.png", log_scale=True)
     # plot pixel counts per class
-    plot_class_stats_by(df_class_area, by="threshold", y="pixels", class_labels=class_labels, title="Class Pixel Counts", ylabel="Pixel count (log scale)", out_path=out_dir / "threshold_class_pixels.png", log_scale=True)
+    plot_class_stats_by(df_class_area, by="threshold", y="pixels", class_labels=code2label, title="Class Pixel Counts", ylabel="Pixel count (log scale)", out_path=out_dir / "threshold_class_pixels.png", log_scale=True)
         
     # class consistency evaluation
     print("Analyze class consistency...")

@@ -259,10 +259,10 @@ def molcopa_generator(tid, dss, region, **kws):
           run_command("i.group", group=out_group, subgroup=out_group, input=",".join(class_band_names))
           # then we can export all bands
           out_molcopa_path = os.path.join(molcopa_dir, f"{molcopa_name}.tif")
-          run_command("r.out.gdal", input=out_group, output=out_molcopa_path, type="Float32", nodata=target_no_data, overwrite=True, flags='f')
+          run_command("r.out.gdal", input=out_group, output=out_molcopa_path, type="Float32", nodata=target_no_data, overwrite=True, flags='f', createopt=consts.DEFAULT_CREATEOPT_GRASS)
           # compress the tiff to .tar.gz to save space
-          compress_to_tar_gz(out_molcopa_path, out_molcopa_path+".tar.gz", remove_original=True)
-          print(f"[tid={tid}]Exported MOLCOPA to {out_molcopa_path} and compressed to {out_molcopa_path}.tar.gz")
+          #compress_to_tar_gz(out_molcopa_path, out_molcopa_path+".tar.gz", remove_original=True)
+          #print(f"[tid={tid}]Exported MOLCOPA to {out_molcopa_path} and compressed to {out_molcopa_path}.tar.gz")
           # remove the group and corresponding rasters to save space. If we have enough space, we can comment the following line
           remove_group_and_rasters(out_group, remove_rasters=True)
           # then, export each label band separately

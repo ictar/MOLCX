@@ -12,11 +12,11 @@ input:
   molcx_legend_path: ""
   tif_name_type: 'cci_tif_10m'
 output:
-  base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA_Africa_2019/Results"
+  base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Africa_2019/Results"
   matcher_csv_name: "gpkg_Cycle1_tiles_africa_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_africa_2019_prod_exist.gpkg"
   #stat_dir_name: "Stats.paral.pro.all.ph1"
-  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2"
+  stat_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2.compressed"
 matcher:
   #clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa"
   clsfied_data_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Cycle1_tiles\\Africa_ph1_v2"
@@ -26,14 +26,8 @@ matcher:
   skip: false
 molca:
   handle_number_of_tiles: ['35PRS', '36NXP', '36NYP']
-  export_molca_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2"
+  export_molca_dir_name: "Stats.paral.pro.all.ph1.v2.grass840.molca_v2.compressed"
   skip: false
-molco:
-  handle_number_of_tiles: 1
-  skip: true
-molcopa:
-  handle_number_of_tiles: ['35PRS']
-  skip: true
 reference_ds:
   - name: CCI_HRLC
 preprocessing_steps:

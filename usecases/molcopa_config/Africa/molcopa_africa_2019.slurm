@@ -20,6 +20,7 @@ export MAPSET=PERMANENT
 export SINGULARITY_HOME=$WORK
 export SINGULARITY_TMPDIR="/qxu00001/userexternal/qxu00001/tmp_singularity/"
 export MOLCX_SCRIPT_HOME=/g100/home/userexternal/qxu00001/scripts/MOLCX
+export MOLCX_VALIDATION_DIR=/g100/home/userexternal/qxu00001/Phase2/Validation/validation_datasets
 export MOLCX_RESULT_DIR=/g100_work/IscrC_MOLCAGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing
 
 module load python gcc/12.2.0
@@ -30,3 +31,14 @@ mkdir -p $MOLCX_RESULT_DIR/MOLCOPA/Africa_2019
 cd $GRASS_HOME/bin
 # run the script
 ./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molcopa_config/Africa/molcopa_africa_2019_config_cineca.yaml
+
+# calculate valid data stats
+python $MOLCX_SCRIPT_HOME/validator/nodata.py --raster_dir"$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Tiffs" --tid_pattern "^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$" --label_file_pattern "MOLCOPA_*_label_majority.tif" "MOLCOPA_*_label_threshold_1.tif" "MOLCOPA_*_label_threshold_N-1.tif" --nodata 255 --out "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Stats/valid_data_stats"
+
+# run validator
+# PoliMi Ph1 (Africa only)
+python $MOLCX_SCRIPT_HOME/validator/evaluate_molcopa_threshold.py --samples "$MOLCX_VALIDATION_DIR/PoliMi_Ph1/Photointerpretation_all_100_confidence_1683pts.geojson" --label_colname "land_cover_label" --raster_dir "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Tiffs" --legend "/g100/home/userexternal/qxu00001/Phase2/MOLCA_legend.csv" --nodata 255 --test-size 1 --out  "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Stats/evaluate_threshold_eval_report_PoliMi" --robust
+# Trento Samples Ph1
+python $MOLCX_SCRIPT_HOME/validator/evaluate_molcopa_threshold.py --samples "$MOLCX_VALIDATION_DIR/Trento_Ph1/africa_static_area_2019_photointerpreted_UniGE_merged.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Tiffs" --legend "/g100/home/userexternal/qxu00001/Phase2/MOLCA_legend.csv" --nodata 255 --test-size 1 --out  "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Stats/evaluate_threshold_eval_report_Trento" --robust
+# 2020—SRS_Val dataset
+python $MOLCX_SCRIPT_HOME/validator/evaluate_molcopa_threshold.py --samples "$MOLCX_VALIDATION_DIR/2020—SRS_Val dataset/SRS_Val_ValidationDataset_in_Africa.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Tiffs" --legend "/g100/home/userexternal/qxu00001/Phase2/MOLCA_legend.csv" --nodata 255 --test-size 1 --out  "$MOLCX_RESULT_DIR/MOLCOPA/Africa_2019/Stats/evaluate_threshold_eval_report_SRSVal" --robust

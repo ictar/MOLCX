@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import rasterio
 
 from rasterio.coords import BoundingBox
-from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score
+from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score, cohen_kappa_score, classification_report
 from shapely.geometry import box, Point
 from typing import Tuple, Dict
 
@@ -149,9 +149,21 @@ def assign_predictions_v1(gdf: gpd.GeoDataFrame, tile_index: Dict[str, Tuple[Bou
     return gdf
   
 def prf_metrics(y_true, y_pred, labels):
-    prec, rec, f1, _ = precision_recall_fscore_support(y_true, y_pred, labels=labels, zero_division=0, average=None)
+    """Calculate precision, recall, f1-score, overall accuracy.
+    Args:
+        y_true (np.ndarray): ground truth labels
+        y_pred (np.ndarray): predicted labels
+        labels (list): list of label codes
+    Returns:
+        prec (np.ndarray): precision for each class
+        rec (np.ndarray): recall for each class
+        f1 (np.ndarray): f1-score for each class
+        oa (float): overall accuracy
+    """
+    prec, rec, f1, support = precision_recall_fscore_support(y_true, y_pred, labels=labels, zero_division=0, average=None)
     oa = accuracy_score(y_true, y_pred)
-    return prec, rec, f1, oa
+    kappa = cohen_kappa_score(y_true, y_pred, labels=labels)
+    return prec, rec, f1, support, oa, kappa
 
 def plot_sample_points_hist(sample_df, sample_col_name, out_path=None):
     #print(sample_df[sample_col_name])
@@ -166,7 +178,7 @@ def plot_sample_points_hist(sample_df, sample_col_name, out_path=None):
         plt.show()
 
 
-def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata):
+def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata, pred_col_name="pred"):
     """
     Mutate gdf to add column 'pred' by checking each tile that covers the point.
     Args:
@@ -177,7 +189,11 @@ def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata):
         GeoDataFrame with new column 'pred'
     """
     gdf = gdf.copy()
-    preds = np.full(len(gdf), np.nan)
+    # if the prediction column already exists, used the existing one, that is useful when assigning multiple times
+    if pred_col_name in gdf.columns:
+        preds = gdf[pred_col_name].to_numpy()
+    else:
+        preds = np.full(len(gdf), np.nan)
 
     for tile_path, (bounds, ds) in tile_index.items():
         # 保证 CRS 一致
@@ -197,39 +213,79 @@ def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata):
             continue
 
         preds_subset = sample_points_from_tile(subset, ds, nodata)
+        #print(f"[DEBUG] Processing tile {os.path.basename(tile_path)}: {len(subset)} points sampled.")
 
         subset_indices = subset.index.to_numpy()  # 保持原索引
         for i, idx in enumerate(subset_indices):
             if np.isnan(preds[idx]) and not np.isnan(preds_subset[i]):
                 preds[idx] = preds_subset[i]
 
-    gdf["pred"] = preds
+    gdf[pred_col_name] = preds
     return gdf
  
 assign_predictions = assign_predictions_v2  # use v2 as default
 
-def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, nodata, out_path=None):
-    sample_df = assign_predictions(sample_df, tile_index, nodata)
-    val_valid = sample_df.dropna(subset=["pred"])
+def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, nodata, out_path=None, pred_col_name="pred"):
+    # assign predictions only if tile_index is provided
+    if tile_index:
+        sample_df = assign_predictions(sample_df, tile_index, nodata)
+    val_valid = sample_df.dropna(subset=[pred_col_name])
+    print(f"{len(val_valid)} valid points among {len(sample_df)} in prediction column {pred_col_name}")
     # valid point coverage ratio
     cover_ratio_val = len(val_valid) / len(sample_df)
-    if out_path: sample_df.to_file(out_path, driver="GeoJSON")
+    if out_path:
+        val_valid.to_file(out_path, driver="GeoJSON")
+        print(f"Save valid points to {out_path}")
     
+    y_true = val_valid[sample_col_name].map(label_map).values.astype(int)
+    y_pred = val_valid[pred_col_name].values
+    label_codes = sorted(list(label_map.values())) # class codes
+    label_names = []
+    for code in label_codes:
+        for name, c in label_map.items():
+            if c == code:
+                label_names.append(name)
+                break
+    print(f"Label codes: {label_codes}\nLabel names: {label_names}")
+
     # valid point statistics
+    val_uniq_classes = val_valid[sample_col_name].value_counts().sort_index(inplace=False).to_dict()
+    # for those not in val_uniq_classes, add 0 count
+    for cls in label_names:
+        if cls not in val_uniq_classes:
+            val_uniq_classes[cls] = 0
     #plot_sample_points_hist(val_valid, sample_col_name, out_path.parent /f"{out_path.stem}_validpoints_hist.png")
 
-    label_codes = list(label_map.values())
-    prec, rec, f1, oa = prf_metrics(
-        val_valid[sample_col_name].map(label_map).values.astype(int),
-        val_valid["pred"].values.astype(int),
+    prec, rec, f1, support, oa, kappa = prf_metrics(
+        y_true,
+        y_pred,
         labels=label_codes,
-    ) 
-    
+    )
+    # confusion matrix
+    cm = confusion_matrix(
+            y_true,
+            y_pred,
+            labels=label_codes,
+        )
+    cls_report = classification_report(
+            y_true,
+            y_pred,
+            labels=label_codes,
+            target_names=label_names,
+            output_dict=True,
+            zero_division=0,
+        )
     return {
         "supports": len(val_valid),
         "coverage": cover_ratio_val,
         "overall_acc": oa,
-        **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_map.keys(), prec)},
-        **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_map.keys(), rec)},
-        **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_map.keys(), f1)},
+        "Kappa": kappa,
+        "confusion_matrix": cm.tolist(),
+        "confusion_matrix_array": cm,
+        "classification_report": cls_report,
+        **{f"NumSamples_{cls}": value for cls, value in val_uniq_classes.items()},
+        **{f"Prec_{cls}": prec_i for cls, prec_i in zip(label_names, prec)}, # UA
+        **{f"Rec_{cls}": rec_i for cls, rec_i in zip(label_names, rec)}, # PA
+        **{f"F1_{cls}": f1_i for cls, f1_i in zip(label_names, f1)},
+        **{f'Support_{cls}': sup_i for cls, sup_i in zip(label_names, support)},
     } 
