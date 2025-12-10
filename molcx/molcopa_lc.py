@@ -53,7 +53,7 @@ def _build_code_map_from_metadata(band_descriptions, label_code_map):
         index_to_code_list.append(code)
     
     print(f"  -> Map built: {list(zip(range(len(index_to_code_list)), index_to_code_list))}")
-    return np.array(index_to_code_list, dtype=np.int16)
+    return np.array(index_to_code_list, dtype=np.uint8)
 
 # ==============================================================================
 # STRATEGY IMPLEMENTATIONS
@@ -154,12 +154,51 @@ def strategy_margin(molcopa_data: ma.MaskedArray,
     return land_cover_class, confidence_metric
 
 # ==============================================================================
+#  CONSTRAINTS FUNCTIONS
+# ==============================================================================
+def basic_constraints(confidence_metric, count_data, min_datasets, min_confidence_threshold):
+    # Condition 1: Number of datasets
+    mask_datasets = count_data >= min_datasets
+    # Condition 2: confidence threshold
+    # NOTE: this should be greater, not greater and equal
+    mask_confidence = confidence_metric > min_confidence_threshold
+    # Final mask
+    final_mask = mask_datasets & mask_confidence & (~confidence_metric.mask)
+    return final_mask
+
+def mix_overall_maximum_strategies_constraints(confidence_metric, count_data, min_datasets, min_confidence_threshold):
+    """
+    Combine constraints to generate final mask.
+
+    final_mask is True when:
+        (1) count_data >= min_datasets AND confidence_metric > min_confidence_threshold
+        OR
+        (2) count_data == 2 AND confidence_metric == 1
+
+    Args:
+        confidence_metric (ndarray): confidence metric array (float or int)
+        count_data (ndarray): number of datasets per pixel
+        min_datasets (int): minimum number of datasets required
+        min_confidence_threshold (float): confidence threshold
+
+    Returns:
+        ndarray(bool): final boolean mask
+    """
+    cond1 = (count_data >= min_datasets) & (confidence_metric > min_confidence_threshold)
+    cond2 = (count_data == 2) & (confidence_metric == 1)
+
+    logical_mask = cond1 | cond2
+    final_mask = logical_mask & (~confidence_metric.mask)
+    return final_mask
+
+# ==============================================================================
 # CREATE A STRATEGY REGISTRY (A simple dictionary)
 # ==============================================================================
 STRATEGIES = {
-    'maximum': strategy_maximum_probability,
-    'entropy': strategy_entropy,
-    'margin': strategy_margin,
+    'maximum': {"strategy_func": strategy_maximum_probability, "constraint_func": basic_constraints},
+    'mix_overall_maximum': {"strategy_func": strategy_maximum_probability, "constraint_func": mix_overall_maximum_strategies_constraints},
+    'entropy':  {"strategy_func": strategy_entropy, "constraint_func": basic_constraints},
+    'margin':  {"strategy_func": strategy_margin, "constraint_func": basic_constraints},
 }
     
 # ==============================================================================
@@ -167,9 +206,8 @@ STRATEGIES = {
 # ==============================================================================
 
 def create_land_cover_map(molcopa_path, count_path, output_path, 
-                          min_datasets, min_confidence_threshold, 
-                          strategy_name='maximum', nodata_value=consts.DEFAULT_TARGET_NO_DATA,
-                          **strategy_kwargs):
+                          min_datasets, min_confidence_threshold, nodata_value=consts.DEFAULT_TARGET_NO_DATA,
+                          strategy_name='maximum', **strategy_kwargs):
     """
     Create land cover map based on given strategy.
     """
@@ -177,7 +215,9 @@ def create_land_cover_map(molcopa_path, count_path, output_path,
         raise ValueError(f"Unknown strategy: '{strategy_name}'. Available strategies: {list(STRATEGIES.keys())}")
 
     # Get specific strategy function
-    strategy_function = STRATEGIES[strategy_name]
+    strategy_info = STRATEGIES[strategy_name]
+    strategy_func = strategy_info['strategy_func']
+    constraint_func = strategy_info['constraint_func']
 
     with rasterio.open(molcopa_path) as molcopa_src, rasterio.open(count_path) as count_src:
         # data load and checking
@@ -190,29 +230,24 @@ def create_land_cover_map(molcopa_path, count_path, output_path,
             molcopa_src.descriptions,
             consts.MOLCA_Label_Codes
         )
+        
         strategy_kwargs['code_map'] = code_map_array
         
         molcop_data = molcopa_src.read(masked=True)
         count_data = count_src.read(1, masked=True)
 
         print(f"Applying strategy: '{strategy_name}'...")
-        land_cover_class, confidence_metric = strategy_function(molcop_data, count_data, **strategy_kwargs)
+        land_cover_class, confidence_metric = strategy_func(molcop_data, count_data, **strategy_kwargs)
         
         print("Applying constraints ...")
-        # Condition 1: Number of datasets
-        mask_datasets = count_data >= min_datasets
-        # Condition 2: confidence threshold
-        # NOTE: this should be greater, not greater and equal
-        mask_confidence = confidence_metric > min_confidence_threshold
-        # Final mask
-        final_mask = mask_datasets & mask_confidence & (~confidence_metric.mask)
+        final_mask = constraint_func(confidence_metric, count_data, min_datasets, min_confidence_threshold)
 
         # --- Generate and save the output ---
-        output_data = np.full(count_data.shape, nodata_value, dtype=np.int16)
+        output_data = np.full(count_data.shape, nodata_value, dtype=np.uint8)
         output_data[final_mask] = ma.filled(land_cover_class[final_mask], fill_value=nodata_value)
         
         profile = molcopa_src.profile
-        profile.update(dtype=rasterio.int16, count=1, compress='lzw', nodata=nodata_value)
+        profile.update(dtype=rasterio.uint8, count=1, compress='lzw', nodata=nodata_value)
         with rasterio.open(output_path, 'w', **profile) as dst:
             dst.write(output_data, 1)
             dst.write_colormap(1, consts.MOLCA_Legend_Colormap)
@@ -225,7 +260,7 @@ def create_land_cover_map(molcopa_path, count_path, output_path,
 @only_timing
 def process_land_cover_from_source(molcop_source_path, count_path, output_path, 
                                    min_datasets, min_confidence_threshold, 
-                                   strategy_name='maximum', nodata_value=consts.DEFAULT_TARGET_NO_DATA,
+                                   strategy_name, nodata_value=consts.DEFAULT_TARGET_NO_DATA,
                                    **strategy_kwargs):
     """
     """
@@ -258,9 +293,9 @@ def process_land_cover_from_source(molcop_source_path, count_path, output_path,
                 output_path=output_path,
                 min_datasets=min_datasets,
                 min_confidence_threshold=min_confidence_threshold,
-                strategy_name=strategy_name,
                 nodata_value=nodata_value,
-                **strategy_kwargs
+                strategy_name=strategy_name,
+                strategy_kwargs=strategy_kwargs,
             )
 
     elif molcop_source_path.lower().endswith(('.tif', '.tiff')):
@@ -271,8 +306,8 @@ def process_land_cover_from_source(molcop_source_path, count_path, output_path,
             output_path=output_path,
             min_datasets=min_datasets,
             min_confidence_threshold=min_confidence_threshold,
-            strategy_name=strategy_name,
             nodata_value=nodata_value,
+            strategy_name=strategy_name,
             **strategy_kwargs
         )
     else:
@@ -335,10 +370,15 @@ def batch_process_directory(input_dir, count_dir, output_dir, molcopa_pattern,
             count_path = os.path.join(count_dir, count_filename)
             
             # Create name of output file
-            strategy_name = kwargs.get('strategy_name', 'maximum')
+            strategy_name = kwargs.get('strategy_name')
+            if strategy_name is None: raise ValueError("Strategy name should be offered.")
+            
             min_datasets, min_confidence_threshold = kwargs.get('min_datasets'), kwargs.get('min_confidence_threshold')
             output_filename = f"{base_name.replace('.tif.tar.gz', '')}_label_{strategy_name}_{min_datasets}_{min_confidence_threshold}.tif"
-            output_path = os.path.join(output_dir, output_filename)
+            current_output_dir = os.path.join(output_dir, f"{strategy_name}_{min_datasets}_{min_confidence_threshold}")
+            os.makedirs(current_output_dir, exist_ok=True)
+            output_path = os.path.join(current_output_dir, output_filename)
+            
 
             # 2. Check if count file exists
             if not os.path.exists(count_path):
@@ -373,12 +413,15 @@ def batch_process_directory(input_dir, count_dir, output_dir, molcopa_pattern,
 if __name__ == '__main__':
     
     # --- 1. Configuration ---
-    #INPUT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\Tiffs'
-    #COUNT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\Tiffs'
-    #OUTPUT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\LandCover'
-    INPUT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/Tiffs"
-    COUNT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/Tiffs"
-    OUTPUT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/LandCover"
+    MAX_WORKER = 4
+    # in windows
+    INPUT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\Tiffs'
+    COUNT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\Tiffs'
+    OUTPUT_DIRECTORY = r'D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Static_products_processing\MOLCOPA\Africa_2019\LandCover'
+    # in mac
+    #INPUT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/Tiffs"
+    #COUNT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/Tiffs"
+    #OUTPUT_DIRECTORY = r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Static_products_processing/MOLCOPA/Africa_2019/LandCover"
 
     # Define the pattern of MOLCOPA file name
     MOLCOP_FILE_PATTERN = r"^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$"
@@ -391,12 +434,12 @@ if __name__ == '__main__':
         return molcop_name.replace('.tif.tar.gz', '_extra.tar.gz')
 
     # --- 2. Strategy parameters setting---
-    min_confidence_threshold_list = [0.6]#[0, 0.67, 0.7, 0.8, 0.9]
+    min_confidence_threshold_list = [ 0.67]#[0, 0.5, 0.6, 0.67, 0.7, 0.8, 0.9]
     for min_confidence_threshold in min_confidence_threshold_list:
         processing_params = {
             'min_datasets': 3,
             'min_confidence_threshold': min_confidence_threshold,
-            'strategy_name': 'maximum',
+            'strategy_name': 'mix_overall_maximum',#'maximum',
             'nodata_value': consts.DEFAULT_TARGET_NO_DATA
         }
         print(f"{Fore.CYAN}PROCESSING PARAMS: {processing_params}{Style.RESET_ALL}")

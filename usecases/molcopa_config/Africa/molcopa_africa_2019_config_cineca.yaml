@@ -1,6 +1,6 @@
 base:
   dst_crs_epsg: 4326
-  num_workers: 40
+  num_workers: 48
   parallel_method: "tiles"
   ignore_eds: []
   log_level: 'info'
@@ -32,10 +32,41 @@ molco:
 molcopa:
   handle_number_of_tiles: #['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN', '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
   label_threshold:
-    1:
+    N:
+      Type: 'N'
       M: 2
+      T: 1
     'N-1':
+      Type: 'N-1'
       M: 3
+    'Majority_3_0':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0
+    'Majority_3_05':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.5
+    'Majority_3_067':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.67
+    'Majority_3_07':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.7
+    'Majority_3_08':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.8
+    'Majority_3_09':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.9
+    'MixOAMajor_3_067':
+      Type: MIXOAMAJOR
+      M: 3
+      T: 0.67
   export_molcopa_dir_name: "Tiffs"
   skip_existing: true
   skip: false

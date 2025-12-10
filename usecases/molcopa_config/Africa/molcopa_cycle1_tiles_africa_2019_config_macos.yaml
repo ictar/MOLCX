@@ -12,14 +12,14 @@ input:
   molcx_legend_path: ""
   tif_name_type: 'cci_tif_10m'
 output:
-  base_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCOPA/Africa_2019_compressed/Results"
+  base_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCOPA/Africa_2019_addmixstrategy/Results"
   matcher_csv_name: "gpkg_Cycle1_tiles_africa_2019_prod_exist.csv"
   matcher_gpkg_name: "Cycle1_tiles_africa_2019_prod_exist.gpkg"
   #stat_dir_name: "Stats.paral.pro.all.ph1"
   stat_dir_name: "Stats"
 matcher:
-  #clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase1/Processing_and_data/CCI_production/v2/Africa_static_2019"
-  clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Cycle1_tiles/Africa_ph1_v2"
+  clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase1/Processing_and_data/CCI_production/v2/Africa_static_2019"
+  #clsfied_data_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Cycle1_tiles/Africa_ph1_v2"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "CCI_location"
@@ -32,12 +32,43 @@ molco:
   handle_number_of_tiles: 1
   skip: true
 molcopa:
-  handle_number_of_tiles:  3 #['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN', '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
+  handle_number_of_tiles: ['33NWH', '33NWJ', '34NBN', '34NBP', '34NCN'] #, '34NDL', '34NDM', '34NEN', '34NFN', '34PDQ', '34PFS', '34PGS', '35NQA', '35NQB', '35NRA', '35NRB', '37NGC', '37NGD', '37NHD', '38NKJ']
   label_threshold:
-    1:
+    N:
+      Type: 'N'
       M: 2
+      T: 1
     'N-1':
+      Type: 'N-1'
       M: 3
+    'Majority_3_0':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0
+    'Majority_3_05':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.5
+    'Majority_3_067':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.67
+    'Majority_3_07':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.7
+    'Majority_3_08':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.8
+    'Majority_3_09':
+      Type: 'MAJORITY'
+      M: 3
+      T: 0.9
+    'MixOAMajor_3_067':
+      Type: MIXOAMAJOR
+      M: 3
+      T: 0.67
   export_molcopa_dir_name: "Tiffs"
   skip_existing: false
   skip: false

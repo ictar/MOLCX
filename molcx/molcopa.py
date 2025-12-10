@@ -20,27 +20,55 @@ from utils.path import make_sure_dir_exist, check_files_exist
 from utils.process_bar import print_progress_bar
 from utils.string import divide_dss_multi_binary
 from utils.unarchive import compress_to_tar_gz
-from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype, count_valid_pixels, export_raster_from_grassdb
+from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype, count_valid_pixels, export_raster_from_grassdb, remove_rasters
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
 from config import consts
 
-DEFAULT_LABEL_THRESHOLDS = {1: {'M': 2}, 'N-1': {'M': 3}}
-
+DEFAULT_LABEL_THRESHOLDS = {
+     'N': {'M': 2, 'T': 1},  # N agreement, or overall agreement
+     'N-1': {'M': 3}, # N-1 agreement
+     'Majority': {'M': 3, 'T': 0.5}, # majority agreement
+     'MixOAMajor': {'M': 3, 'T': 0.5}, # mix agreement: overall agreement + majority agreement
+}
      
-def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, threshold, threshold_conf):
-     M = threshold_conf['M']
-     N = len(multi_pixel_values)
-     if prob and N >= M and threshold > 0: # at least M maps have valid positive values (note that positive values indicate lc class while negative values indicate non-lc class)) 
-          max_cls = max(prob, key=prob.get)  # class with maximum probability
-          max_prob = prob[max_cls]
-          if max_prob != 0 and max_prob >= threshold:  # check against threshold
-               #print(f"[tid={tid}]Pixel ({r}, {c}) - Class {max_cls} with probability {max_prob} >= threshold {threshold}, set label band to {label_codes[max_cls]}")
-               return label_codes[max_cls]  # set the label band to the class code
+def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, strategy_conf):
+     M = strategy_conf['M'] # minimum number of multi-class maps
+     N = len(multi_pixel_values) # current number of valid multi-class maps
+     strategy_type = strategy_conf['Type'].upper()
+     
+     # If no probability available or no multi-class maps at all, cannot classify
+     if prob is None or not prob or N==0: return None
+     
+     # Determine threshold
+     threshold = strategy_conf.get('T', 0)
+     if strategy_type == 'N': threshold = 1 # overall agreement
+     elif strategy_type == 'N-1': threshold = (N-1)/N #  # N-1 agreement
+     
+     # pick the class with maximum probability
+     max_cls = max(prob, key=prob.get)
+     max_prob = prob[max_cls]
+     # for different strategies
+     if strategy_type == 'N': # Strategy 1: N (overall agreement)
+          if (N >= M) and (max_prob == 1.0):
+               return label_codes[max_cls]
           else:
                return None
-     else:
-          return None
+     if strategy_type == 'N-1': # Strategy 2: N-1
+          if (N >= M) and ( threshold > 0 and max_prob >= threshold): # at least M multi-class maps have valid values
+               return label_codes[max_cls]  # set the label band to the class code
+          else: return None
+     if strategy_type == 'MAJORITY': # Strategy 3: MAJORITY
+          if N >= M and max_prob > threshold: return label_codes[max_cls]
+          else: return None
+     if strategy_type == 'MIXOAMAJOR': # Strategy 4: MIXOAMAJOR = MAJORITY + Overall Agreement
+          cond_base = (N >= M) and (max_prob > threshold)
+          cond_special = (N == 2) and (max_prob == 1.0)
+          if cond_base or cond_special: return label_codes[max_cls]
+          else: return None
+     
+     # Unknown strategy
+     raise ValueError(f"Unknown strategy type {strategy_type}!")
 
 @only_timing
 def molcopa_generator(tid, dss, region, **kws):
@@ -62,7 +90,7 @@ def molcopa_generator(tid, dss, region, **kws):
      skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
      molcopa_dir = kws.get('molcopa_dir', None)
      binary_ds = kws.get('binary_ds')      # binary map names: same size/resolution
-     label_thresholds = kws.get('label_threshold', DEFAULT_LABEL_THRESHOLDS) # If threshold is 1, it is similar to MOLCA.
+     label_thresholds = kws.get('label_threshold', DEFAULT_LABEL_THRESHOLDS) # If threshold is N, it is similar to MOLCA.
      #label_thresholds = sorted(label_thresholds)  # sort thresholds for consistent output
      if 'N-1' not in label_thresholds:  # add N-1 agreement threshold if not present
           label_thresholds['N-1'] = {'M': 3} # N-1 agreement
@@ -85,15 +113,16 @@ def molcopa_generator(tid, dss, region, **kws):
      # check if skip existing
      if skip_existing and molcopa_dir is not None:
           # check if all output files exist, including the compressed molcopa tiff and all label bands as well the count band
-          label_band_names = [f"{molcopa_name}_label_threshold_{t}" if t != 'N-1' else f"{molcopa_name}_label_threshold_N-1" for t in label_thresholds.keys()]
-          label_band_names.append(f"{molcopa_name}_label_majority")
+          label_band_names = [f"{molcopa_name}_label_{t}" for t in label_thresholds.keys()]
           label_band_names.append(f"{molcopa_name}_mcm_count") # count band
-          to_check_files = [os.path.join(molcopa_dir, f"{lb}.tif") for lb in label_band_names] + [os.path.join(molcopa_dir, f"{molcopa_name}.tif.tar.gz")]
+          to_check_files = [os.path.join(molcopa_dir, f"{lb}.tif") for lb in label_band_names] + [os.path.join(molcopa_dir, f"{molcopa_name}.tif")]
           if check_files_exist(to_check_files):
                # all exist, skip
                print(f"{Fore.YELLOW}[tid={tid}] All MOLCOPA output files exist in {molcopa_dir}, skip MOLCOPA generation.{Style.RESET_ALL}")
                # we need to get output_map_names
                output_map_names = [f"{molcopa_name}_{cls}" for cls in label_codes.keys() if cls != 'No data'] + label_band_names # output map names including class bands and label bands plus count band
+               # remove used_eds to save space
+               remove_rasters(dss)
                return True, output_map_names, used_eds
           else:
                print(f"[tid={tid}] Some MOLCOPA output files do not exist in {molcopa_dir}, continue MOLCOPA generation.")
@@ -111,12 +140,8 @@ def molcopa_generator(tid, dss, region, **kws):
           b = garray.array(dtype="uint8")
           b[...] = target_no_data
           label_bands[t] = b
-     # initialize a label band for majority agreement output
-     major_label_band = garray.array(dtype="uint8")
-     major_label_band[...] = target_no_data
      # initialize a band for number of multi-class EDs used
      N_band = garray.array(dtype="uint8")
-     major_label_band[...] = target_no_data
 
      # auxiliary variables
      code_labels = {label_codes[cls]: cls for cls in class_names}  # reverse mapping for convenience
@@ -183,26 +208,10 @@ def molcopa_generator(tid, dss, region, **kws):
                          else:
                               class_bands[cls][r, c] = prob[cls]
                
-               # Set label bands for different thresholds
-               for threshold, threshold_conf in label_thresholds.items():
-                    cur_threshold = threshold
-                    if threshold == 'N-1':
-                         cur_threshold = (total - 1) / total  # N-1 agreement threshold, here, total is N
-                         if cur_threshold <= 0: # no valid pixel values, set to target_no_data
-                              label_bands[threshold][r, c] = target_no_data
-                              continue
-                    label_code = get_label_class(prob, pixel_values, binary_pixel_values, label_codes, cur_threshold, threshold_conf)
-                    label_bands[threshold][r, c] = label_code if label_code is not None else target_no_data
-               # Set majority agreement label band
-               if prob is not None and len(pixel_values) >= 3:
-                    best_class = max(prob, key=prob.get)  # class with maximum probability
-                    # check if the best_class has probability > 0.5
-                    if prob[best_class] > 0.5:
-                         major_label_band[r, c] = label_codes[best_class]
-                    else:
-                         major_label_band[r, c] = target_no_data
-               else:
-                    major_label_band[r, c] = target_no_data
+               # Set label bands for different strategies
+               for strategy_name, strategy_conf in label_thresholds.items():                         
+                    label_code = get_label_class(prob, pixel_values, binary_pixel_values, label_codes, strategy_conf)
+                    label_bands[strategy_name][r, c] = label_code if label_code is not None else target_no_data
                     
                #if prob: print(f"[tid={tid}]Pixel ({r}, {c}) - Values(multi): {pixel_values}, Values(binary): {binary_pixel_values}; Probabilities: {prob}")
 
@@ -225,7 +234,7 @@ def molcopa_generator(tid, dss, region, **kws):
      # Save label band
      label_band_names = []
      for threshold, band in label_bands.items():
-          outname = f"{molcopa_name}_label_threshold_{threshold}" if threshold != 'N-1' else f"{molcopa_name}_label_threshold_N-1"
+          outname = f"{molcopa_name}_label_{threshold}"
           print(f"[tid={tid}]Saving label band to {outname}")#, stat: {np.unique(band, return_counts=True)}")
           band.name = outname
           band.write(mapname=outname, overwrite=True)
@@ -233,15 +242,6 @@ def molcopa_generator(tid, dss, region, **kws):
           run_command("r.null", map=outname, null=target_no_data)
           label_band_names.append(outname)
           output_map_names.append(outname)
-
-     # Save majority-based label band
-     major_outname = f"{molcopa_name}_label_majority"
-     print(f"[tid={tid}]Saving majority agreement label band to {major_outname}")#, stat: {np.unique(major_label_band, return_counts=True)}")
-     major_label_band.name = major_outname
-     major_label_band.write(mapname=major_outname, overwrite=True)
-     run_command("r.null", map=major_outname, null=target_no_data)
-     label_band_names.append(major_outname)
-     output_map_names.append(major_outname)
      
      # Save N band
      N_outname = f"{molcopa_name}_mcm_count"

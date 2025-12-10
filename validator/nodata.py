@@ -17,7 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 from tqdm import tqdm
 from glob import glob
-from deprecated import deprecated 
+#from deprecated import deprecated 
 
 from config import consts
 from utils.file_iter import find_molcopa_files
@@ -63,7 +63,7 @@ def valid_data_stats(data, nodata_value):
     return statics
 
 #--------- multi map nodata comparison analysis ---------#
-@deprecated(reason="Useless", version="1.0.0")
+#@deprecated(reason="Useless", version="1.0.0")
 def nodata_stats_by_class(reference_data, target_data, nodata_value):
     """
     Calculate NoData statistics for each class in the target_data compared to reference_data.
@@ -93,7 +93,7 @@ def nodata_stats_by_class(reference_data, target_data, nodata_value):
 
     return pd.DataFrame(results)
 
-@deprecated(reason="Useless", version="1.0.0")
+#@deprecated(reason="Useless", version="1.0.0")
 def spatial_consistency_stats(datas, nodata_value):
     """
     计算空间一致性统计信息。
@@ -116,7 +116,7 @@ def spatial_consistency_stats(datas, nodata_value):
         "jaccard_indices": jaccard_indices
     }
 
-@deprecated(reason="Useless", version="1.0.0")
+#@deprecated(reason="Useless", version="1.0.0")
 def generate_nodata_mask_stack(raster_paths, output_path):
     """
     生成多个 raster 的 NoData 掩码图，并写入一个多波段 GeoTIFF。
@@ -200,62 +200,31 @@ def summarize_nodata_analysis(df):
 # File Handler & Entry Point
 # ==============================================================================
 
-@only_timing
-def process_analysis(molcop_source_path, extra_path, label_file_patterns, nodata_value=consts.DEFAULT_TARGET_NO_DATA
+#@only_timing
+def process_analysis(molcop_source_path, label_file_infos, nodata_value=consts.DEFAULT_TARGET_NO_DATA
                                    ):
-    if molcop_source_path.lower().endswith('.tar.gz'):
-        print(f"The input file is a compressed file: {molcop_source_path}")
-        with tempfile.TemporaryDirectory() as temp_dir:
-            with tarfile.open(molcop_source_path, 'r:gz') as tar:
-                tar.extractall(path=temp_dir, filter='fully_trusted')
-            
-            tif_files = glob(os.path.join(temp_dir, 'MOLCOPA_*.tif'), recursive=False)
-            if not tif_files:
-                raise FileNotFoundError(f"No .tif file in the uncompressed file: {molcop_source_path}")
-            TID = Path(molcop_source_path).name.split('_')[1].split('.')[0]
-
-            extracted_molcopa_path = tif_files[0]
-            
-            # handle extra file
-            if extra_path.lower().endswith('.tar.gz'):
-                with tarfile.open(extra_path, 'r:gz') as tar:
-                    tar.extractall(path=temp_dir, filter='fully_trusted')
-               
-                # get label file
-                label_files = {}
-                for label_file_pattern in label_file_patterns:
-                    matched_files = glob(os.path.join(temp_dir, label_file_pattern), recursive=False)
-                    if not matched_files:
-                        raise FileNotFoundError(f"No {label_file_pattern} file in the uncompressed file: {extra_path}")
-                    label_files[label_file_pattern] = matched_files[0]
-            
-            print(f"Find uncompressed molcopa file ({extracted_molcopa_path}) and label files ({label_files})")
-                
-            results = []
-            for label_name, label_path in label_files.items():
-                result = _single_nodata_analysis(label_path)
-                result['label_pattern'] = label_name
-                result['tid'] = TID
-                #print(result) # DEBUG
-                results.append(result)
-            return pd.DataFrame(results)
-
-    else:
-        raise ValueError(f"Unsupport file format: {molcop_source_path}. Only .tar.gz file is allowed")
-
-    print(f"Finished! Output file is saved in {output_path}")
+    TID = Path(molcop_source_path).name.split('_')[1].split('.')[0]
+        
+    results = []
+    for label_name, label_path in label_file_infos.items():
+        result = _single_nodata_analysis(label_path)
+        result['label_pattern'] = label_name
+        result['tid'] = TID
+        #print(result) # DEBUG
+        results.append(result)
+    return pd.DataFrame(results)
   
 # ==============================================================================
 # Batch Processing Function
 # ==============================================================================
-def batch_process_directory(input_dir, extra_path, output_dir, molcopa_pattern, only_tids,
-                            extra_naming_rule, label_file_patterns, nodata_value=consts.DEFAULT_TARGET_NO_DATA):
+@only_timing
+def batch_process_directory(input_dir, output_dir, molcopa_pattern, only_tids,
+                            label_file_patterns, nodata_value=consts.DEFAULT_TARGET_NO_DATA):
     """
     [Batch function] Processes all matching files in a directory.
     """
     print(f"--- Begin the batch process ---")
     print(f"Input dir: {input_dir}")
-    print(f"Extra dir: {extra_path}")
     print(f"Output dir: {output_dir}")
     print(f"MOLCOPA pattern: {molcopa_pattern}")
 
@@ -286,25 +255,14 @@ def batch_process_directory(input_dir, extra_path, output_dir, molcopa_pattern, 
             
             # 1. infer name of count file and output file
             base_name = os.path.basename(molcopa_path)
-            
-            # Find count file
-            extra_filename = extra_naming_rule(base_name)
-            current_extra_path = os.path.join(extra_path, extra_filename)
-
-            # 2. Check if extra file exists
-            if not os.path.exists(current_extra_path):
-                print(f"  -> Error: Cannot find corresponding count file: {current_extra_path}. Skip it.")
-                fail_count += 1
-                continue
-            
-            print(f"  -> Corresponding extra file: {current_extra_path}")
-            print(f"  -> The output file will be saved to {output_dir}")
+            # 2. find label files
+            label_file_infos = {lp: os.path.join(input_dir, f"MOLCOPA_{tid}_label_{lp}.tif")for lp in label_file_patterns}
 
             # 3. process single file
             df = process_analysis(
                 molcop_source_path=molcopa_path,
-                extra_path=current_extra_path,
-                label_file_patterns=label_file_patterns, nodata_value=nodata_value
+                label_file_infos=label_file_infos,
+                nodata_value=nodata_value
             )
             if not df.empty:
                 results.append(df)
@@ -351,7 +309,4 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    def get_extra_filename(molcop_name):
-        return molcop_name.replace('.tif.tar.gz', '_extra.tar.gz')
-
-    batch_process_directory(args.raster_dir, args.raster_dir, args.out, args.tid_pattern, args.tids, get_extra_filename, args.label_file_pattern, args.nodata)
+    batch_process_directory(args.raster_dir, args.out, args.tid_pattern, args.tids, args.label_file_pattern, args.nodata)

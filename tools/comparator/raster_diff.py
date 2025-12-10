@@ -383,8 +383,14 @@ def main():
         "--suffix-b",
         help="[Only in DIR mod] suffix of file in directory (A) (e.g., '_compressed.tif')"
     )
+    parser.add_argument(
+        "--ignore-missing",
+        help="Ignore the case when there is no corresponding pair.",
+        action="store_true"
+    )
     args = parser.parse_args()
 
+    print(f"If ignore missing pairs: {args.ignore_missing}")
     # Standardize path
     path1 = Path(args.input1).resolve()
     path2 = Path(args.input2).resolve()
@@ -437,10 +443,16 @@ def main():
 
         # Check for any differences.
         total_same = sum(1 for r in results if 'is_same' in r and r['is_same'])
+        missing_pair_count = 0
+        for r in results:
+            for diff in r['differences']:
+                if diff['type'] == 'MissingPair':
+                    missing_pair_count += 1
+            
         meta['number_of_compared_files'] = len(results)
         meta['number_of_inconsistent_files'] = len(results) - total_same
-        if len(results) == total_same:
-            print("✅ All comparison items are completely identical.")
+        if (len(results) == total_same) or (args.ignore_missing and len(results) == total_same+missing_pair_count):
+            print(f"✅ All comparison items are completely identical. ({total_same} pairs are same; {missing_pair_count} cannot find corresponding.)")
             meta['is_same'] = True
         else:
             print(f"❌ Discover the differences! {len(results) - total_same} / {len(results)} items are inconsistent.")

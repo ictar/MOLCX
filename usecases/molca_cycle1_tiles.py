@@ -2,6 +2,7 @@ import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import json
 import yaml
+import shutil
 from config import consts
 from utils import timing
 
@@ -45,6 +46,9 @@ def MOLCA_cycle1_tiles(config_path):
     matcher_csv = os.path.join(resdir, output_config['matcher_csv_name'])
     matcher_file = os.path.join(resdir, output_config['matcher_gpkg_name'])
     stat_dir=os.path.join(resdir, output_config['stat_dir_name'])
+    os.makedirs(resdir, exist_ok=True)
+    ## copy configuration file to resdir
+    shutil.copyfile(config_path, os.path.join(resdir, "config.yaml"))
        
     # tile matching
     matcher_config = config['matcher']

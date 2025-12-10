@@ -219,7 +219,15 @@ def grass_temp_region():
         # region named by it, it is possible to use del_temp_region
         gs.del_temp_region()  # clean temporal region
 
-
+def remove_rasters(rasters):
+    """Delete rasters in GRASS GIS"""
+    try:
+        if rasters:
+            gs.run_command("g.remove", type="raster", name=",".join(rasters), flags="f")
+    except Exception as e:
+        print(f"Delete rasters ({rasters}) error: {e}")
+        return False
+    return True
 
 def remove_group_and_rasters(group_name, subgroup_name=None, remove_rasters=True):
     """
