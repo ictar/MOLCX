@@ -18,7 +18,7 @@ from utils.timing import timing, only_timing
 from utils.visualization import vis_raster_class_dist
 from utils.path import make_sure_dir_exist, check_files_exist
 from utils.process_bar import print_progress_bar
-from utils.string import divide_dss_multi_binary
+from MOLCX.utils.str_ops import divide_dss_multi_binary
 from utils.unarchive import compress_to_tar_gz
 from utils.raster_grass import remove_group_and_rasters, get_raster_auto_dtype, count_valid_pixels, export_raster_from_grassdb, remove_rasters
 from molcx.preprocess import *

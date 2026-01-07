@@ -16,7 +16,7 @@ from collections import defaultdict, Counter
 from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from utils.path import make_sure_dir_exist
-from utils.string import divide_dss_multi_binary
+from MOLCX.utils.str_ops import divide_dss_multi_binary
 from utils.raster_grass import export_raster_from_grassdb
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
