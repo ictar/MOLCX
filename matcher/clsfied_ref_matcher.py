@@ -7,14 +7,19 @@
 '''
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-
+import glob
+import time
+import rasterio
 import geopandas as gpd
 import pandas as pd
+import pyproj
+from shapely.ops import transform
 from shapely.geometry import box
 from pyproj import Transformer
 from utils.timing import timing
 from utils.file_iter import tif_file_iter
 from utils.path import make_sure_dir_exist
+from utils.vector_op import conver_kml_to_gpkg
 from config import consts
 from shapely.validation import make_valid, explain_validity
 
@@ -175,3 +180,124 @@ def tiles_reference_matcher(tiles_geojson, ref_data_dir, dst_csv, dst_file=None,
         make_sure_dir_exist(dst_file, is_file=True)
         res_intersection.to_file(dst_file, layer=dst_file.split("/")[-1][0:-5], driver="GPKG")
     return df_final
+
+
+@timing
+def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None, geo_column_name='geometry', tile_id_column='Name', ref_column_name='Existing_data_location'):
+    """
+    Matches Sentinel-2 Tiles (defined in a Grid file) with Reference Data (Raster files).
+    It first ensures the Grid is in GeoPackage format for performance, then performs
+    a spatial intersection in EPSG:4326 to handle multi-zone UTM data.
+    
+    Args:
+        s2_grid_path (str): Path to the S2 Grid KML or existing GPKG file.
+        ref_data_dir (str): Directory where reference GeoTIFFs are stored.
+        dst_csv (str): Path to save the output CSV (Master Lookup Table).
+        dst_gpkg (str, optional): Path to save a visualization GPKG of the matches.
+        geo_column_name (str, optional): The column name in the Grid file containing geometries (e.g., 'geometry').
+        tile_id_column (str): The column name in the Grid file containing Tile ID (e.g., 'Name').
+        ref_column_name (str, optional): The column name for reference data paths in the output (e.g., 'Existing_data_location').
+    
+    Returns:
+        pd.DataFrame: The matching result table.
+    """
+    print(f"\n[s2_grid_reference_matcher] Process started.")
+    print(f"  > Grid Input: {s2_grid_path}")
+    print(f"  > Reference Dir: {ref_data_dir}")
+    
+    dest_crs = "EPSG:4326"
+
+    # --- 1. KML to GPKG Conversion (Optimization Step) ---
+    s2_source_path = conver_kml_to_gpkg(s2_grid_path, ignore_exist=False)
+    
+    # --- 2. Load Sentinel-2 Tiles ---
+    print(f"  - Loading S2 Grid from {s2_source_path}...")
+    t0 = time.time()
+    
+    # read the S2 grid
+    tiles_gdf = gpd.read_file(s2_source_path)
+    
+    # check if tile_id_column exists
+    if tile_id_column not in tiles_gdf.columns:
+        raise ValueError(f"Column '{tile_id_column}' not found in grid file. Columns are: {tiles_gdf.columns.tolist()}")
+    
+    # Only keep ID and Geometry, rename ID column to keep consistency
+    tiles_gdf = tiles_gdf[[tile_id_column, geo_column_name]].rename(columns={tile_id_column: 'Tile_ID'})
+    
+    # Ensure it's EPSG:4326 (WGS84), which is our unified coordinate system for cross-zone matching
+    if tiles_gdf.crs is None or not tiles_gdf.crs.is_geographic:
+        print(f"  - Converting Tiles to {dest_crs} for matching...")
+        tiles_gdf = tiles_gdf.to_crs(dest_crs)
+        
+    print(f"  > Loaded {len(tiles_gdf)} tiles in {time.time() - t0:.2f}s.")
+
+    # --- 3. Scan and Index Reference Data ---
+    print("  - Scanning Reference Data (GeoTIFFs)...")
+    t0 = time.time()
+    
+    ref_gdf = _scan_raster_dir_to_gdf(ref_data_dir, label_col=ref_column_name, geom_col=geo_column_name, dest_crs=dest_crs)
+    
+    check_geom_validity(ref_gdf)
+        
+    print(f"  > Indexed {len(ref_gdf)} reference files in {time.time() - t0:.2f}s.")
+
+    # --- 4. Spatial Intersection (The Matching Core) ---
+    print("  - Performing Spatial Join (Intersecting)...")
+    t0 = time.time()
+    
+    matched_gdf = gpd.sjoin(tiles_gdf, ref_gdf, how="inner", predicate="intersects")
+    
+    print(f"  > Intersection complete. Found {len(matched_gdf)} matches in {time.time() - t0:.2f}s.")
+
+    # --- 5. Export Results ---
+    # only store necessary columns
+    if dst_csv:
+        # only store necessary columns
+        make_sure_dir_exist(dst_csv, is_file=True)             
+        matched_gdf[['Tile_ID', ref_column_name, 'layer']].to_csv(dst_csv, index=False)
+    if dst_gpkg:
+        make_sure_dir_exist(dst_gpkg, is_file=True)
+        matched_gdf.to_file(dst_gpkg, layer=dst_gpkg.split("/")[-1][0:-5], driver="GPKG")
+    return matched_gdf
+
+
+def _scan_raster_dir_to_gdf(directory, label_col, geom_col, dest_crs="EPSG:4326"):
+    """
+    Helper: Recursively finds TIFs, extracts BBox, transforms to dest_crs (default: EPSG:4326), 
+    and returns a GeoDataFrame.
+    """
+    data_list = []
+    target_crs = pyproj.CRS(dest_crs)
+    #go through all tif files
+    for info in tif_file_iter(directory):
+        fpath = info['path']
+        try:
+            # 1. get bounds and contruct polygon
+            bbox_poly = info['geometry']  # box(bounds.left, bounds.bottom, bounds.right, bounds.top)
+            src_crs = info['crs'] # raster.crs
+            
+            # 2. align crs if needed
+            if src_crs != target_crs:
+                project = pyproj.Transformer.from_crs(src_crs, target_crs, always_xy=True).transform
+                bbox_poly_aligned = transform(project, bbox_poly)
+            else:
+                bbox_poly_aligned = bbox_poly
+                
+            data_list.append({
+                label_col: os.path.abspath(fpath),
+                geom_col: bbox_poly_aligned,
+                "layer": info['layer']
+            })
+                
+        except Exception as e:
+            print(f"  ! Error: Process file {os.path.basename(fpath)}: {e}")
+            raise e
+            
+
+    if not data_list:
+        return gpd.GeoDataFrame()
+
+    gdf = gpd.GeoDataFrame(data_list, crs=dest_crs)
+    gdf = gdf.set_geometry(geom_col)
+    
+    return gdf
