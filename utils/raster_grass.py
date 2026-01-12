@@ -190,7 +190,7 @@ def align_tiles(tile1_path, tile2_path, tile1_band=1, tile2_band=1):
     return map1_array, map2_array, nodata1, nodata2
 
 
-# 提取每个样本点在不同栅格图层中的值
+# get sample values from raster layer for points in geojson file
 def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average"):
     gs.run_command('r.sample', input=raster_layer, points=geojson_file, output=output_csv, method=sample_method)
     
@@ -202,15 +202,15 @@ from contextlib import contextmanager
 @contextmanager
 def grass_temp_region():
     """
-    使用临时 GRASS GIS region 的上下文管理器。
-    进入时自动设置临时 region，退出时自动删除临时 region。
+    Use temporary GRASS GIS region context manager.
+    Automatically sets a temporary region on enter and deletes it on exit.
     """
     # store the current region settings and installs an atexit
     # handler to recover the current region on script termination
     gisbase, location_name, mapset = os.environ.get('GISDBASE'), os.environ.get('LOCATION_NAME', 'MOLCX'), os.environ.get('MAPSET', 'PERMANENT')
     #print(f"Initial Grass Env: gisbase={gisbase} | location_name={location_name} | mapset={mapset}")
     gsetup.init(gisbase, location_name, mapset)
-    gs.use_temp_region()  # 设置临时 region
+    gs.use_temp_region()  # Set a temporary region
     try:
         yield
     finally:

@@ -1,6 +1,7 @@
 import os
 import time
 import geopandas as gpd
+from shapely.geometry import Polygon, MultiPolygon, GeometryCollection
 
 def conver_kml_to_gpkg(input_path, ignore_exist=False):
     """
@@ -36,3 +37,33 @@ def conver_kml_to_gpkg(input_path, ignore_exist=False):
             raise e
             
     raise ValueError(f"Unsupported grid file format: {ext}. Please use .kml or .gpkg")
+
+def extract_polygons(geom):
+    """
+    Extracts only polygon features from a geometry.
+    """
+    if geom is None:
+        return None
+        
+    # return Polygon or MultiPolygon as is
+    if geom.geom_type in ['Polygon', 'MultiPolygon']:
+        return geom
+        
+    # if it's a GeometryCollection, extract polygons
+    if geom.geom_type == 'GeometryCollection':
+        polys = []
+        for g in geom.geoms:
+            if g.geom_type in ['Polygon', 'MultiPolygon']:
+                polys.append(g)
+        
+        if not polys:
+            return None # no polygons found
+        
+        # if there is only one polygon, return it; if multiple, return as MultiPolygon
+        if len(polys) == 1:
+            return polys[0]
+        else:
+            return MultiPolygon(polys)
+            
+    # for other geometry types, return None
+    return None 

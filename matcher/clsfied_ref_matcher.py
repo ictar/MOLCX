@@ -13,13 +13,15 @@ import rasterio
 import geopandas as gpd
 import pandas as pd
 import pyproj
+from pathlib import Path
 from shapely.ops import transform
 from shapely.geometry import box
 from pyproj import Transformer
 from utils.timing import timing
 from utils.file_iter import tif_file_iter
 from utils.path import make_sure_dir_exist
-from utils.vector_op import conver_kml_to_gpkg
+from utils.vector_op import conver_kml_to_gpkg, extract_polygons
+from utils.epsg import get_epsg_from_tileid
 from config import consts
 from shapely.validation import make_valid, explain_validity
 
@@ -246,18 +248,28 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
     t0 = time.time()
     
     matched_gdf = gpd.sjoin(tiles_gdf, ref_gdf, how="inner", predicate="intersects")
+    matched_gdf = matched_gdf.set_geometry(geo_column_name)
     
     print(f"  > Intersection complete. Found {len(matched_gdf)} matches in {time.time() - t0:.2f}s.")
 
     # --- 5. Export Results ---
+    # set crs (UTM) column for each tile id
+    matched_gdf['tile_crs'] = matched_gdf['Tile_ID'].apply(lambda x: f"EPSG:{get_epsg_from_tileid(x)}")
     # only store necessary columns
     if dst_csv:
         # only store necessary columns
         make_sure_dir_exist(dst_csv, is_file=True)             
-        matched_gdf[['Tile_ID', ref_column_name, 'layer']].to_csv(dst_csv, index=False)
+        matched_gdf[['Tile_ID', ref_column_name, 'layer', 'tile_crs']].to_csv(dst_csv, index=False)
     if dst_gpkg:
         make_sure_dir_exist(dst_gpkg, is_file=True)
-        matched_gdf.to_file(dst_gpkg, layer=dst_gpkg.split("/")[-1][0:-5], driver="GPKG")
+        if matched_gdf.crs is None:
+            matched_gdf = matched_gdf.to_crs(dest_crs)
+        print(f"matched_gdf columns: {matched_gdf.columns}\nboundings: {matched_gdf.total_bounds}\ncrs: {matched_gdf.crs}")
+        # clear geometry, only keep the polygon
+        matched_gdf['geometry'] = matched_gdf.geometry.apply(extract_polygons)
+        matched_gdf = matched_gdf.dropna(subset=['geometry'])
+        matched_gdf.to_file(dst_gpkg, layer=Path(dst_gpkg).stem, driver="GPKG")
+        #matched_gdf.to_file(dst_gpkg.replace(".gpkg", ".geojson"), driver="GeoJSON")
     return matched_gdf
 
 

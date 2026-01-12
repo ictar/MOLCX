@@ -14,7 +14,7 @@ colorama_init()
 
 @timing.timing
 def MOLCA_cycle1_tiles(config_path):
-    # load configs
+    # ------------- load configs -------------
     print(f"Loading configuration {config_path}")
     config = {}
     with open(config_path, "r") as f:
@@ -50,7 +50,7 @@ def MOLCA_cycle1_tiles(config_path):
     ## copy configuration file to resdir
     shutil.copyfile(config_path, os.path.join(resdir, "config.yaml"))
        
-    # tile matching
+    # ------------- tile matching -------------
     matcher_config = config['matcher']
     geo_column_name=matcher_config["geo_column_name"]
     ref_column_name=matcher_config['ref_column_name']
@@ -63,11 +63,14 @@ def MOLCA_cycle1_tiles(config_path):
         print("Skip tile matching")
     
     pre_steps = config['preprocessing_steps']
+    # ------------- molcx generation -------------
     # molca
     if 'molca' in config:
+        # read molca config
         molca_config = config['molca']
         only_tiles = molca_config['handle_number_of_tiles']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
+        # generate molca
         if not molca_config.get('skip', False):
             kws = {
                 'preprocessors': pre_steps,

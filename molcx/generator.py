@@ -38,7 +38,8 @@ def ignore_this_ed(ed, ignore_eds):
     for ied in ignore_eds:
         if ied in ed: return True
     return False
-    
+
+# ------------- Serial Processing -------------
 def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Serial processing, no parallelism. Original one
 
@@ -168,6 +169,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
         
     return tiles_with_no_agreement
 
+# ------------- Serial Processing Tiles, Parallel Processing EDs -------------
 def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Traverse the tiles sequentially and process datasets in parallel for each tile.
 
@@ -304,7 +306,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         
     return tiles_with_no_agreement
 
-
+# ------------- Parallel Processing Tiles, Serial Processing EDs -------------
 def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
     #extract only tif file name
     ref_tif_name=Path(tile).stem
