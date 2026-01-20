@@ -16,7 +16,7 @@ from collections import defaultdict, Counter
 from utils.timing import timing
 from utils.visualization import vis_raster_class_dist
 from utils.path import make_sure_dir_exist
-from MOLCX.utils.str_ops import divide_dss_multi_binary
+from utils.str_ops import divide_dss_multi_binary
 from utils.raster_grass import export_raster_from_grassdb
 from molcx.preprocess import *
 from molcx.generator import molcx_generator
@@ -144,13 +144,19 @@ def molca_generation_v2(tid, dss, region, **kws):
     Args:
         tid (str): tile id
         dss (list): list of dataset name which have the same legend
-        cp_name (str): name of the cross product
-        molca_name (str): name of the MOLCA
+        region (str or dict): region setting, str means raster name; dict means region parameters
+        kws:
+            target_no_data: no data value (default consts.DEFAULT_TARGET_NO_DATA)
+            label_codes: dict of class label -> class code
+            stat_dir: where to save temporary stats
+            molca_dir: where to save the generated MOLCA
+            binary_ds: list of binary dataset names (label encoded as 'ClassA', 'Non-ClassA', etc.)
 
     Returns:
         bool: indicate if the MOLCA is generated or not
     """
     print(f"[DEBUG]kws: {kws}")
+    target_no_data = kws.get('target_no_data', consts.DEFAULT_TARGET_NO_DATA)
     label_codes = kws.get('label_codes', consts.MOLCA_Label_Codes)
     stat_dir = kws.get('stat_dir', '.')
     molca_dir = kws.get('molca_dir', None)
@@ -160,7 +166,11 @@ def molca_generation_v2(tid, dss, region, **kws):
     output_map_names = []
     cp_name, molca_name = f"MOLCA_{tid}", f"MOLCA_{tid}_F"
     #0. Set region
-    run_command("g.region", raster=region)
+    # Update in 20260113: support both str and dict for region. Currently, str means raster name; dict means region parameters and it is used for vector region setting
+    if isinstance(region, str):
+        run_command("g.region", raster=region)
+    elif isinstance(region, dict):
+        run_command("g.region", **region)
     #1. Computation of Cross Product. A cross-product was computed from the non-reference datasets, which generated a raster map with different values representing combinations of class values found within the input layers.
     run_command("r.cross", input=dss, output=cp_name, overwrite=True)
     output_map_names.append(cp_name)
@@ -275,7 +285,7 @@ def molca_generation_v2(tid, dss, region, **kws):
         print(f"Export molca {molca_name} to {molca_dir}")
         out_path = os.path.join(molca_dir, f"{molca_name}.tif")
         # MOD 2025-11-13: add createoptions to compress the output tif
-        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS)
+        export_raster_from_grassdb(raster_map=molca_name, out_path=out_path, target_no_data=target_no_data, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS)
         # generate some graphs
         #code_labels = {int(v): k for k, v in label_codes.items()}
         #vis_raster_class_dist(out_path, code_labels, stat_dir)
@@ -284,7 +294,7 @@ def molca_generation_v2(tid, dss, region, **kws):
         for ds in dss:
             if ds == 'Value': continue 
             # MOD 2025-11-13: add createoptions to compress the output tif
-            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=consts.DEFAULT_TARGET_NO_DATA, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS) 
+            export_raster_from_grassdb(raster_map=ds, out_path=os.path.join(stat_dir, f"{ds}.tif"), target_no_data=target_no_data, color_rule_file=consts.MOLCA_Legend_Colormap_rule_path, createopt=consts.DEFAULT_CREATEOPT_GRASS) 
     else:
         print(f"Current log level is {consts.LOG_LEVEL}, ignore.")
         
@@ -328,7 +338,7 @@ def MOLCA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsf
         ref_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
         stat_dir (str, optional): path to save the static information, including error matrix file. None means that the error matrix generation will skip. Defaults to None.
     """    
-    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molca_dir": kws.get("molca_dir", None), "binary_ds": kws["binary_ds"], }
+    map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molca_dir": kws.get("molca_dir", None), "binary_ds": kws["binary_ds"]}
     return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molca_generation_v2, map_generator_params, ref_rec_rules, clsfied_rec_rule,

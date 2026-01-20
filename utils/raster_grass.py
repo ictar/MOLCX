@@ -2,7 +2,7 @@
 import grass.script as gs
 import grass.script.array as garray
 import subprocess
-import os
+import os, shutil, sys
 import tempfile
 import numpy as np
 from colorama import Fore, Style
@@ -14,36 +14,37 @@ gdal.UseExceptions()
 
 def is_north_up(raster_path):
     """
-    检查栅格文件是否为 North-up（无旋转或翻转）。
+    Check if a raster file is North-up (no rotation or flipping).
     
-    参数:
-        raster_path (str): 栅格文件路径。
+    Arguments:
+        raster_path (str): Path to the raster file.
     
-    返回:
-        bool: 如果是 North-up 返回 True，否则返回 False。
+    Returns:
+        bool: True if the raster is North-up, False otherwise.
     """
     dataset = gdal.Open(raster_path)
     if dataset is None:
-        raise FileNotFoundError(f"无法打开文件: {raster_path}")
+        raise FileNotFoundError(f"Cannot open file: {raster_path}")
     
-    # 获取仿射变换矩阵
+    # Obtain the affine transformation matrix
     geotransform = dataset.GetGeoTransform()
     if not geotransform:
-        raise ValueError(f"无法获取 GeoTransform 信息: {raster_path}")
+        raise ValueError(f"Cannot get GeoTransform information: {raster_path}")
     
-    # 仿射变换矩阵的定义
+    # The geotransform tuple contains:
     # geotransform = (top_left_x, pixel_width, rotation_x, top_left_y, rotation_y, pixel_height)
     _, pixel_width, rotation_x, _, rotation_y, pixel_height = geotransform
 
-    # North-up 的条件：
-    # 1. 没有旋转：rotation_x 和 rotation_y 为 0。
-    # 2. 像素高度为负（top-left 的 Y 向下是负方向）。
+    # Two conditions for North-up:
+    # 1. No rotation: rotation_x and rotation_y are 0.
+    # 2. Pixel height is negative (top-left Y is downward).
     is_north_up = rotation_x == 0 and rotation_y == 0 and pixel_height < 0
     
     return is_north_up
+
 def fix_to_north_up(input_raster, output_raster):
     """
-    使用 gdalwarp 修正栅格为 North-up。
+    Use gdalwarp to fix a raster to be North-up.
     """
     cmd = [
         "gdalwarp", 
@@ -57,12 +58,12 @@ def fix_to_north_up(input_raster, output_raster):
 
 def reproject_raster(input_path, output_path, target_srs="EPSG:4326"):
     """
-    重新投影栅格文件。
-    
-    参数:
-        input_path (str): 输入栅格文件路径。
-        output_path (str): 输出栅格文件路径。
-        target_srs (str): 目标坐标参考系（默认为 "EPSG:4326"）。
+    Reproject a raster file to a target spatial reference system.
+
+    Arguments:
+        input_path (str): Path to the input raster file.
+        output_path (str): Path to the output raster file.
+        target_srs (str): Target spatial reference system (default is "EPSG:4326").
     """
     cmd = [
         "gdalwarp", 
@@ -73,7 +74,7 @@ def reproject_raster(input_path, output_path, target_srs="EPSG:4326"):
     subprocess.run(cmd, check=True)
     print(f"{input_path} now is reprojected to {target_srs}, the corrected version is {input_path}.")
 
-# 使用 GRASS 脚本工具导入 TIFF 文件到 GRASS GIS 中
+# Import a specific band from a multi-band TIFF file into GRASS GIS
 def import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
     """
     Import a specific band from a multi-band TIFF file into GRASS GIS.
@@ -111,6 +112,7 @@ def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, exte
             current_corrected_path = corrected_path
             corrected_path = os.path.join(temp_dir, f"{Path(current_corrected_path).stem}_reproj.tif")
             reproject_raster(current_corrected_path, corrected_path, target_srs="EPSG:4326")
+            # Note in 20260113: for `r.import`, If the coordinate reference system (CRS) of the input does not match the CRS of the project, the input is reprojected into the current project (previously called location). Therefore, even we have reprojected the raster to EPSG:4326, it is still necessary to use `r.import` to reproject it again to match the current location CRS.
             gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent,resolution=resolution)
             
         print(f"Imported band {band} from {input_tif} as {output_map}")
@@ -139,7 +141,9 @@ def extract_band_from_grass(raster_map):
 
     return data, nodata_value
 
-# CRS 对齐
+
+# --------------------------- Alignment Functions ---------------------------
+# Align CRS
 def align_crs(map1, map2):
     """使用 r.proj 工具将 map2 的 CRS 转换为 map1 的 CRS
 
@@ -148,7 +152,7 @@ def align_crs(map1, map2):
     gs.run_command('r.proj', input=map2, location=map1)
     print(f"Aligned CRS of {map2} to {map1}")
 
-# 分辨率对齐
+# Align Resolution
 def align_resolution(map1, map2, map2_output):
     """通过 r.resample 将 map2_grass 的分辨率调整为与 map1_grass 相同：
     Usage: align_resolution("map1_grass", "map2_grass")
@@ -160,7 +164,7 @@ def align_resolution(map1, map2, map2_output):
     gs.run_command('r.resample', input=map2, output=map2_output, resolution=resolution)
     print(f"Aligned resolution of {map2} to {map1} with result name {map2_output}")
 
-# 对齐范围 (Extent)：确保两个栅格地图的范围一致，可以使用 r.region 设置范围，然后将第二个栅格地图的范围调整为第一个栅格地图的范围
+# Align Extent
 def align_extent(map1, map2, map2_output):
     # 获取 map1 的范围
     gs.run_command('r.region', raster=map1)
@@ -189,13 +193,13 @@ def align_tiles(tile1_path, tile2_path, tile1_band=1, tile2_band=1):
     map2_array, nodata2 = extract_band_from_grass(align_extent_tile2)
     return map1_array, map2_array, nodata1, nodata2
 
-
+# --------------------------- Sampling Functions ---------------------------
 # get sample values from raster layer for points in geojson file
 def sample_raster(geojson_file, raster_layer, output_csv, sample_method="average"):
     gs.run_command('r.sample', input=raster_layer, points=geojson_file, output=output_csv, method=sample_method)
     
-    
-# grass_utils.py
+
+# --------------------------- Context Manager for Temporary GRASS Region ---------------------------
 import grass.script.setup as gsetup
 from contextlib import contextmanager
 
@@ -219,6 +223,92 @@ def grass_temp_region():
         # region named by it, it is possible to use del_temp_region
         gs.del_temp_region()  # clean temporal region
 
+@contextmanager
+def grass_dynamic_location(tile_id, epsg_code, cleanup=True):
+    """
+    Create a temporary GRASS GIS Location for each Tile.
+    Initialized based on epsg_code to ensure processing in native projection.
+    """
+    # 1. get system GRASS environment variables
+    global_gisbase, global_location_name = os.environ.get('GISDBASE'), os.environ.get('LOCATION_NAME', 'MOLCX')
+    
+    if not global_gisbase:
+        raise EnvironmentError("GISDBASE environment variable is not set. Please set it before running.")
+
+    # 2. create a unique location directory for the tile
+    location_name = f"{global_location_name}_Tile_{tile_id}"
+    mapset_name = "PERMANENT"
+    location_path = os.path.join(global_gisbase, location_name)
+    #print(f"Creating GRASS Location: {location_name} at {location_path} with EPSG:{epsg_code}")
+    
+    created = False
+    session = None
+    try:
+        # 3. Define projection (core step)
+        # Extracting the EPSG code number (For example, from "EPSG:32632" extract "32632")
+        epsg_num = str(epsg_code).split(':')[-1]
+        
+        # Create location for this tile
+        try:
+            if not os.path.exists(location_path):
+                create_grass_location_cross_platform(location_path, epsg_num)
+                created = True
+           
+        except Exception as e:
+            # If EPSG definition fails, try to use WKT or fallback, here we assume EPSG is valid
+            print(f"{Fore.RED}Failed to create location for EPSG:{epsg_num}. Error: {e}{Style.RESET_ALL}")
+            raise
+
+        # 4. Initialize GRASS session in the new location
+        session = gsetup.init(global_gisbase, location=location_name, mapset=mapset_name)
+        
+        yield  # return to the caller for processing within this location
+
+    finally:
+        # 5. clear up: finish the GRASS session and delete the temporary location directory
+        try:
+            if session: session.finish() # close the GRASS session
+            if cleanup and created:
+                shutil.rmtree(location_path, ignore_errors=True) # delete the temporary location directory
+            else:
+                print(f"{Fore.YELLOW}Warning: Temporary GRASS Location {location_name} at {location_path} not deleted (cleanup={cleanup}).{Style.RESET_ALL}")
+        except Exception as e:
+            print(f"{Fore.YELLOW}Warning: Failed to cleanup temp dir {location_path}: {e}{Style.RESET_ALL}")
+
+def create_grass_location_cross_platform(location_path, epsg_code):
+    """
+    Create a GRASS GIS Location at the specified path with the given EPSG code.
+    This function works across different operating systems.
+    
+    Parameters:
+        location_path (str): Path where the GRASS Location will be created.
+        epsg_code (str): EPSG code for the coordinate reference system.
+    """
+    # 1. Define the command based on the operating system
+    cmd_name = "grass"
+    # 2. Locate the GRASS executable
+    grass_executable = shutil.which(cmd_name)
+    if grass_executable is None and sys.platform.startswith("win"):
+        grass_executable = shutil.which("grass.bat")
+    if grass_executable is None:
+        raise FileNotFoundError(f"{cmd_name} executable not found in PATH.")
+    print(f"[DEBUG]Using GRASS executable at: {grass_executable}")
+    # 3. Define the parameters for creating the location
+    cmd = [
+        grass_executable,
+        "-c", f"EPSG:{epsg_code}",
+        "-e", location_path # -e: exit after creation of project or mapset. Only with -c flag
+    ]
+    try:
+        if not os.path.exists(location_path):
+            subprocess.run(cmd, check=True)
+            print(f"Created GRASS Location at {location_path} with EPSG:{epsg_code}")
+        else:
+            print(f"GRASS Location already exists at {location_path}")
+    except Exception as e:
+        print(f"{Fore.RED}Failed to create location for EPSG:{epsg_code}. Error: {e}{Style.RESET_ALL}")
+        raise
+# --------------------------- Remove Options ---------------------------
 def remove_rasters(rasters):
     """Delete rasters in GRASS GIS"""
     try:
@@ -259,6 +349,7 @@ def remove_group_and_rasters(group_name, subgroup_name=None, remove_rasters=True
         return False
     return True
 
+# --------------------------- Raster Info Options ---------------------------
 def get_raster_auto_dtype(mapname):
     """ Get the data type of a raster map in GRASS GIS and return the appropriate numpy dtype for garray.array. Refer to https://grass.osgeo.org/grass-stable/manuals/rasterintro.html
     """
@@ -284,6 +375,7 @@ def count_valid_pixels(raster_map, target_no_data=None):
     return valid_pixels
 
 
+# --------------------------- Export Options ---------------------------
 def export_raster_from_grassdb(raster_map, out_path, target_no_data, color_rule_file=None, createopt=None):
     if color_rule_file:
         # set color

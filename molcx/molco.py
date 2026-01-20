@@ -27,6 +27,7 @@ def molco_generation(tid, dss, region, **kws):
     Args:
         tid (str): tile id
         dss (list): list of dataset name which have the same legend
+        region (str or dict): region setting, str means raster name; dict means region parameters
         cp_name (str): name of the cross product
         molco_name (str): name of the MOLCN
 
@@ -38,7 +39,11 @@ def molco_generation(tid, dss, region, **kws):
     stat_dir = kws.get('stat_dir', '.')
     output_map_names = []
     # 0. Set region
-    run_command("g.region", raster=region)
+    # Update in 20260113: support both str and dict for region. Currently, str means raster name; dict means region parameters and it is used for vector region setting
+    if isinstance(region, str):
+        run_command("g.region", raster=region)
+    elif isinstance(region, dict):
+        run_command("g.region", **region)
     # 1. define all LC class
     lc_classes = [ele[0] for ele in sorted(label_codes.items(), key=lambda kv: (kv[1], kv[0]))]
     non_lc_classes = [f"Non_{lc}" for lc in lc_classes]

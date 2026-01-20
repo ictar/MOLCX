@@ -19,7 +19,11 @@ def import_grass(ins, **params):
         outp=f"{prefix}_{i}"
         print(f"[DEBUG] import {inp} to grass as {outp}")
         #set the region according to the reference data. Note that we should set align here to make sure the imported map align with current region in terms of pixel
-        gs.run_command("g.region", raster=region, align=region)
+        # Update in 20260113: support both str and dict for region. Currently, str means raster name; dict means region parameters and it is used for vector region setting
+        if isinstance(region, str):
+            gs.run_command("g.region", raster=region, align=region)
+        elif isinstance(region, dict):
+            gs.run_command("g.region", **region)
         #import data 
         #it is necessary to use exception pass here because in some cases raster is empty (only nan values). This happens for GHS raster and GSW because sometimes they show only class of interest with valid number and all the other classes with nan. Therefore we can fix this by creating new raster with 0 (which is value for other classes)
         try:

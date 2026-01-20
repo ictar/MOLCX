@@ -6,10 +6,12 @@
  * @desc MOLCA generation
 '''
 from grass.script import run_command, parse_command
-import os
+import os, tempfile, json
 from pathlib import Path
 import numpy as np 
 import pandas as pd
+import geopandas as gpd
+import shapely
 
 import concurrent
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -17,7 +19,8 @@ from multiprocessing import cpu_count
 from colorama import Fore, Style
 
 from utils.path import make_sure_dir_exist
-from utils.raster_grass import grass_temp_region
+from utils.raster_grass import grass_temp_region, grass_dynamic_location
+from utils.epsg import get_epsg_from_tileid
 from validator.error_matrix import error_matrix
 from molcx.preprocess import *
 from config import consts
@@ -29,6 +32,8 @@ def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generato
         _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_PARALLEL_TILES:
         _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
+    elif parallel_method == consts.METHOD_PARALLEL_TILES_UTM:
+        _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_SERIAL:
         _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     else:
@@ -306,7 +311,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
         
     return tiles_with_no_agreement
 
-# ------------- Parallel Processing Tiles, Serial Processing EDs -------------
+# ------------- Parallel Processing Tiles, Serial Processing EDs (WGS84)-------------
 def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
     #extract only tif file name
     ref_tif_name=Path(tile).stem
@@ -402,6 +407,7 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
      
 def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Tiles are processed in parallel, and each tile processes datasets sequentially.
+    Default method for WGS84 data.
 
     Args:
         rr_matcher_fpath (str): csv file path to the tile matching result
@@ -453,3 +459,208 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
     return tiles_with_no_agreement
 
 
+# ------------- Parallel Processing Tiles, Serial Processing EDs (UTM)-------------
+# TODO: to be tested
+def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
+    """Process a single tile in UTM coordinate system.
+    tile_info: a dictionary containing all the meta information of the tile, including: 
+       - tile_id: the tile id
+       - tile_crs: the crs of the tile
+       - tile_geom_utm: the geometry of the tile in utm coordinate system
+       - ed_data: a DataFrame containing the existing datasets information for this tile, with columns:
+            - ed_column_name: the location of the existing dataset
+            - layer: the layer name of the existing dataset
+    """
+    tile_id = tile_info['tile_id']
+    tile_crs = tile_info['tile_crs']
+    tile_geom = tile_info['tile_geom_utm']
+    ed_per_tile = tile_info['ed_data']
+    if stat_dir is not None and os.path.exists(os.path.join(stat_dir, f"{tile_id}.csv")):
+        print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
+        return False, tile_id, {}
+    
+    region, year = kws.get('region'), kws.get('year')
+    ignore_eds = kws.get('ignore_eds', [])
+    
+    # PreCheck
+    if only_tiles is not None:
+        if isinstance(only_tiles, str) and tile_id != only_tiles:
+            return False, tile_id, {}
+        elif isinstance(only_tiles, list) and tile_id not in only_tiles:
+            return False, tile_id, {}
+
+    # ATTENTION: cleanup parameter should be set dynamically based on the situation in the future!!!
+    with grass_dynamic_location(tile_id, tile_crs, cleanup=True):  # create a dynamic location for each tile
+        tmp_tile_geojson_path = None
+        try:
+            # === define region based on the tile geometry ===
+            tile_vect_name = f"tile_{tile_id}_boundary"
+            tile_vect_geojson_data = {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"id": 1},
+                        "geometry": shapely.geometry.mapping(tile_geom)
+                    }
+                ]
+            }
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.geojson', delete=False) as tmp_file:
+                json.dump(tile_vect_geojson_data, tmp_file)
+                tmp_tile_geojson_path = tmp_file.name
+
+            # import the tile boundary vector
+            # input: temporary file path
+            run_command('v.in.ogr', input=tmp_tile_geojson_path, output=tile_vect_name, overwrite=True, flags='o')
+            # set region based on the tile vector
+            geom_info = parse_command('v.info', map=tile_vect_name, flags='g')
+            raw_n, raw_s, raw_e, raw_w = float(geom_info['north']), float(geom_info['south']), float(geom_info['east']), float(geom_info['west'])
+            ## Smart Snapping
+            def snap_to_grid(val, grid_size=10):
+                return round(val / grid_size) * grid_size
+            snapped_n, snapped_s, snapped_e, snapped_w = snap_to_grid(raw_n), snap_to_grid(raw_s), snap_to_grid(raw_e), snap_to_grid(raw_w)
+            print(f"[{tile_id}] Setting region to Tile Geometry with 10m resolution ({raw_n}->{snapped_n} | {raw_s}->{snapped_s} | {raw_e}->{snapped_e} | {raw_w}->{snapped_w})...")
+            # res: 2D grid resolution (north-south and east-west)
+            # -a Align region to resolution (default = align to bounds, works only for 2D resolution)
+            region_params = {
+                "n": snapped_n, "s": snapped_s, "e": snapped_e, "w": snapped_w,
+                "res": 10,
+                "flags": "a"
+            }
+            run_command("g.region", **region_params)
+            # === Handle ED data ===
+            # get all used existing datasets
+            ed_unique_values=ed_per_tile['layer'].unique()
+            #NOTE Keep this part serially!!!
+            for ed_unique in ed_unique_values:
+                print(Fore.GREEN + f"Handle Existing Product {ed_unique}" + Style.RESET_ALL)
+                # check if ignore this ed
+                if ignore_this_ed(ed_unique, ignore_eds):
+                    print(Fore.RED + f"Ignore Existing Product {ed_unique} because {ignore_eds} is set" + Style.RESET_ALL)
+                    continue
+                ed_name = "_".join(ed_unique.split('_')[:-1])
+                ed_tiles=ed_per_tile.loc[ed_per_tile['layer']==ed_unique][ed_column_name].to_list()
+                rec_rule_path = os.path.join(ed_rec_rules, f"{ed_unique}.txt")
+                if not os.path.exists(rec_rule_path):
+                    #print(f'[DEBUG]REC Rule {rec_rule_path} does not exist, use {ed_name}.txt!')
+                    rec_rule_path = os.path.join(ed_rec_rules, f"{ed_name}.txt")
+                
+                prefix = f"{region}_{year}_{ed_unique}_{tile_id}"
+                global_params = {
+                    'region': region_params,
+                    'year': int(year),
+                    'prefix': prefix,
+                    'outp': f"{prefix}_M", 
+                    'rule_path': rec_rule_path, 
+                    'rec_outp': f"{prefix}_M_R"
+                }
+                prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+                preprocess_dataset(ed_tiles, prep_steps, global_params)
+
+            print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)
+            # set current region to the reference tile
+            run_command("g.region", **region_params)
+            pattern=region+"*"+tile_id+"_M_R"
+            EDs_per_tile=list(parse_command("g.list", type="raster", pattern=pattern).keys())
+            # remove the ignore one
+            EDs_per_tile = [ele for ele in EDs_per_tile if not ignore_this_ed(ele, ignore_eds)]
+            print(f"We have following datasets (total={len(EDs_per_tile)}) for tid={tile_id}: ", EDs_per_tile)
+            
+            # by now, all data have been pre-processed to reclassified to MOLCX legend.
+            # let's generate MOLCX!
+            ok, map_names, used_eds = map_generator(
+                    tile_id, 
+                    EDs_per_tile,
+                    region=region_params,
+                    **map_generator_params
+                )   
+        
+            ud = {}
+            if stat_dir is not None:
+                # record existing datasets used, aka, ref_ds_unique_values
+                ud = {ele: 0 for ele in ed_unique_values}
+                for ele in ed_unique_values:
+                    for ele2 in used_eds:
+                        if ele in ele2:
+                            ud[ele] = used_eds[ele2]
+                            break
+                ud['meta'] = used_eds
+                ud['tile_id'] = tile_id
+                print(f"used_eds: {used_eds}\nud:{ud}")
+        finally:
+            # clean up temporary files
+            if tmp_tile_geojson_path and os.path.exists(tmp_tile_geojson_path):
+                try:
+                    os.remove(tmp_tile_geojson_path)
+                except OSError:
+                    pass
+
+    return ok, tile_id, ud
+     
+     
+def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='Tile_ID', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
+    """MOLCX creation based on the existing datasets. Tiles are processed in parallel, and each tile processes datasets sequentially.
+    For UTM data.
+    Args:
+        rr_matcher_fpath (str): gpkg file path to the tile matching result
+        ed_rec_rule (str): reclassification rule file path which converts the legend of existing data to MOLCA legend
+        ed_rec_rules (str): reclassification rule file folder path which converts the legends of reference data to MOLCA legend
+        map_generator (function): a function to generate the required map. the signature of this function is `map_generator(tile_id, list_of_EDnamesper_tile, **kwgs)`. It returns (1) `ok` which indicates if there is agreement (2) a list of map name which are generated in the process and the final element in this list means the final map
+        map_generator_params (dict): extra parameters dict for map_generator  
+        ref_column_name (str, optional): column name of the reference TID data in the macher file. Defaults to 'Tile_ID'.
+        ed_column_name (str, optional): column name of the reference data in the matcher file. Defaults to 'Existing_data_location'.
+        stat_dir (str, optional): path to save the static information. None means that the error matrix generation will skip. Defaults to None.
+        only_tiles (int|string|list|None): tiles that required to handle. None means no restriction, that is, handle every tile; if a number is given, it indicates the number of tiles to be handled; if a string is given, it means only the tile id this parameter indicates will be handled; if a list is given, it means only the tile ids included in this parameter will be handle.
+    """
+    if stat_dir is not None: make_sure_dir_exist(stat_dir)
+    # read GeoPackage file
+    gdf=gpd.read_file(rr_matcher_fpath)
+    # make sure the geometry valid
+    gdf = gdf[gdf.geometry.notnull()]
+    # extract unique tile ids
+    unique_tile_ids=gdf[ref_column_name].unique()
+
+    # storing the tiels without agreement
+    tiles_with_no_agreement = []
+    used_datasets = []
+
+    # Parallel Computing in Tile level!
+    num_workers = min(consts.NUM_WORKERS, cpu_count())
+    with ProcessPoolExecutor(max_workers=num_workers) as pool:
+        futures = []
+        for idx, tile_id in np.ndenumerate(unique_tile_ids):
+            print(f"Scheduling #{idx} tile: {tile_id}")
+            #PRECHECK
+            if isinstance(only_tiles, int) and idx[0]>=only_tiles:
+                print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
+                continue
+            # extract all rows for this tile_id
+            tile_rows=gdf.loc[gdf[ref_column_name]==tile_id]
+            # get meta data
+            first_row=tile_rows.iloc[0]
+            tile_crs=first_row['tile_crs'] if 'tile_crs' in first_row else get_epsg_from_tileid(tile_id)
+            tile_crs_code = int(tile_crs.split(':')[-1]) if isinstance(tile_crs, str) else tile_crs
+            tile_geom=first_row['geometry']
+            # reproject to specific UTM crs
+            tile_geom_utm=gpd.GeoSeries([tile_geom], crs=gdf.crs).to_crs(epsg=tile_crs_code).iloc[0]
+            tile_info = {
+                'tile_id': tile_id,
+                'tile_crs': tile_crs,
+                'tile_geom_utm': tile_geom_utm,
+                'ed_data': tile_rows[[ed_column_name, 'layer']].copy()
+            }
+            
+            futures.append(pool.submit(_process_tile_utm, tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws))
+
+        # populate tiles_with_no_agreement, used_datasets_unique and used_datasets based on the results
+        for future in as_completed(futures):
+            ok, tile_id, ud = future.result()
+            if not ok: tiles_with_no_agreement.append(tile_id)
+            if ud: used_datasets.append(ud)
+
+
+    if stat_dir:
+        used_datasets_df = pd.DataFrame(used_datasets)
+        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+        
+    return tiles_with_no_agreement

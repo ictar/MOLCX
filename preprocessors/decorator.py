@@ -1,7 +1,8 @@
 
 PREPROCESSING_REGISTRY = {}
 def register_preprocessing_step(name):
-    """注册预处理操作"""
+    """Register a preprocessing step.
+    """
     def decorator(func):
         PREPROCESSING_REGISTRY[name] = func
         print(f'Register preprocessor {name}')

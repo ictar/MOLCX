@@ -61,7 +61,7 @@ class TestS2GridReferenceMatcher(unittest.TestCase):
         dst_csv = os.path.join(self.output_dir, f"{test_name}_output.csv")
         dst_gpkg = os.path.join(self.output_dir, f"{test_name}_output.gpkg")
 
-        s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=dst_gpkg, geo_column_name='geometry', tile_id_column='Name', ref_column_name='Existing_data_location')
+        s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=dst_gpkg, geo_column_name='geometry', origin_tile_id_column='Name', new_tile_id_column='Tile_ID', ref_column_name='Existing_data_location')
 
         # Compare output with expected result
         expected_csv = os.path.join(self.test_data_dir, "matchers", "molcx_africa_2019_prod_exist.csv")
@@ -80,7 +80,7 @@ class TestS2GridReferenceMatcher(unittest.TestCase):
         dst_csv = os.path.join(self.output_dir, f"{test_name}_output.csv")
         dst_gpkg = os.path.join(self.output_dir, f"{test_name}_output.gpkg")
 
-        s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=dst_gpkg, geo_column_name='geometry', tile_id_column='Name', ref_column_name='Existing_data_location')
+        s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=dst_gpkg, geo_column_name='geometry', origin_tile_id_column='Name', new_tile_id_column='Tile_ID', ref_column_name='Existing_data_location')
 
         # Compare output with expected result
         expected_csv = os.path.join(self.test_data_dir, "matchers", "molcx_siberia_2019_prod_exist.csv")

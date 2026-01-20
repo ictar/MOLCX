@@ -21,6 +21,7 @@ def MOLCA_cycle1_tiles(config_path):
         config = yaml.safe_load(f)
     # base configs
     base_config = config['base']
+    region, year = base_config.get('region', ''), base_config.get('year', '')
     dst_crs_epsg= base_config['dst_crs_epsg'] if base_config.get('dst_crs_epsg') else consts.DEFAULT_CRS_EPSG_CODE
     if  base_config.get('num_workers'):
         consts.set_number_of_workers(base_config['num_workers'])
@@ -34,7 +35,7 @@ def MOLCA_cycle1_tiles(config_path):
         # warning with yellow color
         print(f"{Fore.YELLOW}Warning: binary datasets are not specified!!{Style.RESET_ALL}")
     ref_rec_rules = base_config['reclassified_rules_dir']
-    print(f"[BASIC CONIF] parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}; binary datasets: {binary_ds}")
+    print(f"[BASIC CONIF] region: {region}; year: {year}; parallel method: {parallel_method} with {consts.NUM_WORKERS} workers; log level: {consts.LOG_LEVEL}; binary datasets: {binary_ds}")
 
     # input configs
     input_config = config['input']
@@ -44,7 +45,7 @@ def MOLCA_cycle1_tiles(config_path):
     output_config = config['output']
     resdir = output_config['base_dir']
     matcher_csv = os.path.join(resdir, output_config['matcher_csv_name'])
-    matcher_file = os.path.join(resdir, output_config['matcher_gpkg_name'])
+    matcher_gpkg_file = os.path.join(resdir, output_config['matcher_gpkg_name'])
     stat_dir=os.path.join(resdir, output_config['stat_dir_name'])
     os.makedirs(resdir, exist_ok=True)
     ## copy configuration file to resdir
@@ -54,11 +55,19 @@ def MOLCA_cycle1_tiles(config_path):
     matcher_config = config['matcher']
     geo_column_name=matcher_config["geo_column_name"]
     ref_column_name=matcher_config['ref_column_name']
-    clsfied_data_dir = matcher_config['clsfied_data_dir']
     clsfied_column_name = matcher_config['clsfied_column_name']
+    matcher_mode = matcher_config.get('mode', 'classified_reference_matcher').lower()
     if not matcher_config.get('skip', False):
-        from matcher.clsfied_ref_matcher import classified_reference_matcher
-        classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_file, dst_crs=f"EPSG:{dst_crs_epsg}", clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
+        print(f"Start tile matching using Classified Reference Matcher {matcher_mode}...")
+        if matcher_mode == 'classified_reference_matcher':
+            from matcher.clsfied_ref_matcher import classified_reference_matcher
+            clsfied_data_dir = matcher_config['clsfied_data_dir']
+            classified_reference_matcher(clsfied_data_dir, ref_data_dir, matcher_csv, dst_file=matcher_gpkg_file, dst_crs=f"EPSG:{dst_crs_epsg}", clsfied_column_name=clsfied_column_name, geo_column_name=geo_column_name, ref_column_name=ref_column_name)
+        elif matcher_mode == 's2_grid_reference_matcher':
+            # Update in 20260114: support s2 grid reference matcher to meet UTM requirements
+            from matcher.clsfied_ref_matcher import s2_grid_reference_matcher
+            s2_grid_path = matcher_config['s2_grid_path']
+            s2_grid_reference_matcher(s2_grid_path, ref_data_dir, matcher_csv, dst_gpkg=matcher_gpkg_file, geo_column_name=geo_column_name, origin_tile_id_column='Name', new_tile_id_column=clsfied_column_name,ref_column_name=ref_column_name)
     else:
         print("Skip tile matching")
     
@@ -68,6 +77,7 @@ def MOLCA_cycle1_tiles(config_path):
     if 'molca' in config:
         # read molca config
         molca_config = config['molca']
+        use_match_gpkg = molca_config.get('use_match_gpkg', False)
         only_tiles = molca_config['handle_number_of_tiles']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
         # generate molca
@@ -83,9 +93,12 @@ def MOLCA_cycle1_tiles(config_path):
                 'molca_dir': os.path.join(resdir, molca_config["export_molca_dir_name"]) if "export_molca_dir_name" in molca_config else None,
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
+                "region": region,
+                "year": year,
             }
+            matcher_fpath = matcher_gpkg_file if use_match_gpkg else matcher_csv
             from molcx.molca import MOLCA
-            res = MOLCA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
+            res = MOLCA(matcher_fpath, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
             print("Skip MOLCA generation")

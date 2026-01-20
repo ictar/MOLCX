@@ -77,7 +77,7 @@ def molcopa_generator(tid, dss, region, **kws):
      Args:
         tid (str): tile id
         dss (list): list of dataset name which have the same legend (multi-class+binary-class)
-        region (str): region of interest
+        region (str or dict): region setting, str means raster name; dict means region parameters
         kws:
             target_no_data: no data value (default -1)
             label_codes: dict of class label -> class code
@@ -100,7 +100,11 @@ def molcopa_generator(tid, dss, region, **kws):
      used_eds = defaultdict(int)
                
      # Step 0. Set region. IMPORTANT!
-     run_command("g.region", raster=region)
+     # Update in 20260113: support both str and dict for region. Currently, str means raster name; dict means region parameters and it is used for vector region setting
+     if isinstance(region, str):
+          run_command("g.region", raster=region)
+     elif isinstance(region, dict):
+          run_command("g.region", **region)
      
      # Step 1: Load data into arrays
      binary_maps, multi_maps = divide_dss_multi_binary(dss, binary_ds)

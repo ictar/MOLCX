@@ -97,7 +97,7 @@ def preprocess_dataset(ins, steps, global_params):
 
 def preprocess_dataset_with_temp_region(ins, steps, global_params):
     print(Fore.BLUE + f"[BEGIN PRE-PROCESS #{os.getpid()}]" + Style.RESET_ALL)
-    with grass_temp_region():  # 每个进程使用独立 region
+    with grass_temp_region():  # Use an independent temporary region for each process
         preprocess_dataset(ins, steps, global_params)
     print(Fore.BLUE + f"[END PRE-PROCESS #{os.getpid()}]" + Style.RESET_ALL)
     

@@ -185,7 +185,7 @@ def tiles_reference_matcher(tiles_geojson, ref_data_dir, dst_csv, dst_file=None,
 
 
 @timing
-def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None, geo_column_name='geometry', tile_id_column='Name', ref_column_name='Existing_data_location'):
+def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None, geo_column_name='geometry', origin_tile_id_column='Name', new_tile_id_column='Tile_ID', ref_column_name='Existing_data_location'):
     """
     Matches Sentinel-2 Tiles (defined in a Grid file) with Reference Data (Raster files).
     It first ensures the Grid is in GeoPackage format for performance, then performs
@@ -197,7 +197,8 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
         dst_csv (str): Path to save the output CSV (Master Lookup Table).
         dst_gpkg (str, optional): Path to save a visualization GPKG of the matches.
         geo_column_name (str, optional): The column name in the Grid file containing geometries (e.g., 'geometry').
-        tile_id_column (str): The column name in the Grid file containing Tile ID (e.g., 'Name').
+        origin_tile_id_column (str): The column name in the Grid file containing Tile ID (e.g., 'Name').
+        new_tile_id_column (str): The column name in the output DataFrame for the new Tile ID.
         ref_column_name (str, optional): The column name for reference data paths in the output (e.g., 'Existing_data_location').
     
     Returns:
@@ -220,11 +221,11 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
     tiles_gdf = gpd.read_file(s2_source_path)
     
     # check if tile_id_column exists
-    if tile_id_column not in tiles_gdf.columns:
-        raise ValueError(f"Column '{tile_id_column}' not found in grid file. Columns are: {tiles_gdf.columns.tolist()}")
+    if origin_tile_id_column not in tiles_gdf.columns:
+        raise ValueError(f"Column '{origin_tile_id_column}' not found in grid file. Columns are: {tiles_gdf.columns.tolist()}")
     
     # Only keep ID and Geometry, rename ID column to keep consistency
-    tiles_gdf = tiles_gdf[[tile_id_column, geo_column_name]].rename(columns={tile_id_column: 'Tile_ID'})
+    tiles_gdf = tiles_gdf[[origin_tile_id_column, geo_column_name]].rename(columns={origin_tile_id_column: new_tile_id_column})
     
     # Ensure it's EPSG:4326 (WGS84), which is our unified coordinate system for cross-zone matching
     if tiles_gdf.crs is None or not tiles_gdf.crs.is_geographic:
@@ -254,12 +255,12 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
 
     # --- 5. Export Results ---
     # set crs (UTM) column for each tile id
-    matched_gdf['tile_crs'] = matched_gdf['Tile_ID'].apply(lambda x: f"EPSG:{get_epsg_from_tileid(x)}")
+    matched_gdf['tile_crs'] = matched_gdf[new_tile_id_column].apply(lambda x: f"EPSG:{get_epsg_from_tileid(x)}")
     # only store necessary columns
     if dst_csv:
         # only store necessary columns
         make_sure_dir_exist(dst_csv, is_file=True)             
-        matched_gdf[['Tile_ID', ref_column_name, 'layer', 'tile_crs']].to_csv(dst_csv, index=False)
+        matched_gdf[[new_tile_id_column, ref_column_name, 'layer', 'tile_crs']].to_csv(dst_csv, index=False)
     if dst_gpkg:
         make_sure_dir_exist(dst_gpkg, is_file=True)
         if matched_gdf.crs is None:
