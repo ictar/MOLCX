@@ -303,7 +303,10 @@ def molca_generation_v2(tid, dss, region, **kws):
     pd.Series(nodata_stats_class).sort_values(ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_class.csv"))
     combo_list = [{"datasets": ",".join(sorted(list(k))), "count": v}
                   for k, v in nodata_stats_combo.items()]
-    pd.DataFrame(combo_list).sort_values("count", ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_combo.csv"), index=False)
+    if combo_list:
+        pd.DataFrame(combo_list).sort_values("count", ascending=False).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_combo.csv"), index=False)
+    else:
+        pd.DataFrame(combo_list).to_csv(os.path.join(stat_dir, f"{tid}_nodata_stats_combo.csv"), index=False)
     ## dataset × majority_class -> wrong_class counts
     rows = []
     all_wrong_classes = set()

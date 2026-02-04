@@ -460,7 +460,6 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
 
 
 # ------------- Parallel Processing Tiles, Serial Processing EDs (UTM)-------------
-# TODO: to be tested
 def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws):
     """Process a single tile in UTM coordinate system.
     tile_info: a dictionary containing all the meta information of the tile, including: 

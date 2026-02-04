@@ -1,2 +1,2 @@
-7 = 13 Built-up
+1 2 3 4 5 6 7 = 13 Built-up
 * = NULL

@@ -120,7 +120,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Areas", ylabel="Area (ha, log scale)", log_scale=True, out_path=None):
     """
-    绘制不同阈值下的每类XXT统计值变化条形图。
+    Plot bar chart of class statistics by different thresholds.
 
     参数：
       df (pd.DataFrame): 包含列 ['class', 'pixels', 'area_m2', 'area_ha', 'threshold'] 的 DataFrame。
@@ -128,17 +128,17 @@ def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Are
       title (str): 图标题。
       out_path (str): 如果给定，则保存图像为 PNG。
     """
-    # 类别名称替换（可选）
+    # replace class id with class name
     if class_labels:
         df["class_name"] = df["class"].map(class_labels)
     else:
         df["class_name"] = df["class"].astype(str)
 
     #print(df)
-    # 设置图形风格
+    # set seaborn theme
     sns.set_theme(style="whitegrid", font_scale=1.2)
 
-    # 创建图形
+    # create bar plot
     plt.figure(figsize=(20, 10))
     ax = sns.barplot(
         data=df,
@@ -147,11 +147,12 @@ def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Are
         hue=by
     )
 
-    # 添加数值标签
+    # add value labels on bars
     for container in ax.containers:
         ax.bar_label(container, fmt="%.0f", label_type="edge", padding=3, fontsize=10)
 
-    # 设置标题与标签
+    
+    # set title and labels
     plt.title(title)
     plt.xlabel("Class")
     if log_scale:
@@ -161,9 +162,23 @@ def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Are
     plt.xticks(rotation=45, ha='right')
     plt.tight_layout()
 
-    # 保存或显示图像
+    # save or show
     if out_path:
         plt.savefig(out_path, dpi=300)
         print(f"Saved to {out_path}")
     else:
         plt.show()
+
+if __name__ == "__main__":
+    # Example usage
+    from pathlib import Path
+    base_path = Path(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Cycle1_processing\MOLCA\Africa_2019_UTM\Results_with_GISD30_new_rule")
+    raster_files = list(base_path.rglob("MOLCA_*.tif"))
+    print(f"Found {len(raster_files)} raster files.")
+    for rf in raster_files:
+        stats = compute_class_area([rf])
+        stats_df = pd.DataFrame(stats)
+        print(stats_df)
+        molca_name = rf.stem
+        stats_df.to_csv(base_path / f"{molca_name}_class_area_stats.csv", index=False)
+        plot_class_stats_by(stats_df, by="class", y="area_ha", title="Class Area Distribution", out_path=base_path / f"{molca_name}_class_area_distribution.png")

@@ -73,6 +73,9 @@ class BatchDownloader:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for row in self.load_dataset_from_csv(csv_file):
                 dest_dir = dest_dir_generator(base_dest_dir, row)
+                # copy the csv file to the dest_dir if this file does not exist
+                if not os.path.exists(os.path.join(dest_dir, os.path.basename(csv_file))):
+                    shutil.copyfile(csv_file, os.path.join(dest_dir, os.path.basename(csv_file)))
                 if row['type'].upper() == DTYPE_URL and row['url'] in duplicate_download_urls:
                     # to avoid duplicate
                     source_path = duplicate_download_urls[row['url']][-1]
@@ -171,6 +174,7 @@ def main(argv):
     # save
     with open("fail_downloaded.json", "w") as f:
         json.dump(fail_results, f, indent=4)
+        print(f"Fail downloaded results have been saved to fail_downloaded.json. Please check it.")
         
 if __name__ == '__main__':
     main(sys.argv[1:])

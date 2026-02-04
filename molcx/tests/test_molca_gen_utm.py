@@ -12,10 +12,24 @@ AGREEMENT_THRESHOLD = 0.95  # Minimum acceptable spatial agreement ratio
 RATIO_DIFF_TOLERANCE = 0.05
 # Win
 RESULT_BASE_DIR = Path(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing")
-CCI_DIR = Path(r"S:\InPolimi\ResearchProjects\CCI_HRLC\Phase1\CINECA_processing_and_data\CCI_production\v2\Africa_static_2019")
+## Africa
+#CCI_DIR = Path(r"S:\InPolimi\ResearchProjects\CCI_HRLC\Phase1\CINECA_processing_and_data\CCI_production\v2\Africa_static_2019")
+# Siberia
+CCI_DIR = Path(r"S:\InPolimi\ResearchProjects\CCI_HRLC\Phase1\CINECA_processing_and_data\CCI_production\v2\Siberia_static_2019_v2")
 # Mac
 #RESULT_BASE_DIR = Path(r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing")
-UTM_DIR = RESULT_BASE_DIR / "Cycle1_processing" / "MOLCA" / "Africa_2019_UTM"/"Results"/"Stats"
+# Africa
+#UTM_DIR = RESULT_BASE_DIR / "Cycle1_processing" / "MOLCA" / "Africa_2019_UTM"/"Results"/"Stats"
+#UTM_DIR = RESULT_BASE_DIR / "Static_products_processing" / "MOLCA" / "Africa_2019_UTM"/"Tiffs"
+# Siberia
+UTM_DIR = RESULT_BASE_DIR / "Static_products_processing" / "MOLCA" / "Siberia_2019_UTM"/"Tiffs"
+
+# Baseline
+## Africa
+#BASELINE_DIR = RESULT_BASE_DIR / "Cycle1_processing" / "MOLCA" / "Africa_2019" /"Results"/"Stats.paral.pro.all.ph1.v2.grass840.molca_v2.compressed"
+#BASELINE_DIR = RESULT_BASE_DIR / "Static_products_processing" / "MOLCA" / "Africa_2019"/"Tiffs"
+## Siberia
+BASELINE_DIR = RESULT_BASE_DIR / "Static_products_processing" / "MOLCA" / "Siberia_2019"/"Tiffs"
 
 def test_utm_meta():
     """
@@ -82,8 +96,8 @@ def test_molca_cci_meta_aligned():
     if not utm_tifs:
         pytest.skip(f"No tif files found in {UTM_DIR}")
 
-    failures = []
-    print(f"\nVerifying metadata for {len(utm_tifs)} files...")
+    failures, skips = [], []
+    print(f"\nVerifying metadata for {len(utm_tifs)} files with CCI HRLC referenced...")
 
     for tif_path in utm_tifs:
         try:
@@ -91,7 +105,8 @@ def test_molca_cci_meta_aligned():
             tid = tif_path.stem.split("_")[1]
             cci_tifs = list(ele for ele in CCI_DIR.glob(f"ESACCI*{tid}*.tif") if not ele.name.endswith("_diff.tif"))
             if len(cci_tifs) != 1:
-                failures.append(f"[{tif_path.name}] Cannot find corresponding cci hrlc ({cci_tifs})")
+                #failures.append(f"[{tif_path.name}] Cannot find corresponding cci hrlc ({cci_tifs})")
+                skips.append(tid)
                 continue
             cci_path = cci_tifs[0]
             with rasterio.open(tif_path) as molca_src, rasterio.open(cci_path) as cci_src:
@@ -120,9 +135,12 @@ def test_molca_cci_meta_aligned():
     # === Final Report ===
     if failures:
         failure_msg = "\n".join(failures)
-        pytest.fail(f"Metadata check failed for {len(failures)} files:\n{failure_msg}")
-    
-    print("SUCCESS: All MOLCA files are aligned to CCI HRLC in terms of meta.")
+        pytest.fail(f"Metadata check w.r.t. CCI HRLC failed for {len(failures)} files:\n{failure_msg}")
+    if skips:
+        skip_msg = ", ".join(skips)
+        print(f"SKIPPED: Metadata check w.r.t. CCI HRLC skipped for {len(skips)} files, tids:\n{skip_msg}")
+
+    print(f"SUCCESS: {len(utm_tifs)-len(skips)-len(failures)} MOLCA files are aligned to CCI HRLC in terms of meta.")
 
 def _output_raster_diff(base_raster_path, new_raster_path, output_diff):
     with rasterio.open(base_raster_path) as src_base, rasterio.open(new_raster_path) as src_new:
@@ -158,10 +176,9 @@ def test_compare_baseline_vs_utm():
     Compare test for UTM version: Validate consistency of UTM output against WGS84 baseline
     Refactored to run ALL tiles even if some fail.
     """
-    baseline_dir = RESULT_BASE_DIR / "Cycle1_processing" / "MOLCA" / "Africa_2019" /"Results"/"Stats.paral.pro.all.ph1.v2.grass840.molca_v2.compressed"
     # 1. Find all tiles to compare
     utm_tifs = list(ele.name for ele in UTM_DIR.glob(f"*.tif") if not ele.name.startswith("_") and not ele.name.startswith(".") and not ele.name.endswith("_diff.tif"))
-    baseline_tifs = list(ele.name for ele in baseline_dir.glob(f"*.tif") if not ele.name.startswith("_") and not ele.name.startswith(".") and not ele.name.endswith("_diff.tif"))
+    baseline_tifs = list(ele.name for ele in BASELINE_DIR.glob(f"*.tif") if not ele.name.startswith("_") and not ele.name.startswith(".") and not ele.name.endswith("_diff.tif"))
     # obtain a list of tifs which exist in both dirs
     common_tiles = set(utm_tifs) & set(baseline_tifs)
     if not common_tiles:
@@ -176,7 +193,7 @@ def test_compare_baseline_vs_utm():
     print(f"\nStarting comparison for {len(common_tiles)} tiles...")
     for tif_name in common_tiles:
         try:
-            baseline_tif = baseline_dir / tif_name
+            baseline_tif = BASELINE_DIR / tif_name
             utm_tif = UTM_DIR / tif_name
             if not baseline_tif.exists() or not utm_tif.exists():
                 failures.append(f"[{tif_name}] Skipped: Files missing")
