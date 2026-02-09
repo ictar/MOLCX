@@ -1,12 +1,31 @@
-import os, glob
+import os,sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+import glob
 import numpy as np
 import pandas as pd
 import geopandas as gpd
 import rasterio
-from shapely.geometry import box, Point
-from sklearn.metrics import confusion_matrix, accuracy_score, f1_score, classification_report
+
+import argparse
+
+from pathlib import Path
+from sklearn.metrics import confusion_matrix, accuracy_score, f1_score, classification_report, ConfusionMatrixDisplay
 
 from tqdm import tqdm
+import matplotlib.pyplot as plt
+
+import seaborn as sns
+
+from utils.path import make_sure_dir_exist
+from utils.visualization import plot_classified_map
+from utils.raster import align_two_rasters
+from config.consts import MOLCA_Legend_Colormap
+from indices import calculate_comprehensive_metrics
+
+###############################################################################
+# Utility functions
+###############################################################################
 
 def compare_rasters_on_common_points(raster_files, gpkg_path,
     gpkg_layer, ground_truth_col_name, output_csv="compare_results.csv"):
@@ -85,7 +104,26 @@ def compare_rasters_on_common_points(raster_files, gpkg_path,
     return results
     
 
-def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, normalize=False):
+def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, output_prefix="comparison"):
+    """Directly compare rasters pixel-wise and generate comparison maps and statistics.
+    """
+    make_sure_dir_exist(output_dir)
+    for idx, [raster1_path, raster2_path] in enumerate(raster_files):
+        raster1_path = Path(raster1_path)
+        raster2_path = Path(raster2_path)
+        results = calculate_comparison_stats(
+            map1_path=raster1_path,
+            map1_name=raster1_path.stem,
+            map2_path=raster2_path,
+            map2_name=raster2_path.stem,
+            legend_csv_path=legend_path,
+            reference_map_is_map1=True,
+            output_dir=output_dir
+            )
+        output_plot = output_dir / f"{output_prefix}_{raster1_path.stem}_{raster2_path.stem}.png"
+        plot_comparison_results(results, output_filename=output_plot)
+
+def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, normalize=False, reference_is_file1=True):
     """
     Calculates the class consistency matrix (confusion matrix) of the raster classification results corresponding to two thresholds.
     
@@ -95,6 +133,9 @@ def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, n
       labels (list of int): list of class labels.
       nodata (int/float, optional): no data value to be ignored in the rasters.
       normalize (bool): If it is True, returns the normalized probability matrix (row-normalized, sum to 1).
+      reference_is_file1 (bool): 
+          If True, files in raster_files1 are the geometric reference (files2 are reprojected to match files1).
+          If False, files in raster_files2 are the reference.
 
     Returns:
       numpy.ndarray: class consistency matrix, shape (num_labels, num_labels).
@@ -102,32 +143,34 @@ def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, n
 
     assert len(raster_files1) == len(raster_files2), f"The number of raster files for the two thresholds must be the same. Got {len(raster_files1)} and {len(raster_files2)}."
 
+    # Initialize total confusion matrix
+    # Use float if normalizing later, but int64 is safer for accumulation to prevent overflow
     total_cm = np.zeros((len(labels), len(labels)), dtype=np.int64)
 
-    for file1, file2 in zip(raster_files1, raster_files2):
-        with rasterio.open(file1) as src1, rasterio.open(file2) as src2:
-            arr1 = src1.read(1)
-            arr2 = src2.read(1)
+    for i, (file1, file2) in enumerate(zip(raster_files1, raster_files2)):
+        try:
+            # align the two rasters to the same CRS, resolution and extent
+            arr1, arr2, _, meta_nodata = align_two_rasters(file1, file2, reference_is_file1)
+            
+            ignore_val = nodata if nodata is not None else meta_nodata
+            mask = (arr1 != ignore_val) & (arr2 != ignore_val)
+            
+            valid1 = arr1[mask]
+            valid2 = arr2[mask]
 
-            # filter nodata values
-            if nodata is not None:
-                mask_valid = (arr1 != nodata) & (arr2 != nodata)
-                arr1_valid = arr1[mask_valid]
-                arr2_valid = arr2[mask_valid]
-            else:
-                arr1_valid = arr1.flatten()
-                arr2_valid = arr2.flatten()
-
-            # make sure both arrays have the same length
-            min_len = min(len(arr1_valid), len(arr2_valid))
-            arr1_valid = arr1_valid[:min_len]
-            arr2_valid = arr2_valid[:min_len]
-
+            if valid1.size == 0:
+                continue
+            
             # calculate confusion matrix for this pair of rasters
-            cm = confusion_matrix(arr1_valid, arr2_valid, labels=labels)
+            cm = confusion_matrix(valid1, valid2, labels=labels)
             total_cm += cm
 
+        except Exception as e:
+            print(f"Warning: Failed to process pair {file1} and {file2}: {e}")
+            continue
+
     if normalize:
+        total_cm = total_cm.astype(np.float64)
         # normalize the confusion matrix row-wise
         row_sums = total_cm.sum(axis=1, keepdims=True)
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -136,8 +179,160 @@ def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, n
         
     return total_cm
 
-import matplotlib.pyplot as plt
-import seaborn as sns
+
+def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legend_csv_path, reference_map_is_map1=True, output_dir: Path = None):
+    """
+    Reads two classified maps, aligns them, and calculates the confusion matrix and statistics for comparison.
+    
+    Args:
+        map1_path (str): Path to the first map file.
+        map1_name (str): Name/Label for the first map.
+        map2_path (str): Path to the second map file.
+        map2_name (str): Name/Label for the second map.
+        legend_csv_path (str): Path to the CSV legend file.
+        reference_map_is_map1 (bool): 
+            If True, Map 1 is the reference (Map 2 is reprojected to match Map 1).
+            If False, Map 2 is the reference (Map 1 is reprojected to match Map 2).
+    
+    Returns:
+        dict: a dictionary containing all the necessary data for plotting and analysis
+    """
+    print(f"--- Starting quantitative analysis: {map1_name} vs {map2_name} ---")
+    
+    # 0. Load legend
+    legend = pd.read_csv(legend_csv_path)
+    code2label = dict(zip(legend['Class code'], legend['Label']))
+    code2color = dict(zip(legend['Class code'], legend['Color']))
+
+    # 1. Align Rasters and Load Data
+    map1_data, map2_data, ref_profile, nodata_val = align_two_rasters(
+        map1_path, map2_path, reference_map_is_map1
+    )
+
+    # 2. Flatten Data for Statistics
+    map1_flat = map1_data.flatten()
+    map2_flat = map2_data.flatten()
+    print(f"Unique value for {map1_path.name} is {np.unique(map1_flat, equal_nan=False)}")
+    print(f"Unique value for {map2_path.name} is {np.unique(map2_flat, equal_nan=False)}")
+    
+    # handle nodata. Here, valid means both map1 and map2 have valid data
+    if nodata_val is not None and not np.isnan(nodata_val):
+        valid_mask = (map1_flat != nodata_val) & (map2_flat != nodata_val)
+    else:
+        # if nodata_val is not defined, we can only rely on NaN to mask invalid data
+        valid_mask = (~np.isnan(map1_flat)) & (~np.isnan(map2_flat))
+        
+    y_true_valid = map1_flat[valid_mask]
+    y_pred_valid = map2_flat[valid_mask]
+    
+    total_pixels = len(map1_flat)
+    valid_pixels = len(y_true_valid)
+    ignored_pixels = total_pixels - valid_pixels
+    print(f"Pixels: Total ({map1_name})={total_pixels}, Valid (Common)={valid_pixels}, Ignored(NoData)={ignored_pixels} ({ignored_pixels/total_pixels:.1%})")
+
+    if valid_pixels == 0:
+        print("Error: No valid overlapping pixels found between the two maps.")
+        return None
+    
+    # 3. Determine all unique class codes present in both maps (from VALID pixels only)
+    valid_unique_codes = sorted(set(y_true_valid) | set(y_pred_valid))
+    valid_label_names = [code2label.get(c, str(c)) for c in valid_unique_codes]
+    print(f"Unique class codes in {map1_name} (valid pixels): {set(y_true_valid)}")
+    print(f"Unique class codes in {map2_name} (valid pixels): {set(y_pred_valid)}")
+    print(f"All unique class codes in both maps (valid pixels): {valid_unique_codes} with labels: {valid_label_names}")
+        
+    # 4. Calculate Confusion Matrix & Metrics
+    print("Calculating confusion matrix...")
+    cm = None
+    metrics = None
+    try:
+        # Note: map1 (y_true) vs map2 (y_pred)
+        # indices
+        cm, metrics = calculate_comprehensive_metrics(
+            y_true=y_true_valid, 
+            y_pred=y_pred_valid,
+            labels=valid_unique_codes,
+            label_names=valid_label_names,
+            out_dir=output_dir,
+            save_prefix=f"{map1_name}_vs_{map2_name}_"
+        )
+    except Exception as e:
+        print(f"Warning: Failed to calculate confusion matrix: {e}")
+        import traceback
+        traceback.print_exc()
+    # -------------- Finish the calculation based on the confusion matrix -------------------
+    print("Calculating statistics table...")
+    all_codes_raw = sorted(set(map1_flat) | set(map2_flat)) # include all codes even those only in nodata areas, to have a complete table. We will handle the labeling of nodata codes in the next step.
+    stats_code2label = code2label.copy()
+    nodata_label = None
+    # Handle NoData label
+    if nodata_val is not None:
+        # If all_codes_raw has nodata_val, assign it to a label
+        if nodata_val in all_codes_raw:
+            nodata_label = f"No Data ({nodata_val})"
+            stats_code2label[nodata_val] = nodata_label
+            
+    # Generate labels for stats table
+    all_labels_for_stats = [stats_code2label.get(c, f"Unknown {c}") for c in all_codes_raw]
+    
+    print(f"All class codes for statistics table: {all_codes_raw} and corresponding labels {all_labels_for_stats}")
+    
+    map1_counts = pd.Series(map1_flat).value_counts().reindex(all_codes_raw, fill_value=0)
+    map2_counts = pd.Series(map2_flat).value_counts().reindex(all_codes_raw, fill_value=0)
+    
+    differences = map1_counts - map2_counts
+    
+    table_data = {
+        "Class Code": all_codes_raw,
+        "Class Label": all_labels_for_stats,
+        f"{map1_name} Count": map1_counts.values,
+        f"{map2_name} Count": map2_counts.values,
+        "Difference": differences.values,
+        f"Diff_Percent. (diff/{map2_name}_Count)": np.where(
+            map2_counts.values > 0,
+            (differences.values / map2_counts.values * 100), 0
+        ).round(2)
+    }
+    df_table = pd.DataFrame(table_data)
+    
+    # check if sum of differences is zero (should be zero if the two maps have the same total pixel count), if not, print a warning
+    if differences.sum() != 0:
+        print(f"Warning: The sum of differences between {map1_name} and {map2_name} counts is not zero. This may indicate an issue with the alignment or data loading. Sum of differences: {differences.sum()}")
+    
+    # 6. Save Results to CSV
+    if output_dir:
+        # A. save counts and differences
+        base_csv = output_dir / f"count_comparison_{map1_name}_vs_{map2_name}.csv"
+        df_table.to_csv(base_csv, index=False)
+        print(f"Saved counts to: {base_csv.name}")
+
+    # 8. Package Results
+    results = {
+        "map1_data": map1_data,
+        "map2_data": map2_data, 
+        "ref_profile": ref_profile,
+        "map1_name": map1_name,
+        "map2_name": map2_name,
+        "code2label": code2label,
+        "code2color": code2color,
+        "all_codes": all_codes_raw,
+        "labels": all_labels_for_stats,
+        "nodata_label": nodata_label,
+        "confusion_matrix": cm,
+        "cm_codes": valid_unique_codes,
+        "cm_labels": valid_label_names,
+        "metrics": metrics,
+        "df_stats": df_table,
+        "map1_counts": map1_counts,
+        "map2_counts": map2_counts
+    }
+    
+    print(f"--- Completed quantitative analysis: {map1_name} vs {map2_name} ---")
+    return results
+
+###############################################################################
+# Plotting
+###############################################################################
 
 def plot_consistency_matrix(cm, labels, xlabel, ylabel, title="Class Consistency Matrix", cmap="Blues", out_path=None):
     """
@@ -158,36 +353,216 @@ def plot_consistency_matrix(cm, labels, xlabel, ylabel, title="Class Consistency
     plt.tight_layout()
     
     if out_path:
-        plt.savefig(out_path, dpi=200)
+        plt.savefig(out_path, dpi=200, bbox_inches='tight')
     else: plt.show()
 
+def plot_comparison_results(results, output_filename=None):
+    """
+    Use for calculate_comparison_stats, which returns a dict containing all the necessary data for plotting. 
+    """
+    # get data from results
+    map1 = results["map1_data"]
+    map2 = results["map2_data"]
+    ref_profile = results["ref_profile"]
+    map1_name = results["map1_name"]
+    map2_name = results["map2_name"]
+    code2label = results["code2label"]
+    code2color = results["code2color"]
+    all_codes = results["all_codes"] # including all class codes in map1 or map2
+    labels = results["labels"]
+    nodata_label = results['nodata_label']
+    cm = results["confusion_matrix"] # this cm excludes nodata pixels.
+    cm_codes, cm_labels = results["cm_codes"], results["cm_labels"]
+    df_table = results["df_stats"]
+    map1_counts = results["map1_counts"]
+    map2_counts = results["map2_counts"]
+    
+    print(f"Plotting results for {map1_name} vs {map2_name}...")
+
+    fig, axs = plt.subplots(2, 3, figsize=(25, 15))
+    
+    # 1. Plot Original Maps    
+    # Plot Map 1
+    plot_classified_map(
+        data=map1, 
+        src=ref_profile, # 传入之前计算的 profile
+        ax=axs[0, 0], 
+        title=map1_name, 
+        code2label=code2label, code2color=code2color,
+        plot_legend=True, 
+        legend_kwargs={'loc': 'center left', 'bbox_to_anchor': (1.0, 0.5)}
+    )
+    
+    # Plot Map 2
+    plot_classified_map(
+        data=map2, 
+        src=ref_profile, # 传入之前计算的 profile
+        ax=axs[0, 1], 
+        title=map2_name, 
+        code2label=code2label, 
+        code2color=code2color,
+        plot_legend=False
+    )
+
+    # 2. Difference Map
+    diff = (map1 != map2).astype(int)
+    im_diff = axs[0, 2].imshow(diff, cmap='coolwarm', interpolation='nearest')
+    axs[0, 2].set_title(f'Difference Map ({map1_name} ≠ {map2_name})')
+    fig.colorbar(im_diff, ax=axs[0, 2], orientation='vertical', shrink=0.6)
+    
+    # 3. Confusion Matrix Plot
+    if cm is not None:
+        disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=cm_labels)
+        disp.plot(include_values=True, cmap='Blues', ax=axs[1,0], xticks_rotation=90)
+        axs[1,0].set_title("Consistency Matrix")
+    else:
+        axs[1,0].text(0.5, 0.5, "Confusion Matrix Too Large or Failed", ha='center', va='center')
+        axs[1,0].axis('off')
+
+    # 4. Histogram Plot
+    x = np.arange(len(all_codes))
+    bar_width = 0.4
+    bars1 = axs[1,1].bar(x - bar_width/2, map1_counts, width=bar_width, label=map1_name, color='skyblue')
+    bars2 = axs[1,1].bar(x + bar_width/2, map2_counts, width=bar_width, label=f"{map2_name} (Aligned)", color='salmon')
+
+    axs[1,1].set_xticks(x)
+    axs[1,1].set_xticklabels(labels, rotation=90)
+    axs[1,1].set_ylabel('Pixel Count')
+    axs[1,1].set_title('Pixel Distribution per Class')
+    axs[1,1].legend()
+
+    # Add labels on bars
+    for bars in [bars1, bars2]:
+        for bar in bars:
+            height = bar.get_height()
+            if height > 0:
+                axs[1,1].annotate(f'{int(height)}',
+                            xy=(bar.get_x() + bar.get_width() / 2, height),
+                            xytext=(0, 3),
+                            textcoords="offset points",
+                            ha='center', va='bottom', fontsize=8)
+
+    # 5. Table Plot
+    axs[1, 2].axis('off')
+    table = axs[1, 2].table(cellText=df_table.values,
+                            colLabels=[ele.replace(' ', '\n') for ele in df_table.columns],
+                            loc='center',
+                            cellLoc='center',
+                            colLoc='center')
+    table.auto_set_font_size(False)
+    table.set_fontsize(10)
+    table.scale(1.2, 2.5) # Adjust scale based on row count
+    
+    plt.tight_layout()
+    
+    if output_filename:
+        plt.savefig(output_filename, dpi=300, bbox_inches='tight')
+        print(f"Plot saved to {output_filename}")
+        plt.close(fig)
+    else:
+        plt.show()
+    
+###############################################################################
+# Usage
+###############################################################################
+
+# Exp1: compare ph1 and ph2
+def compare_ph1_ph2(tids, ph1_raster_dir: Path, ph2_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    for tid in tids:
+        raster_files = [ph1_raster_dir / f"MOLCA_{tid}_v1.tif", ph2_raster_dir / f"MOLCA_{tid}_F.tif"]
+        if gpkg_path and gpkg_layer and ground_truth_col_name:
+            # If ground truth is provided, compare rasters with ground truth points and save results to CSV
+            output_csv = output_dir / f"{tid}_compare_ph1_ph2_results.csv"
+            compare_rasters_on_common_points(raster_files, gpkg_path,
+            gpkg_layer, ground_truth_col_name, output_csv)
+            
+        # compare the two rasters directly and save comparison plot
+        # Note that the first raster in the list is the reference for alignment, so we put Phase 2 as the first one to see how Phase 1 differs from it.
+        compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+        
+
+# Exp2: compare MOLCA and EDs
+def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_truth_col_name, output_dir: Path):
+    for tid in tids:
+        raster_files = glob.glob(ph2_raster_dir / f"*{tid}*.tif")
+        output_csv = output_dir / f"{tid}_compare_molca_EDs_results.csv"
+        compare_rasters_on_common_points(raster_files, gpkg_path,
+            gpkg_layer, ground_truth_col_name, output_csv)
+
+# TODO: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    for tid in tids:
+        raster_files = [esa_cci_raster_dir / f"MOLCA_{tid}_v1.tif", ph2_raster_dir / f"MOLCA_{tid}_F.tif"]
+        if gpkg_path and gpkg_layer and ground_truth_col_name:
+            # If ground truth is provided, compare rasters with ground truth points and save results to CSV
+            output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
+            compare_rasters_on_common_points(raster_files, gpkg_path,
+            gpkg_layer, ground_truth_col_name, output_csv)
+            
+        # compare the two rasters directly and save comparison plot
+        # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
+        compare_rasters_directly([raster_files,], legend_path, output_dir, output_prefix="comparison")
 
 if __name__ == '__main__':
-    gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
-    gpkg_layer = 'africa_static_area_2019_photointerpreted_UniGE_with_molca'
-    ground_truth_col_name = "molca_code"
+    #gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
+    #gpkg_layer = 'africa_static_area_2019_photointerpreted_UniGE_with_molca'
+    #ground_truth_col_name = "molca_code"
 
-    tids = ['36PTQ', '36NYP', '36NXP', '35PRS', '37PES', '37PHL', '37PGN', '36PVB', '36NZL']
-    ph1_raster_dir = r"D:\CCI_HRLC\Phase1\Processing_and_data\Map_Of_Land_Cover_Agreement_MOLCA\tifs"
-    ph2_raster_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Cycle1_processing\MOLCA_Africa_2019\Results\Stats.paral.pro.all"
+    #tids = ['36PTQ', '36NYP', '36NXP', '35PRS', '37PES', '37PHL', '37PGN', '36PVB', '36NZL']
+    #ph1_raster_dir = r"D:\CCI_HRLC\Phase1\Processing_and_data\Map_Of_Land_Cover_Agreement_MOLCA\tifs"
+    #ph2_raster_dir = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Cycle1_processing\MOLCA_Africa_2019\Results\Stats.paral.pro.all"
     
-    # Exp0: Validate ph2 only
-    for tid in tids:
-        raster_files = [os.path.join(ph2_raster_dir, f"MOLCA_{tid}_F.tif")]
-        output_csv = os.path.join(ph2_raster_dir, f"{tid}_validation_ph2_results.csv")
-        compare_rasters_on_common_points(raster_files, gpkg_path,
-            gpkg_layer, ground_truth_col_name, output_csv)
-    # Exp1: compare ph1 and ph2
-    for tid in tids:
-        raster_files = [os.path.join(ph1_raster_dir, f"MOLCA_{tid}_v1.tif"), os.path.join(ph2_raster_dir, f"MOLCA_{tid}_F.tif")]
-        output_csv = os.path.join(ph2_raster_dir, f"{tid}_compare_ph1_ph2_results.csv")
-        compare_rasters_on_common_points(raster_files, gpkg_path,
-            gpkg_layer, ground_truth_col_name, output_csv)
-    # Exp2: compare MOLCA and EDs
-    for tid in tids:
-        raster_files = glob.glob(os.path.join(ph2_raster_dir, f"*{tid}*.tif"))
-        output_csv = os.path.join(ph2_raster_dir, f"{tid}_compare_molca_EDs_results.csv")
-        compare_rasters_on_common_points(raster_files, gpkg_path,
-            gpkg_layer, ground_truth_col_name, output_csv)
+    """Usage:
+    1. To compare Phase 1 and Phase 2 MOLCA results:
+       python comparator.py --compare_ph1_ph2 --tids 36NYP 36NXP 35PRS --molca_ph1_raster_dir /path/to/ph1/rasters --molca_ph2_raster_dir /path/to/ph2/rasters --legend /path/to/legend.csv --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
+    2. To compare MOLCA results with Existing Datasets:
+       python comparator.py --compare_molca_EDs --tids 36NYP 36NXP 35PRS --molca_ph2_raster_dir /path/to/ph2/rasters --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
+    """
     
+    parser = argparse.ArgumentParser(description="Compare raster classification results.")
+    parser.add_argument("--compare_ph1_ph2", action="store_true", help="Compare Phase 1 and Phase 2 MOLCA results.")
+    parser.add_argument("--compare_molca_EDs", action="store_true", help="Compare MOLCA results with Existing Datasets.")
     
+    parser.add_argument("--sample_gpkg_path", type=Path, required=False, help="Path to sample GeoPackage file")
+    parser.add_argument("--sample_gpkg_layer", type=str, required=False, help="Name of the sample GeoPackage layer")
+    parser.add_argument("--ground_truth_col", type=str, default="molca_code", help="Column name in the sample GeoPackage that contains ground truth labels")
+    
+    parser.add_argument("--tids", nargs="+", required=True, help="List of tile IDs to compare")
+    parser.add_argument("--molca_ph1_raster_dir", type=Path, help="Directory containing Phase 1 MOLCA raster files (named like MOLCA_{tid}_v1.tif)")
+    parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
+    parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
+    
+    parser.add_argument("--legend", type=Path, required=True, help="csv file mapping class names → integer codes")
+    
+    args = parser.parse_args()
+    
+    if args.compare_ph1_ph2:
+        compare_ph1_ph2(
+            tids=args.tids, 
+            ph1_raster_dir=args.molca_ph1_raster_dir, 
+            ph2_raster_dir=args.molca_ph2_raster_dir, 
+            legend_path=args.legend,
+            output_dir=args.out,
+            gpkg_path=args.sample_gpkg_path,
+            gpkg_layer=args.sample_gpkg_layer,
+            ground_truth_col_name=args.ground_truth_col
+        )
+    elif args.compare_molca_EDs:
+        compare_molca_EDs(
+            tids=args.tids, 
+            ph2_raster_dir=args.molca_ph2_raster_dir, 
+            gpkg_path=args.sample_gpkg_path,
+            gpkg_layer=args.sample_gpkg_layer,
+            ground_truth_col_name=args.ground_truth_col,
+            output_dir=args.out
+        )
+    elif args.compare_molca_esa_cci:
+        compare_molca_esa_cci(
+            tids=args.tids, 
+            ph2_raster_dir=args.molca_ph2_raster_dir, 
+            esa_cci_raster_dir=args.esa_cci_raster_dir,
+            gpkg_path=args.sample_gpkg_path,
+            gpkg_layer=args.sample_gpkg_layer,
+            ground_truth_col_name=args.ground_truth_col,
+            output_dir=args.out
+        )

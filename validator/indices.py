@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import rasterio
 
 from rasterio.coords import BoundingBox
-from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score, cohen_kappa_score, classification_report
+from sklearn.metrics import precision_recall_fscore_support, confusion_matrix, accuracy_score, cohen_kappa_score, classification_report, jaccard_score, matthews_corrcoef, balanced_accuracy_score
 from shapely.geometry import box, Point
 from typing import Tuple, Dict
 
@@ -106,7 +106,127 @@ def OA_csv2gpkg(oa_csv, tiles_def, out_name):
 
     df_final.to_file(out_name, layer=os.path.basename(out_name).split('.')[0], driver="GPKG")
     
- 
+def calculate_comprehensive_metrics(y_true, y_pred, labels, label_names, out_dir, save_prefix=""):
+    """
+    Calculate all indices using ground truth and prediction：IoU, MCC, Balanced Accuracy, Pontius Disagreement
+    
+    Args:
+        y_true (np.ndarray): ground truth labels
+        y_pred (np.ndarray): predicted labels
+        labels (list): list of label codes
+        label_names (list): list of label names corresponding to the codes
+        out_dir (Path): directory to save the metrics CSV files
+    Returns:
+        cm (np.ndarray): confusion matrix
+    """
+    # Check labels
+    total_labels = set(y_true) | set(y_pred)
+    if len(total_labels - set(labels)) != 0:
+        raise Exception(f"[Total] Unknown labels in {total_labels}, currently known labels is {labels}")
+    
+    # Use for storing all metrics in a structured way
+    metrics = {}
+    
+    # =========================================================
+    # 1. Basic Metrics (OA & Kappa)
+    # =========================================================
+    oa = accuracy_score(y_true, y_pred)
+    kappa = cohen_kappa_score(y_true, y_pred)
+    
+    #  save to metrics dict
+    metrics['Overall_Accuracy'] = oa
+    metrics['Kappa'] = kappa
+    
+    print(f"Overall Accuracy: {oa:.4f}")
+    print(f"Cohen's Kappa:    {kappa:.4f}")
+    
+    # =========================================================
+    # 2. Confusion Matrix
+    # =========================================================
+    cm = confusion_matrix(y_true, y_pred, labels=labels)
+    
+    # save confusion matrix as CSV
+    cm_df = pd.DataFrame(cm, index=label_names, columns=label_names)
+    cm_df.to_csv(out_dir / f"{save_prefix}confusion_matrix.csv")
+    print("Confusion matrix saved.")
+
+    # =========================================================
+    # 3. Classification Report (PA/UA/F1)
+    # =========================================================
+    report_dict = classification_report(
+        y_true, y_pred, 
+        labels=labels, 
+        target_names=label_names,
+        zero_division=0,
+        output_dict=True
+    )
+    
+    # Transform the report dict into a DataFrame for better formatting and saving
+    report_df = pd.DataFrame(report_dict).transpose()
+    
+    # Remove the rows for 'accuracy', 'macro avg', and 'weighted avg' if they exist, since they are not per-class metrics
+    drop_rows = ['accuracy', 'macro avg', 'weighted avg']
+    report_df = report_df.drop([r for r in drop_rows if r in report_df.index], errors='ignore')
+    
+    # Rename columns for clarity
+    report_df.rename(columns={'precision': 'UA', 'recall': 'PA', 'f1-score': 'F1', 'support': 'Support'}, inplace=True)
+    
+    # Format Support
+    report_df = report_df[['PA', 'UA', 'F1', 'Support']]
+    if 'Support' in report_df.columns:
+        report_df['Support'] = report_df['Support'].astype(int)
+        
+    report_df.to_csv(out_dir / f"{save_prefix}classification_report.csv", index=True, index_label="Class")
+    print(f"[{save_prefix}] Classification report saved.")
+    
+    # =========================================================
+    # 4. Advanced Metrics
+    # =========================================================
+    # Balanced Accuracy
+    metrics['Balanced_Accuracy'] = balanced_accuracy_score(y_true, y_pred)
+    
+    # MCC
+    # Reference: https://scikit-learn.org/stable/modules/generated/sklearn.metrics.matthews_corrcoef.html
+    metrics['MCC'] = matthews_corrcoef(y_true, y_pred)
+    
+    # Mean IoU (mIoU)
+    metrics['mIoU'] = jaccard_score(y_true, y_pred, labels=labels, average='macro', zero_division=0)
+    
+    # Per-class IoU
+    class_iou = jaccard_score(y_true, y_pred, labels=labels, average=None, zero_division=0)
+    pd.DataFrame({'Class': label_names, 'IoU': class_iou}).to_csv(out_dir / f"{save_prefix}class_iou.csv", index=False)
+    
+    # Pontius Disagreement Analysis
+    total_samples = np.sum(cm)
+    
+    if total_samples > 0:
+        prop_matrix = cm / total_samples
+        prop_pred = np.sum(prop_matrix, axis=0)
+        prop_true = np.sum(prop_matrix, axis=1)
+        oa_calc = np.trace(prop_matrix)
+        total_disagreement = 1 - oa_calc
+        
+        quantity_disagreement = np.sum(np.abs(prop_pred - prop_true)) / 2
+        allocation_disagreement = total_disagreement - quantity_disagreement
+        
+        metrics['Pontius_Quantity_Disagreement'] = quantity_disagreement
+        metrics['Pontius_Allocation_Disagreement'] = allocation_disagreement
+    else:
+        metrics['Pontius_Quantity_Disagreement'] = 0.0
+        metrics['Pontius_Allocation_Disagreement'] = 0.0
+
+    # =========================================================
+    # 5. Save ALL Scalar Metrics
+    # =========================================================
+    print(f"\n[{save_prefix}] All Metrics Summary")
+    for k, v in metrics.items():
+        print(f"{k:<35}: {v:.4f}")
+        
+    pd.DataFrame(list(metrics.items()), columns=['Metric', 'Value']).to_csv(out_dir / f"{save_prefix}all_metrics_summary.csv", index=False)
+    
+    return cm, metrics
+    
+    
 ###############################################################################
 # Indices generated based on sample points
 ############################################################################### 
@@ -165,17 +285,7 @@ def prf_metrics(y_true, y_pred, labels):
     kappa = cohen_kappa_score(y_true, y_pred, labels=labels)
     return prec, rec, f1, support, oa, kappa
 
-def plot_sample_points_hist(sample_df, sample_col_name, out_path=None):
-    #print(sample_df[sample_col_name])
-    ax = sample_df[sample_col_name].hist(bins=30, color='skyblue', edgecolor='black', grid=True)
-    ax.set_title(f"Value Distribution of Sample Points (total={len(sample_df)})")
-    ax.set_xlabel("Value")
-    ax.set_ylabel("Count")
-    if out_path:
-        plt.savefig(out_path, dpi=300)
-        print(f"Saved to {out_path}")
-    else:
-        plt.show()
+
 
 
 def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata, pred_col_name="pred"):

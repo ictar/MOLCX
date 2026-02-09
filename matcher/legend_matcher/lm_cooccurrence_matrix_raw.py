@@ -7,14 +7,14 @@ import math
 import pandas as pd
 import numpy as np
 
-from utils.raster import align_tiles
+from utils.raster import align_two_rasters
 from utils.process_bar import print_progress_bar
 
 # helper function
 def lm_cocm_between_two_tile_raw_helper(cc_matrix, tile1_path, tile2_path, tile1_band, tile2_band, map1_nodata:list, map2_nodata:list, update_func):
 
     # Align the tiles to the same CRS, resolution, and extent
-    data1, data2, nodata1, nodata2 = align_tiles(tile1_path, tile2_path, tile1_band, tile2_band)
+    data1, data2, nodata1, nodata2 = align_two_rasters(tile1_path, tile2_path, tile1_band, tile2_band)
     print(f"Aligning tiels finish. Nodata for tile 1 is {nodata1} ({map1_nodata}) and Nodata for tile 2 is {nodata2} ({map2_nodata})")
     
     if nodata1 is None:
