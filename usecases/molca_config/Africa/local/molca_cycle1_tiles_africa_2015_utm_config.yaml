@@ -1,0 +1,70 @@
+base:
+  region: AFRICA
+  year: 2015
+  dst_crs_epsg: 4326
+  num_workers: 3
+  parallel_method: "tiles_utm"
+  ignore_eds: []
+  log_level: 'debug'
+  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
+  reclassified_rules_dir: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\MOLCX\\molcx\\harmonized_rec_rules"
+input:
+  base_dir: ""
+  existing_products_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\Existing_products\\Africa\\2015"
+  molcx_legend_path: ""
+  tif_name_type: 'cci_tif_30m'
+output:
+  base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Africa_2015_UTM/Results"
+  matcher_csv_name: "gpkg_Cycle1_tiles_africa_2015_s2_exist.csv"
+  matcher_gpkg_name: "Cycle1_tiles_africa_2015_s2_exist.gpkg"
+  stat_dir_name: "Stats"
+matcher:
+  geo_column_name: "geometry"
+  ref_column_name: "Existing_data_location"
+  clsfied_column_name: "Tile_ID"
+  s2_grid_path: "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Sentine-2_UTM_Tiling_Grid_By_Region\\S2_Grid_Africa_Historic.gpkg"
+  tile_resolution: 30
+  mode: "s2_grid_reference_matcher"
+  skip: false
+molca:
+  use_match_gpkg: true
+  handle_number_of_tiles: ['35PRS', '36NXP', '36NYP']
+  export_molca_dir_name: "Stats"
+  skip: false
+reference_ds:
+  - name: CCI_HRLC
+preprocessing_steps:
+  GLC_FCS30D:
+    - name: "import_GLC_FCS30D_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: {setnull: [0,250]}
+    - name: "reclassify"
+  TreeCanopyCover:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "threshold"
+      params: { min_val: 50,  max_val: 100, inside_val: 1}
+    - name: "reclassify"
+  GHS_BU_R2023A:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: {setnull: [255]}
+    - name: "threshold"
+      params: { min_val: 50,  max_val: 100, inside_val: 1}
+    - name: "reclassify"
+  GHS_BU_S1:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: {null_val: 0}
+    - name: "reclassify"
+  CCI_HRLC:
+    - name: "reclassify"
+  default:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: {setnull: [-999]}
+    - name: "reclassify"

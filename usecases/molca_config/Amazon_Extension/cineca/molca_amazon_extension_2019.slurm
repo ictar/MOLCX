@@ -30,4 +30,4 @@ python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR/MOLCA/Amazon_Extension_2019
 cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/Amazon_Extension/molca_amazon_extension_2019_config_cineca.yaml
+./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/Amazon_Extension/cineca/molca_amazon_extension_2019_config_cineca.yaml

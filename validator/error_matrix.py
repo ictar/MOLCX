@@ -6,11 +6,11 @@ import argparse
 
 import matplotlib.pyplot as plt
 from pathlib import Path
-from sklearn.metrics import confusion_matrix, classification_report, ConfusionMatrixDisplay, cohen_kappa_score, accuracy_score
+from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 from tqdm import tqdm
 
-from sample_analysis import plot_spatial_distribution, calculate_class_distribution, plot_sample_points_hist
-from indices import calculate_comprehensive_metrics
+from .sample_analysis import plot_spatial_distribution, calculate_class_distribution, plot_sample_points_hist
+from .indices import calculate_comprehensive_metrics
 
 ###############################################################################
 # Utilities

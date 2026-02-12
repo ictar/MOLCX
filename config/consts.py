@@ -43,3 +43,5 @@ DEFAULT_CREATEOPT_GRASS = "COMPRESS=DEFLATE" # default: Export a raster map in "
 # set log level
 # if main process set LOG_LEVEL env, child processes/workers will use it
 LOG_LEVEL = os.environ.get('MOLCX_LOG_LEVEL', 'INFO').strip().upper()
+
+DEFAULT_RESOLUTION = 10

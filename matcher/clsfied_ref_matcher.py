@@ -185,7 +185,7 @@ def tiles_reference_matcher(tiles_geojson, ref_data_dir, dst_csv, dst_file=None,
 
 
 @timing
-def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None, geo_column_name='geometry', origin_tile_id_column='Name', new_tile_id_column='Tile_ID', ref_column_name='Existing_data_location'):
+def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None, geo_column_name='geometry', origin_tile_id_column='Name', new_tile_id_column='Tile_ID', ref_column_name='Existing_data_location', tile_resolution=consts.DEFAULT_RESOLUTION):
     """
     Matches Sentinel-2 Tiles (defined in a Grid file) with Reference Data (Raster files).
     It first ensures the Grid is in GeoPackage format for performance, then performs
@@ -200,6 +200,7 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
         origin_tile_id_column (str): The column name in the Grid file containing Tile ID (e.g., 'Name').
         new_tile_id_column (str): The column name in the output DataFrame for the new Tile ID.
         ref_column_name (str, optional): The column name for reference data paths in the output (e.g., 'Existing_data_location').
+        tile_resolution(int, optional): The resolution used for each tile
     
     Returns:
         pd.DataFrame: The matching result table.
@@ -207,6 +208,7 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
     print(f"\n[s2_grid_reference_matcher] Process started.")
     print(f"  > Grid Input: {s2_grid_path}")
     print(f"  > Reference Dir: {ref_data_dir}")
+    print(f"  > Tile Target Resolution: {tile_resolution}")
     
     dest_crs = "EPSG:4326"
 
@@ -256,11 +258,12 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
     # --- 5. Export Results ---
     # set crs (UTM) column for each tile id
     matched_gdf['tile_crs'] = matched_gdf[new_tile_id_column].apply(lambda x: f"EPSG:{get_epsg_from_tileid(x)}")
+    matched_gdf['tile_resolution'] = tile_resolution
     # only store necessary columns
     if dst_csv:
         # only store necessary columns
         make_sure_dir_exist(dst_csv, is_file=True)             
-        matched_gdf[[new_tile_id_column, ref_column_name, 'layer', 'tile_crs']].to_csv(dst_csv, index=False)
+        matched_gdf[[new_tile_id_column, ref_column_name, 'layer', 'tile_crs', 'tile_resolution']].to_csv(dst_csv, index=False)
     if dst_gpkg:
         make_sure_dir_exist(dst_gpkg, is_file=True)
         if matched_gdf.crs is None:

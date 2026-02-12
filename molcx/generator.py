@@ -473,6 +473,7 @@ def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_par
     tile_id = tile_info['tile_id']
     tile_crs = tile_info['tile_crs']
     tile_geom = tile_info['tile_geom_utm']
+    tile_res = tile_info.get('tile_resolution', consts.DEFAULT_RESOLUTION)
     ed_per_tile = tile_info['ed_data']
     if stat_dir is not None and os.path.exists(os.path.join(stat_dir, f"{tile_id}.csv")):
         print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
@@ -515,15 +516,15 @@ def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_par
             geom_info = parse_command('v.info', map=tile_vect_name, flags='g')
             raw_n, raw_s, raw_e, raw_w = float(geom_info['north']), float(geom_info['south']), float(geom_info['east']), float(geom_info['west'])
             ## Smart Snapping
-            def snap_to_grid(val, grid_size=10):
+            def snap_to_grid(val, grid_size=tile_res):
                 return round(val / grid_size) * grid_size
             snapped_n, snapped_s, snapped_e, snapped_w = snap_to_grid(raw_n), snap_to_grid(raw_s), snap_to_grid(raw_e), snap_to_grid(raw_w)
-            print(f"[{tile_id}] Setting region to Tile Geometry with 10m resolution ({raw_n}->{snapped_n} | {raw_s}->{snapped_s} | {raw_e}->{snapped_e} | {raw_w}->{snapped_w})...")
+            print(f"[{tile_id}] Setting region to Tile Geometry with {tile_res}m resolution ({raw_n}->{snapped_n} | {raw_s}->{snapped_s} | {raw_e}->{snapped_e} | {raw_w}->{snapped_w})...")
             # res: 2D grid resolution (north-south and east-west)
             # -a Align region to resolution (default = align to bounds, works only for 2D resolution)
             region_params = {
                 "n": snapped_n, "s": snapped_s, "e": snapped_e, "w": snapped_w,
-                "res": 10,
+                "res": tile_res,
                 "flags": "a"
             }
             run_command("g.region", **region_params)
@@ -642,11 +643,13 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
             tile_geom=first_row['geometry']
             # reproject to specific UTM crs
             tile_geom_utm=gpd.GeoSeries([tile_geom], crs=gdf.crs).to_crs(epsg=tile_crs_code).iloc[0]
+            tile_res = first_row['tile_resolution']
             tile_info = {
                 'tile_id': tile_id,
                 'tile_crs': tile_crs,
                 'tile_geom_utm': tile_geom_utm,
-                'ed_data': tile_rows[[ed_column_name, 'layer']].copy()
+                'ed_data': tile_rows[[ed_column_name, 'layer']].copy(),
+                'tile_resolution': tile_res,
             }
             
             futures.append(pool.submit(_process_tile_utm, tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws))

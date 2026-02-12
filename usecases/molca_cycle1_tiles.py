@@ -67,7 +67,8 @@ def MOLCA_cycle1_tiles(config_path):
             # Update in 20260114: support s2 grid reference matcher to meet UTM requirements
             from matcher.clsfied_ref_matcher import s2_grid_reference_matcher
             s2_grid_path = matcher_config['s2_grid_path']
-            s2_grid_reference_matcher(s2_grid_path, ref_data_dir, matcher_csv, dst_gpkg=matcher_gpkg_file, geo_column_name=geo_column_name, origin_tile_id_column='Name', new_tile_id_column=clsfied_column_name,ref_column_name=ref_column_name)
+            tile_resolution = matcher_config.get('tile_resolution', consts.DEFAULT_RESOLUTION)
+            s2_grid_reference_matcher(s2_grid_path, ref_data_dir, matcher_csv, dst_gpkg=matcher_gpkg_file, geo_column_name=geo_column_name, origin_tile_id_column='Name', new_tile_id_column=clsfied_column_name,ref_column_name=ref_column_name, tile_resolution=tile_resolution)
     else:
         print("Skip tile matching")
     
