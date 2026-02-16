@@ -20,7 +20,7 @@ import seaborn as sns
 from utils.path import make_sure_dir_exist
 from utils.visualization import plot_classified_map
 from utils.raster import align_two_rasters
-from .indices import calculate_comprehensive_metrics
+from indices import calculate_comprehensive_metrics
 
 ###############################################################################
 # Utility functions

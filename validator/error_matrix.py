@@ -1,16 +1,22 @@
-import os, glob
+import os, sys, glob
 import pandas as pd
 import geopandas as gpd
 import rasterio
 import argparse
 
-import matplotlib.pyplot as plt
 from pathlib import Path
+current_dir = Path(__file__).resolve().parent
+
+# Add it to sys.path if it's not already there
+if str(current_dir) not in sys.path:
+    sys.path.insert(0, str(current_dir))
+
+import matplotlib.pyplot as plt
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 from tqdm import tqdm
 
-from .sample_analysis import plot_spatial_distribution, calculate_class_distribution, plot_sample_points_hist
-from .indices import calculate_comprehensive_metrics
+from sample_analysis import plot_spatial_distribution, calculate_class_distribution, plot_sample_points_hist
+from indices import calculate_comprehensive_metrics
 
 ###############################################################################
 # Utilities

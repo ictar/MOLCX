@@ -37,5 +37,3 @@ python --version
 mkdir -p $MOLCX_RESULT_DIR
 cd $GRASS_HOME/bin
 ./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml
-# After the generation, we can validate it using the samples
-python $MOLCX_SCRIPT_HOME/validator/error_matrix.py --region $MOLCX_REGION --legend $MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv" --phase 2 --raster_dir $MOLCX_RESULT_DIR/Tiffs --sample_gpkg_path $MOLCX_VALSAMPLES_DIR/africa_historic_area_2015_photointerpreted_UniGE.gpkg --sample_gpkg_layer "africa_historic_area_2015_photointerpreted_UniGE" --out $MOLCX_RESULT_DIR/Validation”
