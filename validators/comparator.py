@@ -17,10 +17,10 @@ import matplotlib.pyplot as plt
 
 import seaborn as sns
 
-from utils.path import make_sure_dir_exist
+from utils.path import make_sure_dir_exist, search_files_by_pattern
 from utils.visualization import plot_classified_map
 from utils.raster import align_two_rasters
-from indices import calculate_comprehensive_metrics
+from indices import calculate_comprehensive_metrics, OA_PA_UA
 
 ###############################################################################
 # Utility functions
@@ -107,7 +107,8 @@ def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, ou
     """Directly compare rasters pixel-wise and generate comparison maps and statistics.
     """
     make_sure_dir_exist(output_dir)
-    for idx, [raster1_path, raster2_path] in enumerate(raster_files):
+    sum_cm = None
+    for _, [raster1_path, raster2_path] in enumerate(raster_files):
         raster1_path = Path(raster1_path)
         raster2_path = Path(raster2_path)
         results = calculate_comparison_stats(
@@ -121,6 +122,35 @@ def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, ou
             )
         output_plot = output_dir / f"{output_prefix}_{raster1_path.stem}_{raster2_path.stem}.png"
         plot_comparison_results(results, output_filename=output_plot)
+        
+        # sum up all statistics
+        # sum confusion matrix
+        current_cm = results['confusion_matrix']
+        #print("before add, sum_cm:\n", sum_cm,'\ncurrent_cm:\n', current_cm)
+        if sum_cm is None:
+            sum_cm = pd.DataFrame(current_cm.copy())
+        else: sum_cm = sum_cm.add(current_cm, fill_value=0)
+        #print("after add, sum_cm:\n", sum_cm)
+        
+    if len(raster_files) == 1:
+        print("Only one pair of raster to be compared, no need to generate the summary!")
+        return
+    
+    if sum_cm is not None: sum_cm = sum_cm.fillna(0).astype(int)
+    
+    # save
+    sum_cm_csv_path = output_dir/f"{output_prefix}_sum_confusion_matrix.csv"
+    sum_cm.to_csv(sum_cm_csv_path)
+    print(f"Summary of Confusion Matrix is saved to {sum_cm_csv_path}")
+    sum_oa, sum_pa_ua = OA_PA_UA(sum_cm.astype(float), ds_name="MOLCA")
+    sum_oa_csv_path = output_dir/f"{output_prefix}_sum_oa.csv"
+    sum_oa.to_csv(sum_oa_csv_path)
+    print(f"OA based on Summary of Confusion Matrix is saved to {sum_oa_csv_path}")
+    sum_pua_csv_path = output_dir/f"{output_prefix}_sum_pa_ua.csv"
+    sum_pa_ua.to_csv(sum_pua_csv_path)
+    print(f"OA based on Summary of Confusion Matrix is saved to {sum_pua_csv_path}")
+    
+    
 
 def calc_consistency_matrix(raster_files1, raster_files2, labels, nodata=None, normalize=False, reference_is_file1=True):
     """
@@ -335,14 +365,14 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
 
 def plot_consistency_matrix(cm, labels, xlabel, ylabel, title="Class Consistency Matrix", cmap="Blues", out_path=None):
     """
-    绘制类别一致性矩阵（混淆矩阵）热力图。
+    Plot a heatmap of the class consistency matrix (confusion matrix).
     
-    参数：
-      cm (numpy.ndarray): 混淆矩阵，形状 (num_labels, num_labels)。
-      labels (list of str): 类别标签名称列表。
-      title (str): 图标题。
-      cmap (str): 颜色映射方案。
-      out_path (str or Path, optional): 如果提供，则保存图片到此路径。
+    Args:
+      cm (numpy.ndarray): confusion matrix, shape (num_labels, num_labels).
+      labels (list of str): List of class label names.
+      title (str): title of the plot
+      cmap (str): Color mapping scheme.
+      out_path (str or Path, optional): If provided, save the image to this path, instead of showing.
     """
     plt.figure(figsize=(8, 6))
     sns.heatmap(cm, annot=True, cmap=cmap, xticklabels=labels, yticklabels=labels)
@@ -488,10 +518,15 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
         compare_rasters_on_common_points(raster_files, gpkg_path,
             gpkg_layer, ground_truth_col_name, output_csv)
 
-# TODO: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
+# TOTEST: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
 def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
     for tid in tids:
-        raster_files = [esa_cci_raster_dir / f"MOLCA_{tid}_v1.tif", ph2_raster_dir / f"MOLCA_{tid}_F.tif"]
+        # find 
+        cci_files = search_files_by_pattern(esa_cci_raster_dir, f"{tid}*.tif", ignore_prefixes=['.','_'])
+        molca_files = search_files_by_pattern(ph2_raster_dir, f"{tid}*.tif", ignore_prefixes=['.','_'])
+        assert len(cci_files) == 1, f"There should be one and only one cci hrlc file, but we get {cci_files}."
+        assert len(molca_files) == 1, f"There should be one and only one MOLCA file, but we get {molca_files}."
+        raster_files = [cci_files[0], molca_files[0]]
         if gpkg_path and gpkg_layer and ground_truth_col_name:
             # If ground truth is provided, compare rasters with ground truth points and save results to CSV
             output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
@@ -513,21 +548,26 @@ if __name__ == '__main__':
     
     """Usage:
     1. To compare Phase 1 and Phase 2 MOLCA results:
-       python comparator.py --compare_ph1_ph2 --tids 36NYP 36NXP 35PRS --molca_ph1_raster_dir /path/to/ph1/rasters --molca_ph2_raster_dir /path/to/ph2/rasters --legend /path/to/legend.csv --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
+       python comparator.py --compare_ph1_ph2 --tids 36NYP 36NXP 35PRS --compared_raster_dir /path/to/ph1/rasters --molca_ph2_raster_dir /path/to/ph2/rasters --legend /path/to/legend.csv --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
     2. To compare MOLCA results with Existing Datasets:
        python comparator.py --compare_molca_EDs --tids 36NYP 36NXP 35PRS --molca_ph2_raster_dir /path/to/ph2/rasters --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
+    3. To compare MOLCA results with ESA CCI HRLC:
+       python comparator.py --compare_molca_esa_cci --tids 36NYP 36NXP 35PRS --compared_raster_dir /path/to/cci_hrlc/rasters  --molca_ph2_raster_dir /path/to/ph2/rasters --sample_gpkg_path /path/to/sample.gpkg --sample_gpkg_layer sample_layer_name --ground_truth_col molca_code --out /path/to/output_dir
     """
     
     parser = argparse.ArgumentParser(description="Compare raster classification results.")
     parser.add_argument("--compare_ph1_ph2", action="store_true", help="Compare Phase 1 and Phase 2 MOLCA results.")
     parser.add_argument("--compare_molca_EDs", action="store_true", help="Compare MOLCA results with Existing Datasets.")
+    parser.add_argument("--compare_molca_esa_cci", action="store_true", help="Compare MOLCA results with ESA CCI HRLC.")
     
     parser.add_argument("--sample_gpkg_path", type=Path, required=False, help="Path to sample GeoPackage file")
     parser.add_argument("--sample_gpkg_layer", type=str, required=False, help="Name of the sample GeoPackage layer")
     parser.add_argument("--ground_truth_col", type=str, default="molca_code", help="Column name in the sample GeoPackage that contains ground truth labels")
     
-    parser.add_argument("--tids", nargs="+", required=True, help="List of tile IDs to compare")
-    parser.add_argument("--molca_ph1_raster_dir", type=Path, help="Directory containing Phase 1 MOLCA raster files (named like MOLCA_{tid}_v1.tif)")
+    parser.add_argument("--tids", nargs="+", help="List of tile IDs to compare. `tids` or `tid_file` must be provided.")
+    parser.add_argument("--tid_file", type=Path, help="File path, which contains a list of tile IDs to compare (one tid one line). `tids` or `tid_file` must be provided.")
+    
+    parser.add_argument("--compared_raster_dir", type=Path, help="Directory containing raster files to be compared")
     parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
@@ -535,10 +575,22 @@ if __name__ == '__main__':
     
     args = parser.parse_args()
     
+    # handle tid_file and tids
+    tids = []
+    if not args.tids and not args.tid_file:
+        print("`tids` or `tid_file` must be provided.")
+        exit(-1)
+    if args.tids:
+        tids.extend(args.tids)
+    if args.tid_file:
+        with open(args.tid_file) as f:
+            tids.extend([ele.strip() for ele in f.readlines()])
+    
+    print(f"We have {len(tids)} TIDS to compare")
     if args.compare_ph1_ph2:
         compare_ph1_ph2(
-            tids=args.tids, 
-            ph1_raster_dir=args.molca_ph1_raster_dir, 
+            tids=tids,
+            ph1_raster_dir=args.compared_raster_dir, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
             legend_path=args.legend,
             output_dir=args.out,
@@ -548,7 +600,7 @@ if __name__ == '__main__':
         )
     elif args.compare_molca_EDs:
         compare_molca_EDs(
-            tids=args.tids, 
+            tids=tids, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,
@@ -557,9 +609,9 @@ if __name__ == '__main__':
         )
     elif args.compare_molca_esa_cci:
         compare_molca_esa_cci(
-            tids=args.tids, 
+            tids=tids, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
-            esa_cci_raster_dir=args.esa_cci_raster_dir,
+            esa_cci_raster_dir=args.compared_raster_dir,
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,
             ground_truth_col_name=args.ground_truth_col,

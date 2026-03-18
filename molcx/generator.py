@@ -18,10 +18,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from multiprocessing import cpu_count
 from colorama import Fore, Style
 
-from utils.path import make_sure_dir_exist
+from utils.path import make_sure_dir_exist, check_files_exist
 from utils.raster_grass import grass_temp_region, grass_dynamic_location
 from utils.epsg import get_epsg_from_tileid
-from validator.error_matrix import error_matrix
+from validators.error_matrix import error_matrix
 from molcx.preprocess import *
 from config import consts
 from datasets.CCIHRLC import parse_cci_tif_name
@@ -44,6 +44,12 @@ def ignore_this_ed(ed, ignore_eds):
         if ied in ed: return True
     return False
 
+def ignore_this_tid(tid:str, existing_tid_list:list, skip_existing:bool=False):
+    if not skip_existing: return False # if not skip the existing one, then we cannot ignore this tid.
+    
+    exist = tid in existing_tid_list
+    return exist # if it is exist (value=True), we ignore this tid (value=True)
+
 # ------------- Serial Processing -------------
 def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     """MOLCX creation based on the existing datasets. Serial processing, no parallelism. Original one
@@ -65,6 +71,13 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
     ref_unique_values=datasets_all[ref_column_name].unique()
     ignore_eds = kws.get('ignore_eds', [])
     tif_name_type = kws.get('tif_name_type')
+    skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
+    existing_tid_list_file = kws.get('existing_tid_list_file', False)
+    existing_tid_list = []
+    if existing_tid_list_file and os.path.exists(existing_tid_list_file):
+        with open(existing_tid_list_file) as f:
+            tmp_list = f.readlines()
+            existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -80,6 +93,9 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             continue
         
         # PreCheck
+        if ignore_this_tid(tile_id, existing_tid_list, skip_existing):
+            print(f"{Fore.YELLOW}[tid={tile_id}] All MOLCX output files exist and skip_existing={skip_existing}, skip MOLCX generation.{Style.RESET_ALL}")
+            continue
         if only_tiles is not None:
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
@@ -141,7 +157,9 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
                 **map_generator_params
             )
         if not ok:
-            tiles_with_no_agreement.append(tile_id)    
+            tiles_with_no_agreement.append(tile_id)
+        else:
+            existing_tid_list.append(tile_id)    
        
         if stat_dir is not None:
             # validation
@@ -167,10 +185,17 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             
             used_datasets.append(ud)
 
+        if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+            with open(existing_tid_list_file, "w") as f:
+                f.write("\n".join(existing_tid_list))
+
     if stat_dir:
         make_sure_dir_exist(stat_dir)
         used_datasets_df = pd.DataFrame(used_datasets)
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    if existing_tid_list_file:
+        with open(existing_tid_list_file, "w") as f:
+            f.write("\n".join(existing_tid_list))
         
     return tiles_with_no_agreement
 
@@ -195,6 +220,13 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
     ref_unique_values=datasets_all[ref_column_name].unique()
     ignore_eds = kws.get('ignore_eds', [])
     tif_name_type = kws.get('tif_name_type')
+    skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
+    existing_tid_list_file = kws.get('existing_tid_list_file', False)
+    existing_tid_list = []
+    if existing_tid_list_file and os.path.exists(existing_tid_list_file):
+        with open(existing_tid_list_file) as f:
+            tmp_list = f.readlines()
+            existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -211,6 +243,9 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
             continue
         
         # PreCheck
+        if ignore_this_tid(tile_id, existing_tid_list, skip_existing):
+            print(f"{Fore.YELLOW}[tid={tile_id}] All MOLCX output files exist and skip_existing={skip_existing}, skip MOLCX generation.{Style.RESET_ALL}")
+            continue
         if only_tiles is not None:
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
@@ -279,7 +314,9 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
                 **map_generator_params
             )
         if not ok:
-            tiles_with_no_agreement.append(tile_id)    
+            tiles_with_no_agreement.append(tile_id)
+        else:
+            existing_tid_list.append(tile_id) 
        
         if stat_dir is not None:
             # validation
@@ -303,11 +340,18 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
                         ud[ele] = used_eds[ele2]
                         break
             used_datasets.append(ud)
+            
+        if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+            with open(existing_tid_list_file, "w") as f:
+                f.write("\n".join(existing_tid_list))
 
     if stat_dir:
         make_sure_dir_exist(stat_dir)
         used_datasets_df = pd.DataFrame(used_datasets)
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    if existing_tid_list_file:
+        with open(existing_tid_list_file, "w") as f:
+            f.write("\n".join(existing_tid_list))
         
     return tiles_with_no_agreement
 
@@ -323,7 +367,6 @@ def _process_tile(tile, ed_per_tile, preprocessors, map_generator, map_generator
         print(f'{Fore.YELLOW}Skip {tile_id} because it has been already processed.{Style.RESET_ALL}')
         return False, tile_id, {}
     
-    # PreCheck
     if only_tiles is not None:
         if isinstance(only_tiles, str) and tile_id != only_tiles:
             return False, tile_id, {}
@@ -424,6 +467,13 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
         make_sure_dir_exist(stat_dir)
     datasets_all=pd.read_csv(rr_matcher_fpath)
     ref_unique_values=datasets_all[ref_column_name].unique()
+    skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
+    existing_tid_list_file = kws.get('existing_tid_list_file', False)
+    existing_tid_list = []
+    if existing_tid_list_file and os.path.exists(existing_tid_list_file):
+        with open(existing_tid_list_file) as f:
+            tmp_list = f.readlines()
+            existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -436,6 +486,9 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
         for idx, ref_unique in np.ndenumerate(ref_unique_values):
             print(f"Handle #{idx} tile")
             #PRECHECK
+            if ignore_this_tid(tile_id, existing_tid_list, skip_existing):
+                print(f"{Fore.YELLOW}[tid={tile_id}] All MOLCX output files exist and skip_existing={skip_existing}, skip MOLCX generation.{Style.RESET_ALL}")
+                continue
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
                 continue
@@ -449,12 +502,20 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
             ok, tile_id, ud = future.result()
             if not ok:
                 tiles_with_no_agreement.append(tile_id)
+            else:
+                existing_tid_list.append(tile_id)
             if ud: used_datasets.append(ud)
+            if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+                with open(existing_tid_list_file, "w") as f:
+                    f.write("\n".join(existing_tid_list))
 
 
     if stat_dir:
         used_datasets_df = pd.DataFrame(used_datasets)
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    if existing_tid_list_file:
+        with open(existing_tid_list_file, "w") as f:
+            f.write("\n".join(existing_tid_list))
         
     return tiles_with_no_agreement
 
@@ -619,6 +680,13 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
     gdf = gdf[gdf.geometry.notnull()]
     # extract unique tile ids
     unique_tile_ids=gdf[ref_column_name].unique()
+    skip_existing = kws.get('skip_existing', False) # whether to skip existing MOLCOPA outputs
+    existing_tid_list_file = kws.get('existing_tid_list_file', False)
+    existing_tid_list = []
+    if existing_tid_list_file and os.path.exists(existing_tid_list_file):
+        with open(existing_tid_list_file) as f:
+            tmp_list = f.readlines()
+            existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
     tiles_with_no_agreement = []
@@ -631,6 +699,9 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
         for idx, tile_id in np.ndenumerate(unique_tile_ids):
             print(f"Scheduling #{idx} tile: {tile_id}")
             #PRECHECK
+            if ignore_this_tid(tile_id, existing_tid_list, skip_existing):
+                print(f"{Fore.YELLOW}[tid={tile_id}] All MOLCX output files exist and skip_existing={skip_existing}, skip MOLCX generation.{Style.RESET_ALL}")
+                continue
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
                 continue
@@ -658,11 +729,20 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
         for future in as_completed(futures):
             ok, tile_id, ud = future.result()
             if not ok: tiles_with_no_agreement.append(tile_id)
+            else:
+                existing_tid_list.append(tile_id)
             if ud: used_datasets.append(ud)
+            if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+                with open(existing_tid_list_file, "w") as f:
+                    f.write("\n".join(existing_tid_list))
 
 
     if stat_dir:
         used_datasets_df = pd.DataFrame(used_datasets)
         used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    if existing_tid_list_file:
+        with open(existing_tid_list_file, "w") as f:
+            f.write("\n".join(existing_tid_list))
+            print(f"Existing TID List is saved to {existing_tid_list_file}.")
         
     return tiles_with_no_agreement

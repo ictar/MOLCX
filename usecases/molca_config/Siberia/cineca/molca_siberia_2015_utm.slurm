@@ -5,7 +5,7 @@
 #SBATCH --time=20:00:00 # up to 24h
 #SBATCH --account=pMI25_DICA
 #SBATCH --nodes=1 # 1 node
-#SBATCH --partition=g100_usr_prod
+#SBATCH --partition=g100_usr_smem
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
 #SBATCH --cpus-per-task=48        # this task use 8 cpu cores
 #SBATCH --mail-type=END,FAIL

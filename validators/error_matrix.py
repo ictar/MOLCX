@@ -10,7 +10,7 @@ current_dir = Path(__file__).resolve().parent
 # Add it to sys.path if it's not already there
 if str(current_dir) not in sys.path:
     sys.path.insert(0, str(current_dir))
-
+#print(f"Current sys.path: {sys.path}")
 import matplotlib.pyplot as plt
 from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 from tqdm import tqdm
@@ -209,7 +209,7 @@ def error_matrix_raw(region_name,raster_files, gpkg_path, gpkg_layer, ground_tru
                     #print(f"[{raster_path}] All points are NODATA.")
                     continue
                 
-                print(f"[{raster_path}] Valid points: {len(valid_gdf)}")
+                print(f"[{raster_path}] Valid points: {len(valid_gdf)}| sample origin crs: {gdf_master.crs} | sample reproj crs: {gdf_in_bounds.crs} | raster crs: {raster_crs}")
                 
                 valid_gdf['raster_name'] = raster_name
                 

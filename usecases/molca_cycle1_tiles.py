@@ -81,6 +81,8 @@ def MOLCA_cycle1_tiles(config_path):
         use_match_gpkg = molca_config.get('use_match_gpkg', False)
         only_tiles = molca_config['handle_number_of_tiles']
         clsfied_rec_rule = molca_config.get('clsfied_rec_rule', None)
+        skip_existing = molca_config.get('skip_existing', False) # default is False
+        existing_tid_list_file = molca_config.get('existing_tid_list_file', "")
         # generate molca
         if not molca_config.get('skip', False):
             kws = {
@@ -96,6 +98,8 @@ def MOLCA_cycle1_tiles(config_path):
                 "tif_name_type": tif_name_type,
                 "region": region,
                 "year": year,
+                "skip_existing": skip_existing,
+                "existing_tid_list_file": existing_tid_list_file,
             }
             matcher_fpath = matcher_gpkg_file if use_match_gpkg else matcher_csv
             from molcx.molca import MOLCA

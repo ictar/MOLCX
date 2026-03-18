@@ -1,0 +1,7 @@
+8 10 = 20 Forest
+5 6 7 = 5 Shrubland
+11 = 7 Grassland
+14 15 = 9 Wetland
+2 = 11 Lichens_and_Mosses
+1 17 = 12 Bareland
+16 19 20 21 = 15 Water

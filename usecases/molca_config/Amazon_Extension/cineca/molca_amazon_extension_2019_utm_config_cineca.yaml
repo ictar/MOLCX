@@ -29,6 +29,8 @@ molca:
   use_match_gpkg: true
   handle_number_of_tiles:  #['35PRS', '36NXP', '36NYP']
   export_molca_dir_name: "Tiffs"
+  skip_existing: true
+  existing_tid_list_file: "/g100_work/pMI25_DICA/qxu00001/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/Amazon_Extension_2000_UTM/existing_tid_list.txt"
   skip: false
 reference_ds:
   - name: CCI_HRLC

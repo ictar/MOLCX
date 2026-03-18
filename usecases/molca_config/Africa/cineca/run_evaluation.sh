@@ -17,5 +17,5 @@ for MOLCX_YEAR in "${MOLCX_YEARS[@]}"; do
 
     MOLCX_RESULT_DIR=$WORK/$USER/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/${MOLCX_REGION}_${MOLCX_YEAR}_UTM
 
-    python $MOLCX_SCRIPT_HOME/validator/error_matrix.py --region $MOLCX_REGION --legend $MOLCA_LEGEND_PATH --phase 2 --raster_dir $MOLCX_RESULT_DIR/Tiffs --sample_gpkg_path $MOLCX_VALSAMPLES_DIR/africa_historic_area_${MOLCX_YEAR}_photointerpreted_UniGE.gpkg --sample_gpkg_layer "africa_historic_area_${MOLCX_YEAR}_photointerpreted_UniGE" --out $MOLCX_RESULT_DIR/Validation
+    python $MOLCX_SCRIPT_HOME/validators/error_matrix.py --region $MOLCX_REGION --legend $MOLCA_LEGEND_PATH --phase 2 --raster_dir $MOLCX_RESULT_DIR/Tiffs --sample_gpkg_path $MOLCX_VALSAMPLES_DIR/africa_historic_area_${MOLCX_YEAR}_photointerpreted_UniGE.gpkg --sample_gpkg_layer "africa_historic_area_${MOLCX_YEAR}_photointerpreted_UniGE" --out $MOLCX_RESULT_DIR/Validation
 done

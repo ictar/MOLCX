@@ -29,6 +29,8 @@ molca:
   use_match_gpkg: true
   handle_number_of_tiles: ['20KQF', '20KPF', '22KCB']
   export_molca_dir_name: "Stats"
+  skip_existing: true
+  existing_tid_list_file: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Amazon_Extension_2019_UTM/Results/existing_tid_list.txt"
   skip: false
 reference_ds:
   - name: CCI_HRLC
