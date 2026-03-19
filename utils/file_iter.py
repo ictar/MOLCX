@@ -41,9 +41,10 @@ def list_tif_files(dir):
 
     return res
 
-def find_molcopa_files(directory: str, file_pattern:str=r"^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$") -> list[str]:
+
+def find_files_by_pattern(directory: str, file_pattern:str) -> list[str]:
     """
-    在指定目录中查找符合 "MOLCOPA_[number+alpha].tif.tar.gz" 格式的文件。
+    在指定目录中查找符合 file_pattern 格式的文件。
 
     Args:
         directory (str): 要搜索的目标目录路径。
@@ -51,12 +52,6 @@ def find_molcopa_files(directory: str, file_pattern:str=r"^MOLCOPA_[a-zA-Z0-9]+\
     Returns:
         list[str]: 包含所有匹配文件完整路径的列表。
     """
-    # 1. 定义正则表达式模式
-    #    ^                  - 匹配字符串的开头
-    #    MOLCOPA_           - 匹配字面量 "MOLCOPA_"
-    #    [a-zA-Z0-9]+       - 匹配一个或多个字母(大小写)或数字
-    #    \.tif\.tar\.gz     - 匹配字面量 ".tif.tar.gz" (点'.'需要转义)
-    #    $                  - 匹配字符串的结尾
     pattern = re.compile(file_pattern)
     
     # 2. 检查目录是否存在
@@ -78,3 +73,16 @@ def find_molcopa_files(directory: str, file_pattern:str=r"^MOLCOPA_[a-zA-Z0-9]+\
                 matching_files.append(full_path)
     
     return matching_files
+
+def find_molcopa_files(directory: str, file_pattern:str=None) -> list[str]:
+    """在指定目录中查找符合 "MOLCOPA_[number+alpha].tif.tar.gz" 格式的文件。"""
+    # 1. 定义正则表达式模式
+    #    ^                  - 匹配字符串的开头
+    #    MOLCOPA_           - 匹配字面量 "MOLCOPA_"
+    #    [a-zA-Z0-9]+       - 匹配一个或多个字母(大小写)或数字
+    #    \.tif\.tar\.gz     - 匹配字面量 ".tif.tar.gz" (点'.'需要转义)
+    #    $                  - 匹配字符串的结尾
+    if file_pattern is None:
+        file_pattern = r"^MOLCOPA_[a-zA-Z0-9]+\.tif\.tar\.gz$"
+    return find_files_by_pattern(directory, file_pattern)
+    

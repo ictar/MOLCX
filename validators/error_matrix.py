@@ -24,7 +24,7 @@ from indices import calculate_comprehensive_metrics
 
 def sum_error_matrix(em_dir, out_path=None, classes_names=None):
     # Overall Error Matrix
-    EMs_paths=glob.glob(f"{em_dir}*.csv")
+    EMs_paths=glob.glob(os.path.join(em_dir, "*.csv"))
     error_matrix=pd.DataFrame()
     for path in EMs_paths:
         open_em=pd.read_csv(path, index_col=0)

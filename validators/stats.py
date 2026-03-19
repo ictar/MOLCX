@@ -1,8 +1,29 @@
+import os,sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
 import pandas as pd
 from os.path import exists
+from pathlib import Path
 from tqdm import tqdm
+import rasterio
+from pyproj import Geod
+import numpy as np
+from collections import defaultdict
 
-def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
+from config import consts
+from utils.path import get_tid_by_molca_name
+
+# ------------------ Helper functions ------------------
+
+
+tid_getters = {
+    'MOLCA': get_tid_by_molca_name,
+}
+code2label_getters = {
+    'MOLCA': consts.MOLCA_Code_Labels,
+}
+# ------------------ Stats Functions ------------------
+def ClfMap_N_pixels_grass(map_ptrn, stat_save_to, summary_save_to):
     """calculate cell counts for each class of all classified tiles for one specific location. It can be used for any classified maps, including HRLC and MOLCA. Ref: CINECA_processing_and_data\\MOA_stored\\MOA_N_pixels.py
 
     Args:
@@ -11,6 +32,7 @@ def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
         summary_save_to (str): path of the final static file, summary
     """    
     from grass.script import run_command, parse_command
+    # find all the maps in the grass db with specific pattern
     maps = list(parse_command("g.list", type="raster", pattern=map_ptrn).keys())
     
     stat_df = pd.DataFrame()
@@ -18,14 +40,14 @@ def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
         stat_df = pd.read_csv(stat_save_to, index_col=0)
         
     for mp in maps:
-        mid = mp.split("-")[7]
+        mid = mp.split("-")[7] # mid here is the tile id
         if mid in stat_df:
             print(f"Skip {mid} because it has been handled before")
             continue
         
-        mn = f"CP_{mid}_F_v2"
+        mn = f"CP_{mid}_F_v2" # name of MOLCA
         run_command("g.region", raster=mp)
-        map_counts =list(parse_command("r.stats", input=mn, flags='cl').keys())
+        map_counts =list(parse_command("r.stats", input=mn, flags='cl').keys()) # get number of pixel per class
         map_counts_df = pd.DataFrame(map_counts)
         map_counts_df = map_counts_df[0].str.replace("no data", "NoData")
         map_counts_df = map_counts_df.str.split(" ", expand=True)
@@ -33,25 +55,78 @@ def ClfMap_N_pixels(map_ptrn, stat_save_to, summary_save_to):
         map_counts_df[mid] = map_counts_df[mid].astype(int)
         map_counts_df = map_counts_df.set_index('label')
         map_counts_df = map_counts_df.drop(['code'], axis=1)
-        map_counts_df = map_counts_df.T
+        map_counts_df = map_counts_df.T # row: a tile, column: land cover class
         stat_df = pd.concat([stat_df,map_counts_df])
     
-    stat_df.to_csv(stat_save_to)
+    stat_df.to_csv(stat_save_to) # this file contains the valid pixel information per class and per tile
     
     # summary
     sum_df = stat_df.sum()
-    sum_df.to_csv(summary_save_to)
+    sum_df.to_csv(summary_save_to) # this file contains the overall valid pixel information per class
     
     # calculate the ratio of the valid value: Proportion of classified map valid values = sum of all the pixels in classified map classes / sum of all the pixels in classified map classes and NoData
     total = sum_df.sum()
     ratio = (total-sum_df["NoData"]) / total
-    print(f"#TotalPixel={total}, RatioOfInvalidPixel={ratio:.4f}")
+    print(f"#TotalPixel={total}, RatioOfInvalidPixel={ratio:.4f}") # overall valid ratio
+ 
+def ClfMap_N_pixels_raw(map_dir, map_ptrn, stat_save_to, summary_save_to, get_mid_fn, code2label, skip_existing=True):
+    """calculate cell counts for each class of all classified tiles for one specific location. It can be used for any classified maps, including HRLC and MOLCA. (pure python)
+    Args:
+        map_ptrn (str): pattern of map name, used to seach map files
+        stat_save_to (str): path of the final static file, per tile
+        summary_save_to (str): path of the final static file, summary
+    """
+    # get all files matching the patterns
+    map_dir = Path(map_dir)
+    file_paths = list(map_dir.rglob(map_ptrn))
     
-
-import rasterio
-from pyproj import Geod
-import numpy as np
-from collections import defaultdict
+    stat_df = pd.DataFrame()
+    if os.path.exists(stat_save_to):
+        stat_df = pd.read_csv(stat_save_to, index_col=0)
+    
+    skip_count = 0
+    for fp in tqdm(file_paths, "Analyzing map file..."):
+        mid = get_mid_fn(fp.name)
+        if mid in stat_df.index and skip_existing:
+            #print(f"Skip {mid} because if it has been handled before")
+            skip_count += 1
+            continue
+        
+        # read pixel data
+        with rasterio.open(fp) as src:
+            data = src.read(1)
+            nodata_val = src.nodata
+            # calculate the pixel frequency
+            values, counts = np.unique(data, return_counts=True)
+            # convert to dict
+            counts_dict = dict(zip(values, counts))
+                
+            #convert to DataFrame and merge
+            tmp_df = pd.DataFrame(counts_dict, index=[mid])
+            stat_df = pd.concat([stat_df, tmp_df])
+    print(f"There are {len(file_paths)} files in total. {skip_count} files are skipped.")
+    # fill missing data and save
+    stat_df = stat_df.fillna(0).astype(int)
+    stat_df.to_csv(stat_save_to)
+    
+    # sum up and valid ratio calculation
+    sum_df = stat_df.sum().reset_index()
+    sum_df.columns = ['code', 'count'] # Rename for clarity
+    sum_df['code'] = sum_df['code'].astype(int)
+    sum_df['label'] = sum_df['code'].apply(lambda x: code2label.get(x,x))
+    
+    total = sum_df['count'].sum()
+    if total > 0: sum_df['percentage'] = 100*sum_df['count'] / total
+    else: sum_df['percentage'] = 0
+    sum_df = sum_df.sort_values('code') # Ensure numeric/logical order
+    sum_df.to_csv(summary_save_to, index=False)
+    
+    
+    nodata_rows = sum_df[sum_df['label'].astype(str).str.contains("No Data", case=False)]
+    nodata_count = nodata_rows['count'].sum()
+    
+    ratio = (total - nodata_count) / total if total > 0 else 0
+    print(f"#TotalPixel={total}, RatioOfValidPixel={ratio:.4f}") # overall valid ratio
 
 def _compute_pixel_area(rpath):
     with rasterio.open(rpath) as src:
@@ -170,15 +245,30 @@ def plot_class_stats_by(df, by, y="area_ha", class_labels=None, title="Class Are
         plt.show()
 
 if __name__ == "__main__":
-    # Example usage
-    from pathlib import Path
-    base_path = Path(r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\MOLCX_processing\Cycle1_processing\MOLCA\Africa_2019_UTM\Results_with_GISD30_new_rule")
-    raster_files = list(base_path.rglob("MOLCA_*.tif"))
-    print(f"Found {len(raster_files)} raster files.")
-    for rf in raster_files:
-        stats = compute_class_area([rf])
-        stats_df = pd.DataFrame(stats)
-        print(stats_df)
-        molca_name = rf.stem
-        stats_df.to_csv(base_path / f"{molca_name}_class_area_stats.csv", index=False)
-        plot_class_stats_by(stats_df, by="class", y="area_ha", title="Class Area Distribution", out_path=base_path / f"{molca_name}_class_area_distribution.png")
+    import argparse
+    parser = argparse.ArgumentParser(description="Land Cover Maps Overview")
+    parser.add_argument("--map_type", type=str, default="molca", help="Type of maps, it could be molca and so on")
+    parser.add_argument("--map_dir", type=Path, help="Directory containing map files to be compared")
+    parser.add_argument("--map_pattern", type=str, default="*", help="Pattern of map files, which used for search the files.")
+    parser.add_argument("--out", type=Path, default=Path("stats_output"), help="Output directory")
+    
+    
+    args = parser.parse_args()
+    
+    map_type = args.map_type.upper()
+    get_mid_fn = tid_getters.get(map_type, None)
+    if get_mid_fn is None:
+        print(f"--map_type is invalid or missing. Currently support value: {list(tid_getters.keys())}")
+        exit(-1)
+    code2label = code2label_getters.get(map_type, None)
+    if code2label is None:
+        print(f"--map_type is invalid or missing. Currently support value: {list(code2label_getters.keys())}")
+        exit(-1)
+
+    out_dir = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stat_save_to = out_dir / "tid_pixel_counts_per_class.csv"
+    summary_save_to = out_dir /   "overall_pixel_counts_per_class.csv"
+          
+    ClfMap_N_pixels_raw(args.map_dir, args.map_pattern, stat_save_to, summary_save_to, get_mid_fn, code2label=code2label, skip_existing=True)
+    

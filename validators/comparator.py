@@ -244,17 +244,26 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
     print(f"Unique value for {map1_path.name} is {np.unique(map1_flat, equal_nan=False)}")
     print(f"Unique value for {map2_path.name} is {np.unique(map2_flat, equal_nan=False)}")
     
+    total_pixels = len(map1_flat)
+    
     # handle nodata. Here, valid means both map1 and map2 have valid data
     if nodata_val is not None and not np.isnan(nodata_val):
-        valid_mask = (map1_flat != nodata_val) & (map2_flat != nodata_val)
+        mask1_valid = (map1_flat != nodata_val)
+        mask2_valid = (map2_flat != nodata_val)
     else:
         # if nodata_val is not defined, we can only rely on NaN to mask invalid data
-        valid_mask = (~np.isnan(map1_flat)) & (~np.isnan(map2_flat))
-        
+        mask1_valid = (~np.isnan(map1_flat))
+        mask2_valid = (~np.isnan(map2_flat))
+       
+    valid1_count = np.sum(mask1_valid)
+    valid2_count = np.sum(mask2_valid)
+    valid_ratio1 = valid1_count / total_pixels
+    valid_ratio2 = valid2_count / total_pixels
+ 
+    valid_mask = mask1_valid & mask2_valid
     y_true_valid = map1_flat[valid_mask]
     y_pred_valid = map2_flat[valid_mask]
     
-    total_pixels = len(map1_flat)
     valid_pixels = len(y_true_valid)
     ignored_pixels = total_pixels - valid_pixels
     print(f"Pixels: Total ({map1_name})={total_pixels}, Valid (Common)={valid_pixels}, Ignored(NoData)={ignored_pixels} ({ignored_pixels/total_pixels:.1%})")
@@ -342,6 +351,11 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
         "ref_profile": ref_profile,
         "map1_name": map1_name,
         "map2_name": map2_name,
+        "map1_valid_count": valid1_count,
+        "map2_valid_count": valid2_count,
+        "map1_valid_ratio": valid_ratio1,
+        "map2_valid_ratio": valid_ratio2,
+        "total_pixels": total_pixels,
         "code2label": code2label,
         "code2color": code2color,
         "all_codes": all_codes_raw,
@@ -395,6 +409,8 @@ def plot_comparison_results(results, output_filename=None):
     ref_profile = results["ref_profile"]
     map1_name = results["map1_name"]
     map2_name = results["map2_name"]
+    map1_valid_ratio = results["map1_valid_ratio"]
+    map2_valid_ratio = results["map2_valid_ratio"]
     code2label = results["code2label"]
     code2color = results["code2color"]
     all_codes = results["all_codes"] # including all class codes in map1 or map2
@@ -416,7 +432,7 @@ def plot_comparison_results(results, output_filename=None):
         data=map1, 
         src=ref_profile, # 传入之前计算的 profile
         ax=axs[0, 0], 
-        title=map1_name, 
+        title=f"{map1_name} (valid ratio: {map1_valid_ratio*100:.2f}%)", 
         code2label=code2label, code2color=code2color,
         plot_legend=True, 
         legend_kwargs={'loc': 'center left', 'bbox_to_anchor': (1.0, 0.5)}
@@ -427,7 +443,7 @@ def plot_comparison_results(results, output_filename=None):
         data=map2, 
         src=ref_profile, # 传入之前计算的 profile
         ax=axs[0, 1], 
-        title=map2_name, 
+        title=f"{map2_name} (valid ratio: {map2_valid_ratio*100:.2f}%)", 
         code2label=code2label, 
         code2color=code2color,
         plot_legend=False
@@ -443,6 +459,8 @@ def plot_comparison_results(results, output_filename=None):
     if cm is not None:
         disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=cm_labels)
         disp.plot(include_values=True, cmap='Blues', ax=axs[1,0], xticks_rotation=90)
+        axs[1,0].set_xlabel(f"{map2_name}", fontsize=12)
+        axs[1,0].set_ylabel(f"{map1_name}", fontsize=12)
         axs[1,0].set_title("Consistency Matrix")
     else:
         axs[1,0].text(0.5, 0.5, "Confusion Matrix Too Large or Failed", ha='center', va='center')
@@ -495,19 +513,29 @@ def plot_comparison_results(results, output_filename=None):
 # Usage
 ###############################################################################
 
-# Exp1: compare ph1 and ph2
+# Exp1: compare MOLCA ph1 and ph2
 def compare_ph1_ph2(tids, ph1_raster_dir: Path, ph2_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    ignore_tids = []
     for tid in tids:
         raster_files = [ph1_raster_dir / f"MOLCA_{tid}_v1.tif", ph2_raster_dir / f"MOLCA_{tid}_F.tif"]
-        if gpkg_path and gpkg_layer and ground_truth_col_name:
-            # If ground truth is provided, compare rasters with ground truth points and save results to CSV
-            output_csv = output_dir / f"{tid}_compare_ph1_ph2_results.csv"
-            compare_rasters_on_common_points(raster_files, gpkg_path,
-            gpkg_layer, ground_truth_col_name, output_csv)
+        # check if files exist
+        for rf in raster_files:
+            if not rf.exists():
+                ignore_tids.append(tid)
+                print(f"{rf.name} does not exist. SKIP!!!")
+                break
+        else:
+            if gpkg_path and gpkg_layer and ground_truth_col_name:
+                # If ground truth is provided, compare rasters with ground truth points and save results to CSV
+                output_csv = output_dir / f"{tid}_compare_ph1_ph2_results.csv"
+                compare_rasters_on_common_points(raster_files, gpkg_path,
+                gpkg_layer, ground_truth_col_name, output_csv)
+                
+            # compare the two rasters directly and save comparison plot
+            # Note that the first raster in the list is the reference for alignment, so we put Phase 2 as the first one to see how Phase 1 differs from it.
+            compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
             
-        # compare the two rasters directly and save comparison plot
-        # Note that the first raster in the list is the reference for alignment, so we put Phase 2 as the first one to see how Phase 1 differs from it.
-        compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+    print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
         
 
 # Exp2: compare MOLCA and EDs
@@ -520,13 +548,23 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
 
 # TOTEST: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
 def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    ignore_tids = []
     for tid in tids:
+        raster_files = []
         # find 
-        cci_files = search_files_by_pattern(esa_cci_raster_dir, f"{tid}*.tif", ignore_prefixes=['.','_'])
-        molca_files = search_files_by_pattern(ph2_raster_dir, f"{tid}*.tif", ignore_prefixes=['.','_'])
-        assert len(cci_files) == 1, f"There should be one and only one cci hrlc file, but we get {cci_files}."
-        assert len(molca_files) == 1, f"There should be one and only one MOLCA file, but we get {molca_files}."
-        raster_files = [cci_files[0], molca_files[0]]
+        cci_files = search_files_by_pattern(esa_cci_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
+        molca_files = search_files_by_pattern(ph2_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
+        if len(cci_files) == 0 or len(cci_files) > 1:
+            print(f"There should be one and only one cci hrlc file, but we get {len(cci_files)}.")
+            ignore_tids.append(tid)
+            continue
+        else: raster_files.append(cci_files[0])
+        if len(molca_files) == 0 or len(molca_files) > 1:
+            print(f"There should be one and only one molca file, but we get {len(molca_files)}.")
+            ignore_tids.append(tid)
+            continue
+        else: raster_files.append(molca_files[0])
+
         if gpkg_path and gpkg_layer and ground_truth_col_name:
             # If ground truth is provided, compare rasters with ground truth points and save results to CSV
             output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
@@ -535,7 +573,9 @@ def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, 
             
         # compare the two rasters directly and save comparison plot
         # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
-        compare_rasters_directly([raster_files,], legend_path, output_dir, output_prefix="comparison")
+        # By now, we use molca as reference.
+        compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+    print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
 
 if __name__ == '__main__':
     #gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
@@ -612,6 +652,7 @@ if __name__ == '__main__':
             tids=tids, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
             esa_cci_raster_dir=args.compared_raster_dir,
+            legend_path=args.legend,
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,
             ground_truth_col_name=args.ground_truth_col,

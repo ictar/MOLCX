@@ -23,7 +23,24 @@ def search_files_by_pattern(target_dir: Path, pattern: str, ignore_prefixes:list
         else:
             ret.append(tf)
     return ret
-        
+    
+# get tid from path
+def get_tid_from_path(fpath: Path, ftype: str):
+    fpath = Path(fpath)
+    if fpath.is_dir():
+        raise Exception(f"{fpath} is a dir, only path of file is supported!!")
+    
+    ftype = ftype.upper()
+    fname = fpath.name
+    if ftype == 'MOLCA':
+        # by now, name conversion of molca ph1 and ph2 is same
+        return fname.split('_')[1]
+    
+    raise Exception(f"Unsupport ftype: {ftype}")
+
+def get_tid_by_molca_name(name):
+    return get_tid_from_path(name, 'MOLCA')
+    
 
 if __name__ == '__main__':
     p = r"C:\Users\XU\OneDrive - Politecnico di Milano\CCI HRLC\Phase2\MOLCAP\matcher\tmp/result\Static_products_processing/Africa/gpkg_africa_static_prod_exist.csv"

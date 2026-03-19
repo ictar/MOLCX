@@ -361,7 +361,11 @@ if __name__ == "__main__":
 
     legend_df = pd.read_csv(args.legend)
     legend_lst = legend_df.to_dict('records')
-    label_map = { ele['Label']: ele['Class code'] for ele in legend_lst if "No data" not in ele['Label']}
+    label_map = {
+        ele['Label']: ele['Class code'] 
+        for ele in legend_lst 
+        if ele['Label'].upper() not in ["NO DATA", 'NODATA'] 
+    } # ignore nodata code <-> label
 
     evaluate(
         samples_path=args.samples,
