@@ -1,5 +1,6 @@
 import os,sys
-sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+root_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, root_dir)
 import json
 import yaml
 import shutil
@@ -134,9 +135,11 @@ def MOLCA_cycle1_tiles(config_path):
     # molcopa    
     if 'molcopa' in config:
         molcopa_config = config['molcopa']
+        use_match_gpkg = molca_config.get('use_match_gpkg', False)
         only_tiles = molcopa_config['handle_number_of_tiles']
         clsfied_rec_rule = molcopa_config.get('clsfied_rec_rule', None)
         skip_existing = molcopa_config.get('skip_existing', False) # default is False
+        existing_tid_list_file = molca_config.get('existing_tid_list_file', "")
         if not molcopa_config.get('skip', False):
             kws = {
                 'preprocessors': pre_steps,
@@ -149,12 +152,16 @@ def MOLCA_cycle1_tiles(config_path):
                 'molcopa_dir': os.path.join(resdir, molcopa_config["export_molcopa_dir_name"]) if "export_molcopa_dir_name" in molcopa_config else None,
                 'binary_ds': binary_ds,
                 "tif_name_type": tif_name_type,
+                "region": region,
+                "year": year,
                 "skip_existing": skip_existing,
+                "existing_tid_list_file": existing_tid_list_file,
             }
             if "label_threshold" in molcopa_config:
                 kws['label_threshold'] = molcopa_config['label_threshold']
+            matcher_fpath = matcher_gpkg_file if use_match_gpkg else matcher_csv
             from molcx.molcopa import MOLCOPA
-            res = MOLCOPA(matcher_csv, clsfied_rec_rule, ref_rec_rules, **kws)
+            res = MOLCOPA(matcher_fpath, clsfied_rec_rule, ref_rec_rules, **kws)
             print(f"Result: ", res)
         else:
             print("Skip MOLCOPA generation")

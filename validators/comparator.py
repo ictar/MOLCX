@@ -19,7 +19,7 @@ import seaborn as sns
 
 from utils.path import make_sure_dir_exist, search_files_by_pattern
 from utils.visualization import plot_classified_map
-from utils.raster import align_two_rasters
+from utils.raster import align_two_rasters, reclassify_raster_to_temp
 from indices import calculate_comprehensive_metrics, OA_PA_UA
 
 ###############################################################################
@@ -108,19 +108,19 @@ def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, ou
     """
     make_sure_dir_exist(output_dir)
     sum_cm = None
-    for _, [raster1_path, raster2_path] in enumerate(raster_files):
+    for _, [(raster1_path, raster1_name), (raster2_path, raster2_name)] in enumerate(raster_files):
         raster1_path = Path(raster1_path)
         raster2_path = Path(raster2_path)
         results = calculate_comparison_stats(
             map1_path=raster1_path,
-            map1_name=raster1_path.stem,
+            map1_name=raster1_name,
             map2_path=raster2_path,
-            map2_name=raster2_path.stem,
+            map2_name=raster2_name,
             legend_csv_path=legend_path,
             reference_map_is_map1=True,
             output_dir=output_dir
             )
-        output_plot = output_dir / f"{output_prefix}_{raster1_path.stem}_{raster2_path.stem}.png"
+        output_plot = output_dir / f"{output_prefix}_{raster1_name}_{raster2_name}.png"
         plot_comparison_results(results, output_filename=output_plot)
         
         # sum up all statistics
@@ -533,7 +533,7 @@ def compare_ph1_ph2(tids, ph1_raster_dir: Path, ph2_raster_dir: Path, legend_pat
                 
             # compare the two rasters directly and save comparison plot
             # Note that the first raster in the list is the reference for alignment, so we put Phase 2 as the first one to see how Phase 1 differs from it.
-            compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+            compare_rasters_directly([((raster_files[1], f'MOLCA_{tid}_ph2'), (raster_files[0], f'MOLCA_{tid}_ph1'))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
             
     print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
         
@@ -547,34 +547,45 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
             gpkg_layer, ground_truth_col_name, output_csv)
 
 # TOTEST: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
-def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    
     ignore_tids = []
     for tid in tids:
-        raster_files = []
-        # find 
+        # find the rasters
         cci_files = search_files_by_pattern(esa_cci_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
         molca_files = search_files_by_pattern(ph2_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
         if len(cci_files) == 0 or len(cci_files) > 1:
             print(f"There should be one and only one cci hrlc file, but we get {len(cci_files)}.")
             ignore_tids.append(tid)
             continue
-        else: raster_files.append(cci_files[0])
+        else: cci_file = cci_files[0]
         if len(molca_files) == 0 or len(molca_files) > 1:
             print(f"There should be one and only one molca file, but we get {len(molca_files)}.")
             ignore_tids.append(tid)
             continue
-        else: raster_files.append(molca_files[0])
+        else: molca_file = molca_files[0]
 
-        if gpkg_path and gpkg_layer and ground_truth_col_name:
-            # If ground truth is provided, compare rasters with ground truth points and save results to CSV
-            output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
-            compare_rasters_on_common_points(raster_files, gpkg_path,
-            gpkg_layer, ground_truth_col_name, output_csv)
-            
-        # compare the two rasters directly and save comparison plot
-        # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
-        # By now, we use molca as reference.
-        compare_rasters_directly([(raster_files[1], raster_files[0])], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+        tmp_reclassed_cci_path = None
+        try:
+            # since the legend of ESA CCI HRLC is different with MOLCA, we need to reclassified it firstly and then do the comparison based on this reclassified file.
+            tmp_reclassed_cci_path = reclassify_raster_to_temp(input_path=cci_file, mapping_dict=reclass_rules, default_nodata=cci_nodata, unmapped_behavior='nodata')
+            if gpkg_path and gpkg_layer and ground_truth_col_name:
+                # If ground truth is provided, compare rasters with ground truth points and save results to CSV
+                output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
+                compare_rasters_on_common_points((molca_file, tmp_reclassed_cci_path), gpkg_path,
+                gpkg_layer, ground_truth_col_name, output_csv)
+                
+            # compare the two rasters directly and save comparison plot
+            # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
+            # By now, we use molca as reference.
+            compare_rasters_directly([((molca_file, f'MOLCA_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}_ph1"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+        
+        finally:
+            # clear temp files
+            if tmp_reclassed_cci_path and os.path.exists(tmp_reclassed_cci_path):
+                os.remove(tmp_reclassed_cci_path)
+                print(f"Cleaned up temporary file: {tmp_reclassed_cci_path}")
+        
     print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
 
 if __name__ == '__main__':
@@ -608,12 +619,26 @@ if __name__ == '__main__':
     parser.add_argument("--tid_file", type=Path, help="File path, which contains a list of tile IDs to compare (one tid one line). `tids` or `tid_file` must be provided.")
     
     parser.add_argument("--compared_raster_dir", type=Path, help="Directory containing raster files to be compared")
+    parser.add_argument("--compared_raster_nodata", type=int, help="Nodata of the compared rasters")
+    parser.add_argument("--compared_raster_recrule", type=Path, help="Path of the reclassification rule which is used to reclassify the compared raster to molca")
     parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
     parser.add_argument("--legend", type=Path, required=True, help="csv file mapping class names → integer codes")
     
     args = parser.parse_args()
+    
+    compared_raster_nodata = args.compared_raster_nodata
+    compared_raster_reclass_rule_path = args.compared_raster_recrule
+    compared_raster_reclass_rules = None
+    if compared_raster_reclass_rule_path:
+        compared_raster_reclass_rule_path = Path(compared_raster_reclass_rule_path)
+        if not compared_raster_reclass_rule_path.exists():
+            print(f"{compared_raster_reclass_rule_path} is not exist!!")
+            exit(-1)
+        # load the rule to dict
+        tmp_df = pd.read_csv(compared_raster_reclass_rule_path)
+        compared_raster_reclass_rules = dict(zip(tmp_df['origin'], tmp_df['target']))
     
     # handle tid_file and tids
     tids = []
@@ -648,10 +673,18 @@ if __name__ == '__main__':
             output_dir=args.out
         )
     elif args.compare_molca_esa_cci:
+        if len(compared_raster_reclass_rules) == 0:
+            print(f"Valid `compared_raster_recrule` value should be passed if you want to compare ESA CCI HRLC with MOLCA.")
+            exit(-1)
+        else:
+            print("The reclassified rules are ", compared_raster_reclass_rules)
+            
         compare_molca_esa_cci(
             tids=tids, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
             esa_cci_raster_dir=args.compared_raster_dir,
+            cci_nodata=compared_raster_nodata,
+            reclass_rules=compared_raster_reclass_rules,
             legend_path=args.legend,
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,

@@ -88,7 +88,7 @@ def process_class_area_evaluation(item: tuple):
       
 def process_class_consistency_evaluation(pair, thresholds_flist, label_map, nodata, out_dir):
     thr1, thr2 = pair
-    print(f"Calculate consistency matrix between threshod {thr1} and {thr2}")
+    print(f"Calculate consistency matrix between threshold {thr1} and {thr2}")
     tiles1 = thresholds_flist.get(thr1)
     tiles2 = thresholds_flist.get(thr2)
 
@@ -116,7 +116,7 @@ def process_class_consistency_evaluation(pair, thresholds_flist, label_map, noda
 def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, thresholds: List[str], label_map: Dict[str, int], nodata: int,
              test_size: float, robust_subset: bool, out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
-    max_workers = 2#os.environ.get('MAX_WORKERS', max(1, os.cpu_count() - 1 if os.cpu_count() else 4))
+    max_workers = os.cpu_count() or 4
 
     # Load samples
     gdf_full = gpd.read_file(samples_path)
@@ -169,7 +169,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
     records = []
 
     for thr in thresholds:
-        print(f"Evaludate threshod {thr} ...")
+        print(f"Evaluate threshold {thr} ...")
         pred_col_name = f"pred_thr_{thr}"
         # ----- validation set -----
         if val_gdf is not None:
@@ -198,7 +198,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
             record['threshold'] = thr
             records.append(record)
             
-    # ----- evaludate based a robust subset-----
+    # ----- Evaluate based a robust subset-----
     if robust_subset:
         print("Computing robust subset...")
         valid_masks = []
@@ -221,7 +221,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
 
         # 对 robust_gdf 在所有 thresholds 上进行评估
         for thr in thresholds:
-            print(f"Evaludate threshod {thr} ...")
+            print(f"Evaluate threshold {thr} ...")
             pred_col_name = f"pred_thr_{thr}"
             record = evaluate_based_samples(robust_gdf, sample_col_name, tile_index=None, label_map=label_map, nodata=nodata, out_path=out_dir/f"samples_robust_with_pred_{thr}.geojson", pred_col_name=pred_col_name)
         
@@ -257,7 +257,7 @@ def evaluate(samples_path: Path, sample_col_name:str, raster_dir: Path, threshol
         plt.tight_layout()
         plt.savefig(out_dir / f"{metric}_curve.png", dpi=200)
     
-    # ----- evaludate area and consistency-----
+    # ----- Evaluate area and consistency-----
     print("Analyze class area...")
     class_areas_by_threshold = []
     with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:

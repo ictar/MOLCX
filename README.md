@@ -6,6 +6,7 @@ Folder Structure:
 ```py
 ├───config # Global default configuration
 ├───datasets # Classes for different datasets
+├───docs # Documentation
 ├───downloader # For Data Downloading
 ├───matcher
 │   ├───legend_matcher
@@ -18,8 +19,25 @@ Folder Structure:
 ├───tools
 ├───usecases
 ├───utils # utilities
-└───validator # result validation
+└───validators # result validation
 ```
+
+## Environment Setup
+
+### Using conda
+
+```sh
+conda create -n grass_env -c conda-forge grass gdal python=3.11.7 -y
+conda activate grass_env
+# check versions
+grass --version
+python --version
+python -c "from osgeo import gdal; print('GDAL Version:', gdal.__version__)"
+
+# install requirements
+pip install -r requirements.txt --force-reinstall --no-cache-dir
+```
+
 ## Download
 Mutiple Downloaders are implementaion
 - Basic
@@ -132,3 +150,35 @@ grass $GISDBASE/my_location/PERMANENT
 2. Upload required data to CINECA
 3. Write a job (a `.slurm` script)
 4. Submit a job
+
+## Validators
+
+The `validators` package provides a suite of tools for evaluating generated LULC maps and performing statistical analysis.
+
+### Key Tools
+
+#### 1. End-to-End Evaluation Pipeline (`evaluate_molcopa_threshold.py`)
+
+This script evaluates multi-threshold LULC label rasters against validation/test samples.
+
+- **Stratified Split**: Automatically splits GeoJSON samples into validation and test sets.
+- **Precision Sampling**: Extracts pixel values from threshold rasters with **automatic CRS alignment** (handles UTM zone differences).
+- **Comprehensive Metrics**: Computes OA, Kappa, F1-Score, UA/PA, IoU, and MCC.
+- **Robustness Analysis**: Identifies sample points valid across all thresholds.
+- **Visual Reports**: Generates PR curves, confusion matrices, and a final Markdown report.
+
+#### 2. NoData Analysis (`nodata.py`)
+
+Used for quick statistical analysis of NoData and valid pixels in individual or batch rasters.
+
+- **Pixel Statistics**: Counts total vs. NoData pixels and calculates ratios.
+- **Class Distribution**: Reports class-wise pixel counts and percentages.
+- **Batch Processing**: Scans directories for matching tiles and generates summary CSVs.
+
+### Core Modules
+
+- **`indices.py`**: Core metrics calculation logic and efficient spatial sampling.
+- **`error_matrix.py`**: Utilities for generating and visualizing multi-class confusion matrices.
+- **`comparator.py`**: Computes consistency matrices between different map versions/thresholds.
+- **`sample_analysis.py`**: Advanced spatial analysis of sample points (hotspot maps, distribution plots).
+- **`stats.py`**: Tile-based area and pixel count calculation.
