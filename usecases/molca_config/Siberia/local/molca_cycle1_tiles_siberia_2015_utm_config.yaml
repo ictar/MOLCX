@@ -19,7 +19,7 @@ output:
   matcher_gpkg_name: "Cycle1_tiles_siberia_2015_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  s2_grid_path:  "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Sentine-2_UTM_Tiling_Grid_By_Region\\s2_grid_Siberia_Historic.gpkg"
+  s2_grid_path:  "C:\\Users\\XU\\OneDrive - Politecnico di Milano\\CCI HRLC\\Phase2\\Processing_and_data_descriptions\\CCI_regions\\Sentine-2_UTM_Tiling_Grid_By_Region\\Sentinel-2_UTM_Tiling_Grid_Siberia Historical_within.gpkg"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "Tile_ID"

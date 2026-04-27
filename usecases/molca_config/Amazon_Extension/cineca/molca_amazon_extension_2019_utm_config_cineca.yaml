@@ -19,7 +19,7 @@ output:
   matcher_gpkg_name: "molcx_amazon_extension_2019_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  s2_grid_path: "/g100/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/s2_grid_Amazonia_Extended.gpkg"
+  s2_grid_path: "/g100/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/Sentinel-2_UTM_Tiling_Grid_Amazonia_extended_within.gpkg"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "Tile_ID"
@@ -30,7 +30,7 @@ molca:
   handle_number_of_tiles:  #['35PRS', '36NXP', '36NYP']
   export_molca_dir_name: "Tiffs"
   skip_existing: true
-  existing_tid_list_file: "/g100_work/pMI25_DICA/qxu00001/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/Amazon_Extension_2000_UTM/existing_tid_list.txt"
+  existing_tid_list_file: "/g100_work/pMI25_DICA/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCA/Amazon_Extension_2019_UTM/existing_tid_list.txt"
   skip: false
 reference_ds:
   - name: CCI_HRLC

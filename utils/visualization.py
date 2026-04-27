@@ -68,16 +68,39 @@ def plot_classified_map(data, src, ax, title, code2label=None, code2color=None, 
             code2color[code] = (r, g, b, a)
 
     # 构建调色板 (Lookup Table)
-    # 找出最大 ID，构建 (Max+1, 4) 的数组
-    max_code = max(np.max(data) if data.size > 0 else 0, max(code2color.keys()))
+    # 过滤无效的 code (NaN 或非数字)
+    valid_color_codes = [c for c in code2color.keys() if np.isscalar(c) and np.isfinite(c)]
+    
+    if not valid_color_codes:
+        # 如果没有有效的颜色定义，退回到默认显示
+        ax.imshow(data, cmap='tab20', interpolation='nearest')
+        ax.set_title(title)
+        return
+
+    # 找出最大 ID
+    data_max = np.nanmax(data) if data.size > 0 else 0
+    max_code = int(max(data_max, max(valid_color_codes)))
+    
+    # 构建 (Max+1, 4) 的数组
     palette = np.zeros((max_code + 1, 4), dtype=np.float32)
     
     # 填充调色板并归一化颜色 (0-255 -> 0.0-1.0)
     for code, color_tuple in code2color.items():
-        palette[code] = np.array(color_tuple) / 255.0
+        if np.isscalar(code) and np.isfinite(code):
+            palette[int(code)] = np.array(color_tuple) / 255.0
+
+    # 处理数据中的 NaN 并映射到调色板
+    # 将 NaN 暂时替换为 0 (或其他安全值)，或者我们可以保留 NaN 处理
+    # 如果 data 本身是整数类型，不会有 NaN
+    if np.issubdtype(data.dtype, np.floating):
+        work_data = np.nan_to_num(data, nan=0).astype(int)
+    else:
+        work_data = data.astype(int)
 
     # Using the palette to create a colored image (H, W, 4)
-    colored_image = palette[data]
+    # Ensure work_data is within bounds [0, max_code]
+    work_data = np.clip(work_data, 0, max_code)
+    colored_image = palette[work_data]
 
     # 2. 处理空间范围 (Extent)
     extent = None

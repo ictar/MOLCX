@@ -15,13 +15,24 @@ def check_files_exist(file_list):
 
 # find a list of file contains patterns
 def search_files_by_pattern(target_dir: Path, pattern: str, ignore_prefixes:list):
+    # FIX in 20260423: make sure the pattern does not start with "**/", because rglob will search all subdirs by default, and if pattern starts with "**/", it will search all subdirs again, which is redundant
+    #print(f"Searching for files in {target_dir} with pattern '{pattern}' and ignoring prefixes {ignore_prefixes}...")
+    if pattern.startswith("**/"):
+        pattern = pattern[3:]
     tmp = target_dir.rglob(pattern)
     ret = []
+    seen = set() # to avoid duplicate files
     for tf in tmp:
-        for ele in ignore_prefixes:
-            if tf.name.startswith(ele): break
-        else:
-            ret.append(tf)
+        abs_path = tf.resolve()
+        if abs_path in seen:
+            continue
+        
+        if any(tf.name.startswith(ele) for ele in ignore_prefixes):
+            continue
+            
+        ret.append(tf)
+        seen.add(abs_path)
+        
     return ret
     
 # get tid from path

@@ -19,3 +19,6 @@ tqdm==4.66.4
 contextily==1.7.0
 seaborn==0.13.2
 tabulate==0.10.0
+mgrs==1.5.4
+folium==0.20.0
+plotly==6.5.2

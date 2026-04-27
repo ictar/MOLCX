@@ -3,7 +3,7 @@
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
 #SBATCH --time=23:59:59 # up to 24h
-#SBATCH --account=IscrC_HSIGFM
+#SBATCH --account=IscrC_HSIGFM_0
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=boost_usr_prod
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node

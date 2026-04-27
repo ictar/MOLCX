@@ -134,7 +134,7 @@ def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, ou
         
     if len(raster_files) == 1:
         print("Only one pair of raster to be compared, no need to generate the summary!")
-        return
+        return sum
     
     if sum_cm is not None: sum_cm = sum_cm.fillna(0).astype(int)
     
@@ -149,6 +149,8 @@ def compare_rasters_directly(raster_files, legend_path:Path, output_dir:Path, ou
     sum_pua_csv_path = output_dir/f"{output_prefix}_sum_pa_ua.csv"
     sum_pa_ua.to_csv(sum_pua_csv_path)
     print(f"OA based on Summary of Confusion Matrix is saved to {sum_pua_csv_path}")
+    
+    return sum_cm, sum_oa, sum_pa_ua
     
     
 
@@ -326,7 +328,7 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
         f"{map1_name} Count": map1_counts.values,
         f"{map2_name} Count": map2_counts.values,
         "Difference": differences.values,
-        f"Diff_Percent. (diff/{map2_name}_Count)": np.where(
+        f"Diff/{map2_name}_Cnt (%)": np.where(
             map2_counts.values > 0,
             (differences.values / map2_counts.values * 100), 0
         ).round(2)
@@ -424,7 +426,8 @@ def plot_comparison_results(results, output_filename=None):
     
     print(f"Plotting results for {map1_name} vs {map2_name}...")
 
-    fig, axs = plt.subplots(2, 3, figsize=(25, 15))
+    # Create a figure with 2 rows and 3 columns
+    fig, axs = plt.subplots(2, 3, figsize=(30, 20))
     
     # 1. Plot Original Maps    
     # Plot Map 1
@@ -483,11 +486,12 @@ def plot_comparison_results(results, output_filename=None):
         for bar in bars:
             height = bar.get_height()
             if height > 0:
+                # put all labels on top of each bar
                 axs[1,1].annotate(f'{int(height)}',
                             xy=(bar.get_x() + bar.get_width() / 2, height),
                             xytext=(0, 3),
                             textcoords="offset points",
-                            ha='center', va='bottom', fontsize=8)
+                            ha='center', va='bottom', fontsize=8, rotation=90)
 
     # 5. Table Plot
     axs[1, 2].axis('off')
@@ -498,13 +502,15 @@ def plot_comparison_results(results, output_filename=None):
                             colLoc='center')
     table.auto_set_font_size(False)
     table.set_fontsize(10)
-    table.scale(1.2, 2.5) # Adjust scale based on row count
-    
-    plt.tight_layout()
+    table.scale(1.2, 3) # Adjust scale based on row count
+
+    plt.tight_layout(rect=[0, 0.03, 1, 0.95])
     
     if output_filename:
+        # save the figure as svg and 
         plt.savefig(output_filename, dpi=300, bbox_inches='tight')
-        print(f"Plot saved to {output_filename}")
+        plt.savefig(output_filename.with_suffix('.svg'), dpi=300, bbox_inches='tight')
+        print(f"Plot saved to {output_filename} and {output_filename.with_suffix('.svg')}")
         plt.close(fig)
     else:
         plt.show()
@@ -546,23 +552,23 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
         compare_rasters_on_common_points(raster_files, gpkg_path,
             gpkg_layer, ground_truth_col_name, output_csv)
 
-# TOTEST: compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
-def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+# compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, cci_file_pattern="*{tid}*.tif"):
     
     ignore_tids = []
     for tid in tids:
         # find the rasters
-        cci_files = search_files_by_pattern(esa_cci_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
+        cci_files = search_files_by_pattern(esa_cci_raster_dir, cci_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
         molca_files = search_files_by_pattern(ph2_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
         if len(cci_files) == 0 or len(cci_files) > 1:
-            print(f"There should be one and only one cci hrlc file, but we get {len(cci_files)}.")
+            print(f"[{tid}] There should be one and only one cci hrlc file, but we get {len(cci_files)} ({cci_files}).")
             ignore_tids.append(tid)
             continue
         else: cci_file = cci_files[0]
         if len(molca_files) == 0 or len(molca_files) > 1:
-            print(f"There should be one and only one molca file, but we get {len(molca_files)}.")
+            print(f"[{tid}] There should be one and only one molca file, but we get {len(molca_files)} ({molca_files}).")
             ignore_tids.append(tid)
-            continue
+            continue 
         else: molca_file = molca_files[0]
 
         tmp_reclassed_cci_path = None
@@ -578,15 +584,21 @@ def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, 
             # compare the two rasters directly and save comparison plot
             # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
             # By now, we use molca as reference.
-            compare_rasters_directly([((molca_file, f'MOLCA_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}_ph1"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
-        
+            compare_rasters_directly([((molca_file, f'MOLCA_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
         finally:
             # clear temp files
             if tmp_reclassed_cci_path and os.path.exists(tmp_reclassed_cci_path):
                 os.remove(tmp_reclassed_cci_path)
                 print(f"Cleaned up temporary file: {tmp_reclassed_cci_path}")
+
         
-    print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
+    # save ignored tids info
+    with open(output_dir / "ignored_tids.txt", 'w') as f:
+        f.write(f"{len(ignore_tids)} tids are ignored due to missing or multiple files.\n")
+        f.write("Ignored tids:\n")
+        for tid in ignore_tids:
+            f.write(f"{tid}\n")
+    print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids ({ignore_tids}) are ignored.")
 
 if __name__ == '__main__':
     #gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
@@ -621,6 +633,8 @@ if __name__ == '__main__':
     parser.add_argument("--compared_raster_dir", type=Path, help="Directory containing raster files to be compared")
     parser.add_argument("--compared_raster_nodata", type=int, help="Nodata of the compared rasters")
     parser.add_argument("--compared_raster_recrule", type=Path, help="Path of the reclassification rule which is used to reclassify the compared raster to molca")
+    parser.add_argument("--compared_raster_file_pattern", type=str, default="*{tid}*.tif", help="File pattern for the compared raster files, which should contain `{tid}` as a placeholder for tile id. Default is `*{tid}*.tif`.")
+    
     parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
@@ -689,5 +703,6 @@ if __name__ == '__main__':
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,
             ground_truth_col_name=args.ground_truth_col,
-            output_dir=args.out
+            output_dir=args.out,
+            cci_file_pattern=args.compared_raster_file_pattern
         )

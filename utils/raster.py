@@ -37,18 +37,21 @@ def align_two_rasters(path1, path2, path1_band=1, path2_band=1, reference_is_fil
     with rasterio.open(target_path) as target_src:
         # Create an array to hold the reprojected target data, using the reference raster's dimensions and transform
         target_data_aligned = np.empty((dst_height, dst_width), dtype=target_src.meta['dtype'])
-        
+        print(f"Start alignment. Target raster nodata is {target_src.nodata}, aligned raster nodata is set to {nodata_val}")
         reproject(
             source=rasterio.band(target_src, target_band),
             destination=target_data_aligned,
+            src_nodata=target_src.nodata,
             src_transform=target_src.transform,
             src_crs=target_src.crs,
+            dst_nodata=nodata_val,
             dst_transform=dst_transform,
             dst_crs=dst_crs,
             resampling=resampling_method
         )
         
     print(f"Finish alignment. Nodata is {nodata_val}")
+    ref_profile.update(nodata=nodata_val)
     # Make sure the always return map1 in the first, map2 in the second
     if reference_is_file1:
         return ref_data, target_data_aligned, ref_profile, nodata_val
@@ -156,6 +159,9 @@ def reclassify_raster(input_path, mapping_dict, output_path, default_nodata,unma
             # Then fill in the defined categories.
             for old_val, new_val in mapping_dict.items():
                 reclassified_data[data == old_val] = new_val
+            
+            # make sure that the nodata of the resulted raster is consistent with the value we filled for unmapped categories
+            meta.update({"nodata": fill_val})
                 
         # Option B: By default, only replace values ​​defined in the dictionary; leave undefined values ​​unchanged.
         else:

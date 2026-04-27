@@ -546,8 +546,10 @@ def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_par
     # PreCheck
     if only_tiles is not None:
         if isinstance(only_tiles, str) and tile_id != only_tiles:
+            print(f"Skip tile {tile_id} because only tile {only_tiles} is required to handle.")
             return False, tile_id, {}
         elif isinstance(only_tiles, list) and tile_id not in only_tiles:
+            print(f"Skip tile {tile_id} because only tiles {only_tiles} are required to handle.")
             return False, tile_id, {}
 
     # ATTENTION: cleanup parameter should be set dynamically based on the situation in the future!!!

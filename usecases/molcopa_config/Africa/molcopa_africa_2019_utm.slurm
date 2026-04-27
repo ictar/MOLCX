@@ -37,6 +37,7 @@ export TMP=$SINGULARITY_TMPDIR
 python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR
+echo "Output dir: $MOLCX_RESULT_DIR"
 
 # run the script
 grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molcopa_config/Africa/molcopa_africa_2019_utm_config_cineca.yaml
@@ -45,6 +46,6 @@ grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases
 ## Overall, per class
 python $MOLCX_SCRIPT_HOME/validators/nodata.py --raster_dir "$MOLCX_RESULT_DIR/Tiffs" --tid_pattern "^MOLCOPA_[a-zA-Z0-9]+\.tif$" --label_file_pattern N "N-1" "Majority_3_0" "Majority_3_05" "Majority_3_067" "Majority_3_07" "Majority_3_08" "Majority_3_09" "MixOAMajor_3_067" --out "$MOLCX_RESULT_DIR/Stats/valid_data_stats"
 ## Sample based evaluation - UniPV photointerpreted samples
-python $MOLCX_SCRIPT_HOME/validators/evaluate_molcopa_threshold.py --samples "/leonardo/home/userexternal/qxu00001/Phase1/validation/samples/africa_static_area_2019_photointerpreted_UniGE_merged.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/Tiffs" --legend "$MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv" --nodata 255 --test-size 1 --out  "$MOLCX_RESULT_DIR/Stats/evaluate_threshold_eval_report_Trento" --robust --thresholds N "N-1" "Majority_3_0" "Majority_3_05" "Majority_3_067" "Majority_3_07" "Majority_3_08" "Majority_3_09" "MixOAMajor_3_067"
+python $MOLCX_SCRIPT_HOME/validators/evaluate_molcopa_threshold.py --samples "/leonardo/home/userexternal/qxu00001/Phase1/validation/samples/africa_static_area_2019_photointerpreted_UniGE_merged.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/Tiffs" --legend "$MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv" --nodata 255 --test-size 1 --out "$MOLCX_RESULT_DIR/Stats/evaluate_threshold_eval_report_Trento" --robust --thresholds N "N-1" "Majority_3_0" "Majority_3_05" "Majority_3_067" "Majority_3_07" "Majority_3_08" "Majority_3_09" "MixOAMajor_3_067"
 ##  Sample based evaluation - SRS_Val_samples
-python $MOLCX_SCRIPT_HOME/validators/evaluate_molcopa_threshold.py --samples "/leonardo/home/userexternal/qxu00001/Phase2/Validation/2020—SRS_Val dataset/SRS_Val_ValidationDataset_in_Africa.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/Tiffs" --legend "$MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv" --nodata 255 --test-size 1 --out  "$MOLCX_RESULT_DIR/Stats/evaluate_threshold_eval_report_SRSVal" --robust --thresholds N "N-1" "Majority_3_0" "Majority_3_05" "Majority_3_067" "Majority_3_07" "Majority_3_08" "Majority_3_09" "MixOAMajor_3_067"
+python $MOLCX_SCRIPT_HOME/validators/evaluate_molcopa_threshold.py --samples "/leonardo/home/userexternal/qxu00001/Phase2/Validation/2020—SRS_Val dataset/SRS_Val_ValidationDataset_in_Africa.geojson" --label_colname "molca_label" --raster_dir "$MOLCX_RESULT_DIR/Tiffs" --legend "$MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv" --nodata 255 --test-size 1 --out "$MOLCX_RESULT_DIR/Stats/evaluate_threshold_eval_report_SRSVal" --robust --thresholds N "N-1" "Majority_3_0" "Majority_3_05" "Majority_3_067" "Majority_3_07" "Majority_3_08" "Majority_3_09" "MixOAMajor_3_067"

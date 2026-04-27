@@ -19,7 +19,7 @@ output:
   matcher_gpkg_name: "molcx_africa_2015_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  s2_grid_path: "/g100/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/S2_Grid_Africa_Historic.gpkg"
+  s2_grid_path: "/g100/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/Sentinel-2_UTM_Tiling_Grid_Africa Historical_within.gpkg"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "Tile_ID"

@@ -182,3 +182,43 @@ Used for quick statistical analysis of NoData and valid pixels in individual or 
 - **`comparator.py`**: Computes consistency matrices between different map versions/thresholds.
 - **`sample_analysis.py`**: Advanced spatial analysis of sample points (hotspot maps, distribution plots).
 - **`stats.py`**: Tile-based area and pixel count calculation.
+
+### Scripts
+
+For automated validation workflows, batch benchmarking, and results aggregation, please refer to the scripts documentation:
+- [**Validators Scripts README**](validators/scripts/README.md)
+
+# Tools
+
+The `tools` directory contains various utility scripts for data processing, spatial analysis, and repository maintenance.
+
+### Core Data Processing Tools
+
+#### 1. GeoPackage Spatial Filtering & Clipping (`extract_gpkg_by_aoi.py`)
+Extracts or clips features from a GeoPackage (GPKG) based on a GeoJSON AOI. Optimized for large spatial datasets.
+- **Modes**: `Intersects` (default), `Within` (full containment), and `Clip` (geographic cutting).
+- **Split Mode**: Supports generating independent output GPKG files for each feature in a multi-polygon GeoJSON.
+- **Performance**: High-speed reading using spatial indexes and automatic CRS alignment.
+
+#### 2. Tile Data Cleanup & Index Sync (`cleanup_orphaned_tids.py`)
+Synchronizes data directories and index files based on spatial filtering results (e.g., cleaning up tiles outside the "within" region).
+- **Automation**: Moves orphaned TID folders to a backup directory.
+- **Index Update**: Automatically backups and updates `*exist.csv` and `*exist.gpkg` index files by removing orphaned rows.
+- **Artifact Tracking**: Scans `Stats`, `Comparison`, and `Validation` folders for related files and records them in JSON reports.
+
+#### 3. Land Cover Diagnosis (`diagnose_two_lcs.py`)
+Modules for transforming MOLCOPA intermediate results back to standard land cover maps and performing pixel-wise diagnosis.
+
+#### 4. Land Cover Class Distribution (`landcover_class_distribution.py`)
+Scans directories for GeoTIFF files belonging to specified TIDs and reports class-wise pixel statistics and area percentages.
+
+#### 5. CINECA Configuration Generator (`gen_files_for_cineca.py`)
+Automates the creation of SLURM job scripts and YAML configuration files for massive parallel processing on the CINECA supercomputer.
+
+### Utility Tools
+
+- **`show_raster.py`**: Quickly visualize raster files using QGIS `.qml` legend files for consistent class coloring.
+- **`compress_molcopa_others.py`**: Batch compression of auxiliary MOLCOPA outputs into `.tar.gz` for efficient storage.
+- **`folder_stats.py`**: Recursive disk usage analysis to identify large data folders.
+- **`file_op.py`**: General batch operations, such as removing files based on postfix patterns.
+- **`comparator/`**: Contains scripts for cross-comparing different versions of generated maps.
