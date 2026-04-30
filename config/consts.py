@@ -7,6 +7,20 @@ DEFAULT_CRS = f'EPSG:{DEFAULT_CRS_EPSG_CODE}'
 MOLCA_Label_Codes={'Shrubland':5, 'Grassland':7, 'Cropland':8, 'Built-up':13, 'Bareland':12, 'Permanent_ice_and_snow':16, 'Water':15, 'Wetland':9, 'Lichens_and_Mosses':11,'Forest':20, 'No data': 255}
 MOLCA_Code_Labels={v: k for k, v in MOLCA_Label_Codes.items()}
 
+ESACCI_PH2_Code_MOLCA_Labels = {
+    10: 'Forest', 20: 'Forest', 30: 'Forest', 40: 'Forest',
+    50: 'Shrubland', 60: 'Shrubland', 
+    70: 'Grassland',
+    80: 'Cropland',
+    90: 'Wetland', 100: 'Wetland',
+    110: 'Lichens_and_Mosses',
+    120: 'Bareland',
+    130: 'Built-up',
+    140: 'Water', 141: 'Water', 142: 'Water',
+    150: 'Permanent_ice_and_snow',
+}
+
+
 # MOLCA color table
 MOLCA_Legend_Colormap = {5: (139, 69, 19, 255),    # Shrubland
     7: (50, 205, 50, 255),    # Grassland

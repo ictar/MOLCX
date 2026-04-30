@@ -46,11 +46,18 @@ def get_tid_from_path(fpath: Path, ftype: str):
     if ftype == 'MOLCA':
         # by now, name conversion of molca ph1 and ph2 is same
         return fname.split('_')[1]
+    if ftype == 'ESACCI_PH2':
+        # ESACCI-LC-L4-MAP-CL01-A01T35PRS-10m-P1Y-2019-fv02.0
+        parts = fname.split('-')
+        return parts[5][4:]
     
     raise Exception(f"Unsupport ftype: {ftype}")
 
 def get_tid_by_molca_name(name):
     return get_tid_from_path(name, 'MOLCA')
+
+def get_tid_by_esacci_ph2_name(name):
+    return get_tid_from_path(name, 'ESACCI_PH2')
     
 
 if __name__ == '__main__':

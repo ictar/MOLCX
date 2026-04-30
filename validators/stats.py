@@ -11,16 +11,18 @@ import numpy as np
 from collections import defaultdict
 
 from config import consts
-from utils.path import get_tid_by_molca_name
+from utils.path import get_tid_by_molca_name, get_tid_by_esacci_ph2_name
 
 # ------------------ Helper functions ------------------
 
 
 tid_getters = {
     'MOLCA': get_tid_by_molca_name,
+    'ESACCI_PH2': get_tid_by_esacci_ph2_name,
 }
 code2label_getters = {
     'MOLCA': consts.MOLCA_Code_Labels,
+    'ESACCI_PH2': consts.ESACCI_PH2_Code_MOLCA_Labels,
 }
 # ------------------ Stats Functions ------------------
 def ClfMap_N_pixels_grass(map_ptrn, stat_save_to, summary_save_to):
@@ -104,6 +106,7 @@ def ClfMap_N_pixels_raw(map_dir, map_ptrn, stat_save_to, summary_save_to, get_mi
             #convert to DataFrame and merge
             tmp_df = pd.DataFrame(counts_dict, index=[mid])
             stat_df = pd.concat([stat_df, tmp_df])
+            
     print(f"There are {len(file_paths)} files in total. {skip_count} files are skipped.")
     # fill missing data and save
     stat_df = stat_df.fillna(0).astype(int)
