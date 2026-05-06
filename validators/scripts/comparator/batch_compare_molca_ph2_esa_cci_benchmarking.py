@@ -25,10 +25,18 @@ logger = logging.getLogger(__name__)
 # Use environment variables or local defaults for base paths to improve portability
 CCI_DATA_DIR = Path(os.getenv("CCI_DATA_DIR", r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_products"))
 MOLCA_DATA_DIR = Path(os.getenv("MOLCA_DATA_DIR", r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions"))
+IS_BENCHMARKING = os.getenv("IS_BENCHMARKING", False)
 
 CCI_PRODUCTS_BASE = CCI_DATA_DIR / "products_ph2_cycle1_v1"
+
 MOLCA_HISTORIC_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Historic_products_processing" / "MOLCA"
 MOLCA_STATIC_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Static_products_processing" / "MOLCA"
+
+MOLCA_CYCLE1_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Cycle1_processing" / "MOLCA"
+if IS_BENCHMARKING:
+    MOLCA_HISTORIC_BASE = MOLCA_CYCLE1_BASE
+    MOLCA_STATIC_BASE = MOLCA_CYCLE1_BASE
+
 
 legend_path = MOLCA_DATA_DIR / "MOLCA_legend.csv"
 cci_hrlc_reclassify_rule_path = CCI_DATA_DIR / "reclassify_rules" / "CCI_phase2_to_molca.csv"
@@ -36,7 +44,7 @@ cci_hrlc_reclassify_rule_path = CCI_DATA_DIR / "reclassify_rules" / "CCI_phase2_
 # Global settings
 cci_hrlc_nodata = 0
 cci_hrlc_file_pattern = "ESACCI-HRLC-L4-MAP-*{tid}*.tif"
-skip_years = [1990, 1995, 2000, 2005, 2010, 2015, 2024]
+skip_years = []
 skip_regions = []
 
 # --- Data Structure ---
@@ -85,7 +93,7 @@ def main():
         if aoi in skip_regions:
             logger.info(f"Skipping region: {aoi}")
             continue
-        tids = ainfo['tids']
+        tids = ainfo.get('tids', [])
         logger.info(f"Processing AOI: {aoi} (Tiles: {len(tids)})")
 
         for year, paths in ainfo['dir_info'].items():

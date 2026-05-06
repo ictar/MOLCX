@@ -1,6 +1,8 @@
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
+from pathlib import Path
+
 import grass.script as gs
 from utils.raster_grass import safe_import_tif_to_grass
         
@@ -12,6 +14,9 @@ def import_grass(ins, **params):
     prefix = params['prefix']
     region = params['region']
     band = params.get('band', 1)
+    setnull = params.get('setnull', None)
+    reclassify_params = params.get('reclassify', None)
+    year = int(params['year'])
     outs = []
     # sort it to keep the orders consistent
     ins = sorted(ins)
@@ -31,6 +36,32 @@ def import_grass(ins, **params):
             safe_import_tif_to_grass(inp, outp, band, overwrite=True, extent='region', resolution="region")
         except:
             gs.run_command("r.mapcalc", expression=outp+"=0", overwrite=True)
+            
+        # FIX in 20260504: Some tile has different lengeds (e.g., TerraClass), therefore, we need to harmonize them.
+        if reclassify_params is not None:
+            recls_dir = Path(reclassify_params['recls_dir'])
+            recls_file = recls_dir / f"{Path(inp).stem}.txt"
+            if not recls_file.exists():
+                raise FileNotFoundError(f"Reclassification file {recls_file} not found for map {outp}. Please check the reclassification tables.")
+            print(f"[DEBUG] Reclassify {outp} using {recls_file}")
+            gs.run_command("r.reclass", input=outp, output=outp+"_recl", rules=recls_file, overwrite=True)
+            # Now outp+"_recl" is a reclassified map, but in grass, it is not a real map. generate a copy with r.mapcalc
+            gs.run_command("r.mapcalc", expression=outp+"="+outp+"_recl", overwrite=True)
+            gs.run_command("g.remove", flags="f", type="raster", pattern=outp+"_recl")
+            # Now outp is a real map.
+        # FIX in 20260430: some values are treated as NoData in some maps (e.g., FROM_GLC 2015) but they don't set the meta based on these values. This will cause problem in later processing like mosaic. 
+        if setnull is not None:
+            print(f"[DEBUG] Set null values in {outp} to {setnull}")
+            if isinstance(setnull, dict):
+                setnull_val = setnull.get(year) if year in setnull else setnull.get(str(year))
+            else:
+                setnull_val = setnull
+            if setnull_val is not None:
+                gs.run_command("r.null", map=outp, setnull=setnull_val)
+            else:
+                print(f"[DEBUG] No setnull value is provided for {outp} in {year}.")
+        else:
+            print(f"[DEBUG] No setnull value is provided for {outp}.")
         outs.append(outp)
     return outs
             

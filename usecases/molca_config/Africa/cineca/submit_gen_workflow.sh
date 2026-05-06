@@ -3,7 +3,8 @@ set -e  # Stop immediately if an error occurs to prevent a chain reaction.
 
 # ================= Configuration Area =================
 # List all the years you want to run here, separated by spaces.
-YEARS=(2000 2010 2024)
+YEARS=(2000 2010 2015 2019 2024)
+cd cycle1
 # ===========================================
 
 # Initialize a variable to store the "ID of the previous assignment".

@@ -27,8 +27,8 @@ Folder Structure:
 ### Using conda
 
 ```sh
-conda create -n grass_env -c conda-forge grass gdal python=3.11.7 -y
-conda activate grass_env
+conda create -n molcx_env -c conda-forge grass gdal python=3.11.7 -y
+conda activate molcx_env
 # check versions
 grass --version
 python --version
@@ -101,7 +101,7 @@ cd %MOLCX_DIR%/usecases
 set GISDBASE=C:\Users\XU\Documents\grassdata
 set LOCATION_NAME=MOLCX_Cycle1
 set MAPSET=PERMANENT
-python molca_cycle1_tiles.py "%MOLCX_DIR%/usecases/molca_cycle1_tiles_africa_2019_config.yaml"
+python molca_cycle1_tiles.py --config_paths "%MOLCX_DIR%/usecases/preprocessing_steps.yaml" "%MOLCX_DIR%/usecases/molca_cycle1_tiles_africa_2019_config.yaml"
 ```
 
 #### MacOS

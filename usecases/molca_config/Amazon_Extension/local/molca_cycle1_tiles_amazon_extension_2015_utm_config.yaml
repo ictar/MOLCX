@@ -1,5 +1,5 @@
 base:
-  region: "Amazon_Extension"
+  region: AMAZON_EXTENSION
   year: 2015
   dst_crs_epsg: 4326
   num_workers: 3
@@ -14,9 +14,9 @@ input:
   molcx_legend_path: ""
   tif_name_type: 'cci_tif_30m'
 output:
-  base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM/Results"
-  matcher_csv_name: Cycle1_tiles_amazon_extension_2015_s2_exist.csv
-  matcher_gpkg_name: "Cycle1_tiles_amazon_extension_2015_s2_exist.gpkg"
+  base_dir: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM"
+  matcher_csv_name: "molcx_amazon_extension_2015_s2_exist.csv"
+  matcher_gpkg_name: "molcx_amazon_extension_2015_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
   geo_column_name: "geometry"
@@ -28,45 +28,10 @@ matcher:
   skip: false
 molca:
   use_match_gpkg: true
-  handle_number_of_tiles: ['23LNE', '23LRF', '24MVV']
-  export_molca_dir_name: "Stats"
+  handle_number_of_tiles: ['18MYS', '23LRF', '23LNE', '24MVV', '24KUE', '20MQB', '22KCB', '23MKN', '22MHB', '20LRP', '22MCT', '21LTJ', '23MKS', '21MWV', '22LBK', '20NQG', '22LGJ', '19LEL', '20KPF', '22MHT', '23KPQ', '20MRB', '20KQF', '21KWB', '21LZE']
+  export_molca_dir_name: "Tiffs"
   skip_existing: true
-  existing_tid_list_file: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM/Results/existing_tid_list.txt"
+  existing_tid_list_file: "D:\\CCI_HRLC\\Phase2\\Processing_and_data_descriptions\\MOLCX_processing\\Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM/existing_tid_list.txt"
   skip: false
 reference_ds:
   - name: CCI_HRLC
-preprocessing_steps:
-  GLC_FCS30D:
-    - name: "import_GLC_FCS30D_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [0,250]}
-    - name: "reclassify"
-  TreeCanopyCover:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "threshold"
-      params: { min_val: 50,  max_val: 100, inside_val: 1}
-    - name: "reclassify"
-  GHS_BU_R2023A:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [255]}
-    - name: "threshold"
-      params: { min_val: 50,  max_val: 100, inside_val: 1}
-    - name: "reclassify"
-  GHS_BU_S1:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {null_val: 0}
-    - name: "reclassify"
-  CCI_HRLC:
-    - name: "reclassify"
-  default:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [-999]}
-    - name: "reclassify"

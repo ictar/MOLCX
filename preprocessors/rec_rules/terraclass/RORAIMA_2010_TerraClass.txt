@@ -1,0 +1,16 @@
+1 = 1 Annual Crops 
+2 = 8 Mosaic of Uses
+3 = 12 Herbaceous Pasture
+4 = 2 Non-observed area
+5 = 3 Urban area
+6 = 10 Others
+7 = 11 Pasture with exposed soil
+8 = 13 Shrubby Pasture
+9 = 14 Regeneration with Pasture
+10 = 15 Secondary Vegetation
+11 = 7 Mining 
+12 = 4 Deforestation
+13 = 5 Forest
+14 = 6 Water
+15 = 9 Not Forest
+* = NULL

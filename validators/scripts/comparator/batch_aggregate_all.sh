@@ -2,7 +2,9 @@
 
 # Configuration
 BASE_SCAN_DIRS=(
-    "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing"
+    #"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing"
+    # benchmarking only
+    "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing"
     # Add other paths here, for example your 2019 data path:
     # "/Volumes/Path/to/2019_Data"
 )

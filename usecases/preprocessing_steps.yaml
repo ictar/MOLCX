@@ -1,0 +1,104 @@
+preprocessing_steps:
+  GFC:
+    - name: "import_grass"
+      params: { setnull: [0] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  GLC_FCS30D:
+    - name: "import_GLC_FCS30D_grass"
+      params: { setnull: [0, 250, 255] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  GWL_FCS30D:
+    - name: "import_grass"
+      params: { setnull: [0, 255] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  ESRI_Annual_LULC:
+    - name: "import_grass"
+      params: { setnull: [0, 10] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  GL30:
+    - name: "import_grass"
+      params: { setnull: [0, 255] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  FROM_GLC:
+    - name: "import_grass"
+      params: { setnull: { 2010: [0], 2019: [0] } }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  GSW_Yearly:
+    - name: "import_grass"
+      params: { setnull: [0] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  FNF:
+    - name: "import_grass"
+      params: { setnull: [0] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  FNF4:
+    - name: "import_grass"
+      params: { setnull: [0] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  TreeCanopyCover:
+    - name: "import_grass"
+      params: { setnull: [0] }
+    - name: "tile_to_region"
+    - name: "threshold"
+      params: { min_val: 50, max_val: 100, inside_val: 1 }
+    - name: "reclassify"
+  GHS_BU_R2023A:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: { setnull: [255] }
+    - name: "threshold"
+      params: { min_val: 50, max_val: 100, inside_val: 1 }
+    - name: "reclassify"
+  GHS_BU_S1:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: { null_val: 0 }
+    - name: "reclassify"
+  MapBiomas_Collection10:
+    - name: "import_grass"
+      params: { setnull: [0, 27] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  MapBiomas_10mbeta:
+    - name: "import_grass"
+      params: { setnull: [0, 27] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  ESA_CALU:
+    - name: "import_grass"
+      params: { setnull: [0, 23] }
+    - name: "tile_to_region"
+    - name: "reclassify"
+  TerraClass:
+    - name: "import_grass"
+      params:
+        {
+          reclassify:
+            {
+              recls_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/preprocessors/rec_rules/terraclass",
+            },
+          setnull: [255, 2],
+        }
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: { setnull: [-999] }
+    - name: "reclassify"
+  CCI_HRLC:
+    - name: "reclassify"
+  default:
+    - name: "import_grass"
+    - name: "tile_to_region"
+    - name: "set_null"
+      params: { setnull: [-999] }
+    - name: "reclassify"

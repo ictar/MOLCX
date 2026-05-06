@@ -1,0 +1,37 @@
+base:
+  region: AMAZON_EXTENSION
+  year: 2015
+  dst_crs_epsg: 4326
+  num_workers: 5
+  parallel_method: "tiles_utm"
+  ignore_eds: []
+  log_level: 'debug'
+  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
+  reclassified_rules_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/molcx/harmonized_rec_rules"
+input:
+  base_dir: ""
+  existing_products_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/Existing_products/Amazon_Extension/2015"
+  molcx_legend_path: ""
+  tif_name_type: 'cci_tif_30m'
+output:
+  base_dir: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM"
+  matcher_csv_name: "molcx_amazon_extension_2015_s2_exist.csv"
+  matcher_gpkg_name: "molcx_amazon_extension_2015_s2_exist.gpkg"
+  stat_dir_name: "Stats"
+matcher:
+  geo_column_name: "geometry"
+  ref_column_name: "Existing_data_location"
+  clsfied_column_name: "Tile_ID"
+  tile_resolution: 30
+  s2_grid_path: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/Processing_and_data_descriptions/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/Sentinel-2_UTM_Tiling_Grid_Amazonia_extended_within.gpkg"
+  mode: "s2_grid_reference_matcher"
+  skip: false
+molca:
+  use_match_gpkg: true
+  handle_number_of_tiles: ['18MYS', '23LRF', '23LNE', '24MVV', '24KUE', '20MQB', '22KCB', '23MKN', '22MHB', '20LRP', '22MCT', '21LTJ', '23MKS', '21MWV', '22LBK', '20NQG', '22LGJ', '19LEL', '20KPF', '22MHT', '23KPQ', '20MRB', '20KQF', '21KWB', '21LZE']
+  export_molca_dir_name: "Tiffs"
+  skip_existing: true
+  existing_tid_list_file: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCA/Amazon_Extension_2015_UTM/existing_tid_list.txt"
+  skip: false
+reference_ds:
+  - name: CCI_HRLC

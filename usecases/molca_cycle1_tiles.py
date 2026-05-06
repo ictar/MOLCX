@@ -1,9 +1,8 @@
 import os,sys
 root_dir = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, root_dir)
-import json
 import yaml
-import shutil
+import argparse
 from config import consts
 from utils import timing
 
@@ -13,13 +12,22 @@ from colorama import Style
 
 colorama_init()
 
+def load_configs(config_paths: list):
+    """Load multiple configuration files from given paths and merge them."""
+    merged_config = {}
+    for config_path in config_paths:
+        print(f"Loading configuration {config_path}")
+        with open(config_path, "r") as f:
+            config = yaml.safe_load(f)
+            merged_config.update(config)
+            
+    return merged_config
+
 @timing.timing
-def MOLCA_cycle1_tiles(config_path):
+def MOLCA_cycle1_tiles(config_paths: list):
     # ------------- load configs -------------
-    print(f"Loading configuration {config_path}")
-    config = {}
-    with open(config_path, "r") as f:
-        config = yaml.safe_load(f)
+    print(f"Loading configurations {config_paths}")
+    config = load_configs(config_paths)
     # base configs
     base_config = config['base']
     region, year = base_config.get('region', ''), base_config.get('year', '')
@@ -49,8 +57,9 @@ def MOLCA_cycle1_tiles(config_path):
     matcher_gpkg_file = os.path.join(resdir, output_config['matcher_gpkg_name'])
     stat_dir=os.path.join(resdir, output_config['stat_dir_name'])
     os.makedirs(resdir, exist_ok=True)
-    ## copy configuration file to resdir
-    shutil.copyfile(config_path, os.path.join(resdir, "config.yaml"))
+    ## dump configuration file to resdir
+    with open(os.path.join(resdir, "config.yaml"), "w") as f:
+        yaml.dump(config, f)
        
     # ------------- tile matching -------------
     matcher_config = config['matcher']
@@ -169,9 +178,7 @@ def MOLCA_cycle1_tiles(config_path):
     # validation
     
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        print("Configuration file path is required!")
-        exit(-1)
-    
-    config_path = sys.argv[1]
-    MOLCA_cycle1_tiles(config_path)
+    parser = argparse.ArgumentParser(description='Run MOLCX Generation for Cycle 1 Tiles with given configuration files')
+    parser.add_argument('--config_paths', "-c", nargs='+', help='Paths to configuration files')
+    args = parser.parse_args()
+    MOLCA_cycle1_tiles(args.config_paths)

@@ -34,53 +34,58 @@ matcher:
   skip: false
 molca:
   use_match_gpkg: true
-  handle_number_of_tiles:
+  handle_number_of_tiles: {tiles_list}
   export_molca_dir_name: "Tiffs"
+  skip_existing: true
+  existing_tid_list_file: "{molca_result_dir}/existing_tid_list.txt"
   skip: false
 reference_ds:
   - name: CCI_HRLC
-preprocessing_steps:
-  GLC_FCS30D:
-    - name: "import_GLC_FCS30D_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {{setnull: [0,250]}}
-    - name: "reclassify"
-  TreeCanopyCover:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "threshold"
-      params: {{ min_val: 50,  max_val: 100, inside_val: 1}}
-    - name: "reclassify"
-  GHS_BU_R2023A:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {{setnull: [255]}}
-    - name: "threshold"
-      params: {{ min_val: 50,  max_val: 100, inside_val: 1}}
-    - name: "reclassify"
-  GHS_BU_S1:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {{null_val: 0}}
-    - name: "reclassify"
-  CCI_HRLC:
-    - name: "reclassify"
-  default:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {{setnull: [-999]}}
-    - name: "reclassify"
+"""
+
+STATIC_YAML_TEMPLATE = """base:
+  region: {region_upper}
+  year: {year}
+  dst_crs_epsg: 4326
+  num_workers: 48
+  parallel_method: "tiles_utm"
+  ignore_eds: []
+  log_level: 'info'
+  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF']
+  reclassified_rules_dir: "{molca_script_home}/molcx/harmonized_rec_rules"
+input:
+  base_dir: ""
+  existing_products_dir: "{molca_eds_dir}"
+  molcx_legend_path: ""
+  tif_name_type: 'cci_tif_10m'
+output:
+  base_dir: "{molca_result_dir}"
+  matcher_csv_name: "molcx_{region_lower}_{year}_s2_exist.csv"
+  matcher_gpkg_name: "molcx_{region_lower}_{year}_s2_exist.gpkg"
+  stat_dir_name: "Stats"
+matcher:
+  s2_grid_path: "{s2_grid_path}"
+  geo_column_name: "geometry"
+  ref_column_name: "Existing_data_location"
+  clsfied_column_name: "Tile_ID"
+  mode: "s2_grid_reference_matcher"
+  skip: false
+molca:
+  use_match_gpkg: true
+  handle_number_of_tiles:
+  export_molca_dir_name: "Tiffs"
+  skip_existing: true
+  existing_tid_list_file: "{molca_result_dir}/existing_tid_list.txt"
+  skip: false
+reference_ds:
+  - name: CCI_HRLC
 """
 
 SLURM_TEMPLATE = """#!/bin/bash
 #SBATCH --job-name=molca_{molca_type_lower}_{region_lower}_{year}_utm_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=20:00:00 # up to 24h
+#SBATCH --time=3:00:00 # up to 24h
 #SBATCH --account={cineca_account}
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition={cineca_partition}
@@ -89,13 +94,18 @@ SLURM_TEMPLATE = """#!/bin/bash
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user={cineca_mail_user}
 
+# activate conda environment
+CONDA_PATH=$(conda info --base)
+source "$CONDA_PATH/etc/profile.d/conda.sh"
+conda activate grass_env
+export PYTHONPATH=$PYTHONPATH:$HOME/scripts/MOLCX
+
 # set basic environment
 export MOLCX_REGION={region}
 export MOLCX_REGION_LOWER=${{MOLCX_REGION,,}}
 export MOLCX_YEAR={year}
 
 # set GRASS environment
-export GRASS_HOME=$HOME/local/grass
 export GISDBASE={gisbase}
 export LOCATION_NAME=MOLCA_{molca_type_cap}_${{MOLCX_REGION}}_${{MOLCX_YEAR}}_UTM_GRASS
 export MAPSET=PERMANENT
@@ -106,14 +116,11 @@ export MOLCX_SCRIPT_HOME={molca_script_home}
 export MOLCX_RESULT_DIR={molca_result_dir}
 export MOLCX_VALSAMPLES_DIR=$HOME/Phase1/validation/samples
 
-module load python gcc/12.2.0
-# check gcc and python version
-gcc --version
 python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR
-cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/{molca_config_file_name}
+
+grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  --config_paths  $MOLCX_SCRIPT_HOME/usecases/preprocessing_steps.yaml $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/{molca_config_file_name}
 """
 # ===========================================
 
@@ -136,8 +143,9 @@ def gen_slurm_script(molca_type, region, year, cineca_account,cineca_partition,c
     print(f"Generated: {output_path}")
 
 # generate yaml file used by slurm script
-def gen_yaml_config(molca_type, region, year, molca_script_home, molca_eds_dir, molca_result_dir,s2_grid_path, output_path):
-    yaml_template = HISTORICAL_YAML_TEMPLATE if molca_type.lower()=="historical" else ""
+def gen_yaml_config(molca_type, region, year, molca_script_home, molca_eds_dir, molca_result_dir,s2_grid_path, tiles_list, output_path):
+    yaml_template = HISTORICAL_YAML_TEMPLATE if year not in ["2019"] else STATIC_YAML_TEMPLATE
+
     yaml_content = yaml_template.format(
         region_upper=region.upper(), region_lower=region.lower(),
         year=year,
@@ -145,6 +153,7 @@ def gen_yaml_config(molca_type, region, year, molca_script_home, molca_eds_dir, 
         molca_eds_dir=molca_eds_dir,
         molca_result_dir=molca_result_dir,
         s2_grid_path=s2_grid_path,
+        tiles_list=tiles_list,
     )
     with open(output_path, "w") as f:
         f.write(yaml_content)
@@ -168,6 +177,7 @@ if __name__ == '__main__':
     parser.add_argument("-s2_grid_path", type=Path, required=True, help="S2 grid path in CINECA")
     parser.add_argument("-molca_result_parent_dir", type=Path, required=True, help="Result parent folder of MOLCA in CINECA")
     parser.add_argument("-out", type=Path, required=True, help="Output folder")
+    parser.add_argument("--tiles", nargs="+", help="Specific tiles to process (optional)")
 
     
     args = parser.parse_args()
@@ -193,8 +203,9 @@ if __name__ == '__main__':
         # generate yaml configuration file
         molca_config_file_name = f"molca_{region.lower()}_{year}_utm_config_cineca.yaml"
         molca_eds_dir = (molca_eds_parent_dir / region.capitalize() / str(year)).as_posix()
-       
-        gen_yaml_config(molca_type, region, year, molca_script_home, molca_eds_dir, molca_result_dir,s2_grid_path, (output_path/molca_config_file_name).as_posix())
+        tiles_val = f"\n  - ".join([""] + args.tiles) if args.tiles else "[]"
+
+        gen_yaml_config(molca_type, region, year, molca_script_home, molca_eds_dir, molca_result_dir,s2_grid_path, tiles_val, (output_path/molca_config_file_name).as_posix())
         
         # generate slurm script
         slurm_file_name=f"molca_{region.lower()}_{year}_utm.slurm"

@@ -617,7 +617,10 @@ def _process_tile_utm(tile_info, preprocessors, map_generator, map_generator_par
                     'rule_path': rec_rule_path, 
                     'rec_outp': f"{prefix}_M_R"
                 }
+                
+                print(f"[DEBUG] preprocessors keys: {list(preprocessors.keys())}, can we find {ed_name}? {ed_name in preprocessors.keys()}")
                 prep_steps = preprocessors.get(ed_name, preprocessors['default'])
+                print(f"[DEBUG] Preprocessing {ed_name} with params: {prep_steps}")
                 preprocess_dataset(ed_tiles, prep_steps, global_params)
 
             print(Fore.GREEN + "Now we are ready to generate a MOLCX map" + Style.RESET_ALL)

@@ -242,6 +242,9 @@ def s2_grid_reference_matcher(s2_grid_path, ref_data_dir, dst_csv, dst_gpkg=None
     
     ref_gdf = _scan_raster_dir_to_gdf(ref_data_dir, label_col=ref_column_name, geom_col=geo_column_name, dest_crs=dest_crs)
     
+    if ref_gdf.empty:
+        raise ValueError(f"No reference data found in {ref_data_dir}")
+        
     check_geom_validity(ref_gdf)
         
     print(f"  > Indexed {len(ref_gdf)} reference files in {time.time() - t0:.2f}s.")
