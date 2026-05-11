@@ -15,6 +15,8 @@ DTYPE_URL = 'URL'
 DTYPE_URL_UNARCHIVE = 'URL_UNARCHIVE'
 DTYPE_GEE = 'GEE'
 DTYPE_GLC_FCS30D = 'GLC_FCS30D'
+DTYPE_COPERNICUSCDSE_ODATA = 'CDSE-ODATA'
+DTYPE_COPERNICUSCDSE_S3 = 'CDSE-S3'
     
 class DatasetFactory:
     def __init__(self, gee_serice_account_key_path):
@@ -30,6 +32,7 @@ class DatasetFactory:
             DatasetDownloader: _description_
         """
         url, dtype = info['url'], info['type'].upper()
+        dtype = dtype.strip()
         if dtype == DTYPE_GEE:
             return GEEDownloader(self.gee_serice_account_key_path)
         elif dtype == DTYPE_URL_UNARCHIVE:
@@ -43,6 +46,11 @@ class DatasetFactory:
                 raise ValueError(f"Unsupported URL scheme: {url}")
         elif dtype == DTYPE_GLC_FCS30D:
             return GLCFCS30DDownloader()
+        elif dtype == DTYPE_COPERNICUSCDSE_ODATA:
+            return CopernicusCDSEDownloader()
+        elif dtype == DTYPE_COPERNICUSCDSE_S3:
+            access_key, secret_key = os.environ.get(info['access_key_env'], ''), os.environ.get(info['secret_key_env'], '')
+            return CopernicusCDSES3Downloader(access_key, secret_key)
         else:
             raise ValueError(f"Unsupported downloader type: {dtype}")
     

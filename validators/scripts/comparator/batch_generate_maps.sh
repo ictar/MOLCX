@@ -48,5 +48,15 @@ done
 
 echo ""
 echo "=========================================================="
-echo "   Batch Map Generation Finished!"
+echo "   Aggregating all maps into a single Dashboard..."
+echo "=========================================================="
+
+AGGREGATOR_SCRIPT="$SCRIPT_DIR/super_aggregate_maps.py"
+OUTPUT_DASHBOARD="$BASE_SCAN_DIR/super_benchmark_dashboard.html"
+
+python3 "$AGGREGATOR_SCRIPT" --base_dir "$BASE_SCAN_DIR" --output "$OUTPUT_DASHBOARD"
+
+echo ""
+echo "=========================================================="
+echo "   Batch Map Generation & Aggregation Finished!"
 echo "=========================================================="

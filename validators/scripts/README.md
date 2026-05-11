@@ -94,9 +94,18 @@ Creates an interactive Folium HTML map.
 
 #### Batch Script: `batch_generate_maps.sh`
 Recursively generates maps for all detected regions, automatically detecting the Sentinel-2 year from folder names.
+- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard (`super_benchmark_dashboard.html`) in the root scan directory.
 - **Usage**:
   ```bash
   ./comparator/batch_generate_maps.sh
+  ```
+
+#### Global Map Dashboard: `super_aggregate_maps.py`
+Aggregates multiple regional Folium maps into a single, unified interactive dashboard with a sidebar menu.
+- **Features**: Live search by region/year, zero-latency switching via `srcdoc`, and a premium dark-mode interface.
+- **Usage**:
+  ```bash
+  python3 comparator/super_aggregate_maps.py --base_dir "/path/to/scan" --output "master_dashboard.html"
   ```
 
 ---

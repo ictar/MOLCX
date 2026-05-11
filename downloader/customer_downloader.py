@@ -66,7 +66,7 @@ class CopernicusCDSEDownloader(DatasetDownloader):
         response = requests.post(self.token_url, data=data)
         response.raise_for_status()
         tokens = response.json()
-        #print("Tokens received:", tokens)
+        print("Tokens received:", tokens)
         self.access_token = tokens["access_token"]
         self.refresh_token = tokens["refresh_token"]
         return self.access_token, self.refresh_token
@@ -142,3 +142,42 @@ class CopernicusCDSEDownloader(DatasetDownloader):
             print(f"✅ Product {product_id} downloaded to {dest_dir}")
             return save_path
         
+    def is_exist(self, info: dict) -> bool:
+        return False
+    
+    
+import boto3
+class CopernicusCDSES3Downloader(DatasetDownloader):
+    def __init__(self, access_key: str, secret_key: str):
+        self.session = boto3.session.Session()
+        self.s3 = boto3.resource(
+            's3',
+            endpoint_url='https://eodata.dataspace.copernicus.eu',
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name='default'
+        )  # generated secrets
+        self.bucket = self.s3.Bucket("eodata")
+            
+    def _clean_s3_path(self, url: str) -> str:
+        target = url
+        if target.startswith("s3://"): target = target[len("s3://"):]
+        if target.startswith("EODATA"): target = target[len("EODATA"):]
+        if target.startswith("/"): target = target[1:]
+        return target
+    
+    def download(self, info: dict, dest_dir: str) -> str:
+        os.makedirs(dest_dir, exist_ok=True)
+        target = self._clean_s3_path(info['url'])
+        files = self.bucket.objects.filter(Prefix=target)
+        if not list(files):
+            raise FileNotFoundError(f"Could not find any files for {target} in S3 bucket.")
+        
+        for file in files:
+            if not os.path.isdir(file.key):
+                file_name = os.path.basename(file.key)
+                self.bucket.download_file(file.key, os.path.join(dest_dir, file_name))
+        return None
+    
+    def is_exist(self, info: dict) -> bool:
+        return False
