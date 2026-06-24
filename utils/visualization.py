@@ -110,6 +110,17 @@ def plot_classified_map(data, src, ax, title, code2label=None, code2color=None, 
             bounds = src.bounds if hasattr(src, 'bounds') else src.get('bounds')
             if bounds:
                 extent = [bounds.left, bounds.right, bounds.bottom, bounds.top]
+            else:
+                # 如果 bounds 没有，尝试从 transform/width/height 计算
+                transform = src.get('transform') if isinstance(src, dict) else getattr(src, 'transform', None)
+                width = src.get('width') if isinstance(src, dict) else getattr(src, 'width', None)
+                height = src.get('height') if isinstance(src, dict) else getattr(src, 'height', None)
+                if transform and width and height:
+                    xs = [transform.c, transform.c + transform.a * width, transform.c + transform.b * height, transform.c + transform.a * width + transform.b * height]
+                    ys = [transform.f, transform.f + transform.d * width, transform.f + transform.e * height, transform.f + transform.d * width + transform.e * height]
+                    left, right = min(xs), max(xs)
+                    bottom, top = min(ys), max(ys)
+                    extent = [left, right, bottom, top]
         except:
             pass # Use default extent if bounds are not available
 

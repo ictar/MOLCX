@@ -47,16 +47,6 @@ Compiles results into vertical (by comparison) and horizontal (by tile) formats.
   python3 comparator/aggregate_benchmark_results.py --input_dir "/path/to/benchmark_tiles" --verify
   ```
 
-#### Batch Script: `batch_aggregate_all.sh`
-Automatically scans the repository for `Comparison` folders and runs the aggregator.
-- **Usage**:
-  ```bash
-  cd comparator/
-  ./batch_aggregate_all.sh
-  ```
-  
-> In `batch_aggregate_all.sh`, global super-aggregation is also executed.
-
 #### Global Super-Aggregation: `super_aggregate_results.py`
 Aggregates results **across** multiple regions and years (e.g., Africa + Amazon + Siberia) to provide a global performance overview.
 - **Inputs**: Scans for the output of `aggregate_benchmark_results.py` (`compiled_*.csv` files).
@@ -77,6 +67,13 @@ Analyzes the relationship between Land Cover class occupancy (how much of a tile
   python3 comparator/plot_lc_metric_correlations.py --input_dir "/path/to/results" --group "compare_molca_esa_cci_ph2"
   ```
 
+#### Batch Script: `batch_aggregate_all.sh`
+Automatically scans the repository for `Comparison` folders and runs the aggregator, super-aggregator, and land cover correlation analysis.
+- **Usage**:
+  ```bash
+  ./comparator/batch_aggregate_all.sh
+  ```
+
 ---
 
 ### Step 3: Interactive Visualization
@@ -92,20 +89,21 @@ Creates an interactive Folium HTML map.
   python3 comparator/generate_folium_map.py --input_dir "/path/to/benchmark_tiles" --year 2019
   ```
 
-#### Batch Script: `batch_generate_maps.sh`
-Recursively generates maps for all detected regions, automatically detecting the Sentinel-2 year from folder names.
-- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard (`super_benchmark_dashboard.html`) in the root scan directory.
-- **Usage**:
-  ```bash
-  ./comparator/batch_generate_maps.sh
-  ```
-
 #### Global Map Dashboard: `super_aggregate_maps.py`
 Aggregates multiple regional Folium maps into a single, unified interactive dashboard with a sidebar menu.
 - **Features**: Live search by region/year, zero-latency switching via `srcdoc`, and a premium dark-mode interface.
 - **Usage**:
   ```bash
   python3 comparator/super_aggregate_maps.py --base_dir "/path/to/scan" --output "master_dashboard.html"
+  ```
+
+
+#### Batch Script: `batch_generate_maps.sh`
+Recursively generates maps for all detected regions, automatically detecting the Sentinel-2 year from folder names.
+- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard (`super_benchmark_dashboard.html`) in the root scan directory.
+- **Usage**:
+  ```bash
+  ./comparator/batch_generate_maps.sh
   ```
 
 ---

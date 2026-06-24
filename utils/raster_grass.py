@@ -12,6 +12,10 @@ from osgeo import gdal
 
 gdal.UseExceptions()
 
+class RasterEmptyError(ValueError):
+    """Raised when the reprojected raster has no spatial overlap or contains only NoData/NaN values."""
+    pass
+
 def is_north_up(raster_path):
     """
     Check if a raster file is North-up (no rotation or flipping).
@@ -87,6 +91,103 @@ def import_tif_to_grass(input_tif, output_map, band=1, overwrite=True):
     gs.run_command('r.import', input=input_tif, output=output_map, band=band, overwrite=overwrite)
     print(f"Imported band {band} from {input_tif} as {output_map}")
     
+def check_raster_region_overlap(raster_path, band=1):
+    """
+    Check if the input raster overlaps with the current GRASS computational region
+    and contains at least some valid (non-NoData) data within the overlap area.
+    """
+    try:
+        import rasterio
+        from shapely.geometry import box, Polygon
+        from pyproj import CRS, Transformer
+        
+        # 1. Get current GRASS region bounds
+        reg = gs.region()
+        reg_box = box(reg['w'], reg['s'], reg['e'], reg['n'])
+        
+        # 2. Get the CRS of the current GRASS location
+        wkt_str = gs.read_command('g.proj', flags='w')
+        if not wkt_str:
+            return True
+        grass_crs = CRS.from_wkt(wkt_str)
+        
+        # 3. Get input raster bounding box, CRS, and NoData value
+        with rasterio.open(raster_path) as src:
+            raster_bounds = src.bounds
+            raster_crs = src.crs
+            nodata_val = src.nodata
+            
+            # 4. Transform GRASS region box to input raster CRS
+            transformer = Transformer.from_crs(grass_crs, raster_crs, always_xy=True)
+            
+            # Reproject 4 corners of GRASS region to raster CRS
+            coords = [
+                (reg['w'], reg['s']),
+                (reg['e'], reg['s']),
+                (reg['e'], reg['n']),
+                (reg['w'], reg['n'])
+            ]
+            transformed_coords = [transformer.transform(x, y) for x, y in coords]
+            if not all(np.isfinite(x) and np.isfinite(y) for x, y in transformed_coords):
+                return False
+                
+            reg_poly_raster = Polygon(transformed_coords)
+            
+            # 5. Check if they intersect spatially
+            raster_box = box(raster_bounds.left, raster_bounds.bottom, raster_bounds.right, raster_bounds.top)
+            intersection = reg_poly_raster.intersection(raster_box)
+            
+            if intersection.is_empty:
+                return False
+                
+            # 6. Read data from the intersection window and check for valid values
+            int_minx, int_miny, int_maxx, int_maxy = intersection.bounds
+            
+            # Convert bounds to pixel window
+            try:
+                window = rasterio.windows.from_bounds(
+                    int_minx, int_miny, int_maxx, int_maxy, src.transform
+                )
+                
+                # Round the window to integers and clamp to raster dimensions
+                row_off = int(round(window.row_off))
+                col_off = int(round(window.col_off))
+                height = int(round(window.height))
+                width = int(round(window.width))
+                window = rasterio.windows.Window(col_off, row_off, width, height)
+                
+                full_window = rasterio.windows.Window(0, 0, src.width, src.height)
+                window = window.intersection(full_window)
+            except Exception:
+                return False
+            
+            if window.width <= 0 or window.height <= 0:
+                return False
+                
+            # Read the data for the specific band in this window
+            band_to_read = band if band <= src.count else 1
+            data = src.read(band_to_read, window=window)
+            
+            # Check if there is any valid data in the array
+            if nodata_val is not None:
+                if np.isnan(nodata_val):
+                    valid_mask = ~np.isnan(data)
+                else:
+                    valid_mask = (data != nodata_val)
+            else:
+                valid_mask = np.ones(data.shape, dtype=bool)
+                
+            # Also exclude NaN values for float types
+            if np.issubdtype(data.dtype, np.floating):
+                valid_mask = valid_mask & (~np.isnan(data))
+                
+            has_valid_data = np.any(valid_mask)
+            return has_valid_data
+            
+    except Exception as e:
+        print(f"[DEBUG] check_raster_region_overlap failed: {e}. Fallback to import.")
+        return True
+
 def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, extent="input", resolution="estimated"):
     """
     Safely import a raster into GRASS GIS.
@@ -104,6 +205,9 @@ def safe_import_tif_to_grass(input_tif, output_map, band=1, overwrite=True, exte
             fix_to_north_up(input_tif, corrected_path)
         else:
             corrected_path = input_tif
+            
+        if extent == "region" and not check_raster_region_overlap(corrected_path, band=band):
+            raise RasterEmptyError(f"The reprojected raster <{output_map}> is empty (no overlap or only NoData with current region).")
         
         try:
             gs.run_command('r.import', input=corrected_path, output=output_map, band=band, overwrite=overwrite, extent=extent, resolution=resolution)

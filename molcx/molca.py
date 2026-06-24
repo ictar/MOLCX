@@ -7,6 +7,7 @@
 '''
 import os,sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import traceback
 from grass.script import run_command, parse_command
 import numpy as np 
 import pandas as pd
@@ -172,19 +173,34 @@ def molca_generation_v2(tid, dss, region, **kws):
     elif isinstance(region, dict):
         run_command("g.region", **region)
     #1. Computation of Cross Product. A cross-product was computed from the non-reference datasets, which generated a raster map with different values representing combinations of class values found within the input layers.
+    if len(dss) < 2:
+        # FIX in 20260608: add this check for avoiding error "Must specify 2 or more input maps" when running "r.cross"
+        print(f"[WARNING] Not enough datasets to compute cross product, only {len(dss)} datasets found")
+        return False, [], {}
     run_command("r.cross", input=dss, output=cp_name, overwrite=True)
     output_map_names.append(cp_name)
 
     #2. Identification of agreement combinations. The cross-product labels were analyzed to identify agreement labels, which were defined as labels that appeared consistently across all input HRLCs or at least two HRLCs, with other labels considered null. The agreement labels and their associated values were converted into reclassification rules.
     cp_combinations=pd.DataFrame(parse_command("r.category", map=cp_name,separator="; ").keys())
-    cp_combinations=cp_combinations[0].str.split("; ", expand=True)
-    dss.insert(0, 'Value')
-    col_names=dss
-    cp_combinations.columns=col_names
-    list_combinations=cp_combinations.set_index('Value')
-    print(f"[DEBUG] list_combinations: \n{list_combinations}")
-    list_combinations.to_csv(os.path.join(stat_dir, f"tmp_{cp_name}_list_combinations_molca.csv"))
-    used_eds = list_combinations.replace(to_replace='NULL', value=pd.NA).count().to_dict()
+    try:
+        if cp_combinations.empty:
+            print(tid+" has no pixels in agreement cp_combinations is empty!!)")
+            # save cp_name to stat_dir for debugging
+            cp_combinations.to_csv(os.path.join(stat_dir, f"tmp_{cp_name}_cp_combinations.csv"), index=False)
+            return False, [], {}
+
+        cp_combinations=cp_combinations[0].str.split("; ", expand=True)
+        dss.insert(0, 'Value')
+        col_names=dss
+        cp_combinations.columns=col_names
+        list_combinations=cp_combinations.set_index('Value')
+        print(f"[DEBUG] list_combinations: \n{list_combinations}")
+        list_combinations.to_csv(os.path.join(stat_dir, f"tmp_{cp_name}_list_combinations_molca.csv"))
+        used_eds = list_combinations.replace(to_replace='NULL', value=pd.NA).count().to_dict()
+    except Exception as e:
+        print(f"[DEBUG] ERROR IN PARSING CP COMBINATIONS FOR TILE {tid}. cp_combinations: \n{cp_combinations}\nDetails: ")
+        print(traceback.format_exc())
+        raise e
     
     # extraction of agreement combinations
     # create an empty list where to store IDs for which all maps show the same class

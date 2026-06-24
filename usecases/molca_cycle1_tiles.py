@@ -144,11 +144,11 @@ def MOLCA_cycle1_tiles(config_paths: list):
     # molcopa    
     if 'molcopa' in config:
         molcopa_config = config['molcopa']
-        use_match_gpkg = molca_config.get('use_match_gpkg', False)
+        use_match_gpkg = molcopa_config.get('use_match_gpkg', False)
         only_tiles = molcopa_config['handle_number_of_tiles']
         clsfied_rec_rule = molcopa_config.get('clsfied_rec_rule', None)
         skip_existing = molcopa_config.get('skip_existing', False) # default is False
-        existing_tid_list_file = molca_config.get('existing_tid_list_file', "")
+        existing_tid_list_file = molcopa_config.get('existing_tid_list_file', "")
         if not molcopa_config.get('skip', False):
             kws = {
                 'preprocessors': pre_steps,

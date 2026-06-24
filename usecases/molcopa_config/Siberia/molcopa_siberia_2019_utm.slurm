@@ -5,7 +5,7 @@
 #SBATCH --time=23:59:59 # up to 24h
 #SBATCH --account=IscrC_HSIGFM_0
 #SBATCH --nodes=1 # 1 node
-#SBATCH --partition=boost_usr_prod
+#SBATCH --partition=dcgp_usr_prod
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
 #SBATCH --cpus-per-task=32        # up to 32 CPUs per task
 #SBATCH --mail-type=END,FAIL
@@ -15,23 +15,24 @@
 CONDA_PATH=$(conda info --base)
 source "$CONDA_PATH/etc/profile.d/conda.sh"
 conda activate grass_env
-export PYTHONPATH=$PYTHONPATH:/leonardo/home/userexternal/qxu00001/scripts/MOLCX
+export PYTHONPATH=$PYTHONPATH:$HOME/scripts/MOLCX
+
+# set basic environment
+export MOLCX_REGION=Siberia
+export MOLCX_REGION_LOWER=${MOLCX_REGION,,}
+export MOLCX_YEAR=2019
 
 # set GRASS environment
 export GISDBASE=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/GRASS_database
-export LOCATION_NAME=MOLCOPA_Static_Siberia_2019_UTM_GRASS
+export LOCATION_NAME=MOLCOPA_Static_${MOLCX_REGION}_${MOLCX_YEAR}_UTM_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
-export SINGULARITY_TMPDIR="$WORK/qxu00001/tmp_singularity/"
-export MOLCX_SCRIPT_HOME=/leonardo/home/userexternal/qxu00001/scripts/MOLCX
-export MOLCX_RESULT_DIR=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCOPA/Siberia_2019_UTM
+export SINGULARITY_TMPDIR=$HOME/tmp_singularity/
+export MOLCX_SCRIPT_HOME=$HOME/scripts/MOLCX
+export MOLCX_RESULT_DIR=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCOPA/${MOLCX_REGION}_${MOLCX_YEAR}_UTM
+export MOLCX_VALSAMPLES_DIR=$HOME/Phase1/validation/samples
 
-# singularity temp dir setting
-mkdir -p $SINGULARITY_TMPDIR
-export TMPDIR=$SINGULARITY_TMPDIR
-export TEMP=$SINGULARITY_TMPDIR
-export TMP=$SINGULARITY_TMPDIR
 
 # main
 python --version
@@ -39,7 +40,7 @@ python --version
 mkdir -p $MOLCX_RESULT_DIR
 echo "Output dir: $MOLCX_RESULT_DIR"
 
-grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molcopa_config/Siberia/molcopa_siberia_2019_utm_config_cineca.yaml
+grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  --config_paths  $MOLCX_SCRIPT_HOME/usecases/preprocessing_steps.yaml $MOLCX_SCRIPT_HOME/usecases/molcopa_config/$MOLCX_REGION/molcopa_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml
 
 # evaluate
 ## Overall, per class

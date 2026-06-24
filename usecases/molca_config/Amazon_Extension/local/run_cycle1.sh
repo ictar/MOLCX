@@ -19,7 +19,7 @@ python molca_cycle1_tiles.py --config_paths "/Users/qiong/Library/CloudStorage/O
 python molca_cycle1_tiles.py --config_paths "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/preprocessing_steps.yaml" "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/molca_config/Amazon_Extension/local/molca_cycle1_tiles_amazon_extension_2010_utm_config_macos.yaml"
 
 # Historical, year = 2015
-#python molca_cycle1_tiles.py --config_paths "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/preprocessing_steps.yaml" "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/molca_config/Amazon_Extension/local/molca_cycle1_tiles_amazon_extension_2015_utm_config_macos.yaml"
+python molca_cycle1_tiles.py --config_paths "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/preprocessing_steps.yaml" "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/molca_config/Amazon_Extension/local/molca_cycle1_tiles_amazon_extension_2015_utm_config_macos.yaml"
 
 # Historical, year = 2024
 python molca_cycle1_tiles.py --config_paths "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/preprocessing_steps.yaml" "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/usecases/molca_config/Amazon_Extension/local/molca_cycle1_tiles_amazon_extension_2024_utm_config_macos.yaml"

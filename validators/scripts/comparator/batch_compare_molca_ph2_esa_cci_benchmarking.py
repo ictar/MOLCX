@@ -65,6 +65,10 @@ infos = {
     'Siberia': {
         'tids': '42VXN 42WWD 42WXS 42WXU 42WXT 41WPR 45WVR 45WVS 44WPA 44VNN 44VNQ 43VCH 45XVB'.split(),
         'dir_info': {
+            2000: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2000", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2000_UTM"},
+            2010: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2010", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2010_UTM"},
+            2015: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2015", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2015_UTM"},
+            2024: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2024", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2024_UTM"},
             2019: {'cci': CCI_PRODUCTS_BASE / "HRLC10/A03_Siberia/2019",    'molca': MOLCA_STATIC_BASE / "Siberia_2019_UTM"},
         }
     },
@@ -113,7 +117,7 @@ def main():
                 for td in cci_dir.iterdir():
                     if td.is_dir(): cur_tids.add(td.name.strip())
                 
-                print(f"  --> Found {len(cur_tids)} tiles in CCI directory {cci_dir} and the molca directory is {molca_dir}.")
+                logger.info(f"  --> Found {len(cur_tids)} tiles in CCI directory {cci_dir} and the molca directory is {molca_dir}. Aligned with input tids? {cur_tids == set(tids)}")
                 # Construct command
                 cmd = [
                     sys.executable, str(comparator_script),

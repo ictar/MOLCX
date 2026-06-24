@@ -25,11 +25,6 @@ matcher:
   clsfied_column_name: "Tile_ID"
   mode: "s2_grid_reference_matcher"
   skip: false
-molca:
-  use_match_gpkg: true
-  handle_number_of_tiles:  
-  export_molca_dir_name: "Tiffs"
-  skip: true
 molcopa:
   use_match_gpkg: true
   handle_number_of_tiles: 
@@ -75,38 +70,3 @@ molcopa:
   skip: false
 reference_ds:
   - name: CCI_HRLC
-preprocessing_steps:
-  GLC_FCS30D:
-    - name: "import_GLC_FCS30D_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [0,250]}
-    - name: "reclassify"
-  TreeCanopyCover:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "threshold"
-      params: { min_val: 50,  max_val: 100, inside_val: 1}
-    - name: "reclassify"
-  GHS_BU_R2023A:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [255]}
-    - name: "threshold"
-      params: { min_val: 50,  max_val: 100, inside_val: 1}
-    - name: "reclassify"
-  GHS_BU_S1:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {null_val: 0}
-    - name: "reclassify"
-  CCI_HRLC:
-    - name: "reclassify"
-  default:
-    - name: "import_grass"
-    - name: "tile_to_region"
-    - name: "set_null"
-      params: {setnull: [-999]}
-    - name: "reclassify"

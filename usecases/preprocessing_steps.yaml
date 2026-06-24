@@ -86,7 +86,7 @@ preprocessing_steps:
         {
           reclassify:
             {
-              recls_dir: "/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/preprocessors/rec_rules/terraclass",
+              recls_dir: "/leonardo/home/userexternal/qxu00001/scripts/MOLCX/preprocessors/rec_rules/terraclass",
             },
           setnull: [255, 2],
         }
@@ -95,6 +95,11 @@ preprocessing_steps:
       params: { setnull: [-999] }
     - name: "reclassify"
   CCI_HRLC:
+    - name: "reclassify"
+  Copernicus_LCFM_LCM-10:
+    - name: "import_grass"
+      params: { setnull: [254, 255] }
+    - name: "tile_to_region"
     - name: "reclassify"
   default:
     - name: "import_grass"

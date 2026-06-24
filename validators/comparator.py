@@ -424,6 +424,26 @@ def plot_comparison_results(results, output_filename=None):
     map1_counts = results["map1_counts"]
     map2_counts = results["map2_counts"]
     
+    # Calculate extent from ref_profile for coordinate plotting consistency
+    extent = None
+    if ref_profile is not None:
+        try:
+            bounds = ref_profile.get('bounds')
+            if bounds:
+                extent = [bounds.left, bounds.right, bounds.bottom, bounds.top]
+            else:
+                transform = ref_profile.get('transform')
+                width = ref_profile.get('width')
+                height = ref_profile.get('height')
+                if transform and width and height:
+                    xs = [transform.c, transform.c + transform.a * width, transform.c + transform.b * height, transform.c + transform.a * width + transform.b * height]
+                    ys = [transform.f, transform.f + transform.d * width, transform.f + transform.e * height, transform.f + transform.d * width + transform.e * height]
+                    left, right = min(xs), max(xs)
+                    bottom, top = min(ys), max(ys)
+                    extent = [left, right, bottom, top]
+        except Exception as e:
+            print(f"Warning: Failed to calculate extent for difference map: {e}")
+
     print(f"Plotting results for {map1_name} vs {map2_name}...")
 
     # Create a figure with 2 rows and 3 columns
@@ -433,7 +453,7 @@ def plot_comparison_results(results, output_filename=None):
     # Plot Map 1
     plot_classified_map(
         data=map1, 
-        src=ref_profile, # 传入之前计算的 profile
+        src=ref_profile, # 传入之前计算 of profile
         ax=axs[0, 0], 
         title=f"{map1_name} (valid ratio: {map1_valid_ratio*100:.2f}%)", 
         code2label=code2label, code2color=code2color,
@@ -444,7 +464,7 @@ def plot_comparison_results(results, output_filename=None):
     # Plot Map 2
     plot_classified_map(
         data=map2, 
-        src=ref_profile, # 传入之前计算的 profile
+        src=ref_profile, # 传入之前计算 of profile
         ax=axs[0, 1], 
         title=f"{map2_name} (valid ratio: {map2_valid_ratio*100:.2f}%)", 
         code2label=code2label, 
@@ -454,7 +474,8 @@ def plot_comparison_results(results, output_filename=None):
 
     # 2. Difference Map
     diff = (map1 != map2).astype(int)
-    im_diff = axs[0, 2].imshow(diff, cmap='coolwarm', interpolation='nearest')
+    im_diff = axs[0, 2].imshow(diff, extent=extent, cmap='coolwarm', interpolation='nearest')
+    axs[0, 2].tick_params(axis='y', labelrotation=90)
     axs[0, 2].set_title(f'Difference Map ({map1_name} ≠ {map2_name})')
     fig.colorbar(im_diff, ax=axs[0, 2], orientation='vertical', shrink=0.6)
     
@@ -519,11 +540,14 @@ def plot_comparison_results(results, output_filename=None):
 # Usage
 ###############################################################################
 
-# Exp1: compare MOLCA ph1 and ph2
-def compare_ph1_ph2(tids, ph1_raster_dir: Path, ph2_raster_dir: Path, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+# Exp1: compare MOLCAs
+def compare_molca(tids, compare1_dir: Path, compare2_dir: Path, compare1_file_pattern: str, compare2_file_pattern: str, compare1_name: str, compare2_name: str, legend_path: Path, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None):
+    """
+    Compare MOLCA results in different setting, e.g., phase 1 v.s. phase 2; phase 2 with different inputs
+    """
     ignore_tids = []
     for tid in tids:
-        raster_files = [ph1_raster_dir / f"MOLCA_{tid}_v1.tif", ph2_raster_dir / f"MOLCA_{tid}_F.tif"]
+        raster_files = [compare1_dir / compare1_file_pattern.format(tid=tid), compare2_dir / compare2_file_pattern.format(tid=tid)]
         # check if files exist
         for rf in raster_files:
             if not rf.exists():
@@ -533,13 +557,13 @@ def compare_ph1_ph2(tids, ph1_raster_dir: Path, ph2_raster_dir: Path, legend_pat
         else:
             if gpkg_path and gpkg_layer and ground_truth_col_name:
                 # If ground truth is provided, compare rasters with ground truth points and save results to CSV
-                output_csv = output_dir / f"{tid}_compare_ph1_ph2_results.csv"
+                output_csv = output_dir / f"{tid}_compare_{compare1_name}_vs_{compare2_name}_results.csv"
                 compare_rasters_on_common_points(raster_files, gpkg_path,
                 gpkg_layer, ground_truth_col_name, output_csv)
                 
             # compare the two rasters directly and save comparison plot
             # Note that the first raster in the list is the reference for alignment, so we put Phase 2 as the first one to see how Phase 1 differs from it.
-            compare_rasters_directly([((raster_files[1], f'MOLCA_{tid}_ph2'), (raster_files[0], f'MOLCA_{tid}_ph1'))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+            compare_rasters_directly([((raster_files[1], f'MOLCA_{tid}_{compare2_name}'), (raster_files[0], f'MOLCA_{tid}_{compare1_name}'))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
             
     print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids are ignored.")
         
@@ -619,7 +643,7 @@ if __name__ == '__main__':
     """
     
     parser = argparse.ArgumentParser(description="Compare raster classification results.")
-    parser.add_argument("--compare_ph1_ph2", action="store_true", help="Compare Phase 1 and Phase 2 MOLCA results.")
+    parser.add_argument("--compare_molca", action="store_true", help="Compare different MOLCA results.")
     parser.add_argument("--compare_molca_EDs", action="store_true", help="Compare MOLCA results with Existing Datasets.")
     parser.add_argument("--compare_molca_esa_cci", action="store_true", help="Compare MOLCA results with ESA CCI HRLC.")
     
@@ -634,8 +658,12 @@ if __name__ == '__main__':
     parser.add_argument("--compared_raster_nodata", type=int, help="Nodata of the compared rasters")
     parser.add_argument("--compared_raster_recrule", type=Path, help="Path of the reclassification rule which is used to reclassify the compared raster to molca")
     parser.add_argument("--compared_raster_file_pattern", type=str, default="*{tid}*.tif", help="File pattern for the compared raster files, which should contain `{tid}` as a placeholder for tile id. Default is `*{tid}*.tif`.")
+    parser.add_argument("--compared_name", type=str, help="Name of the compared raster")
     
     parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
+    parser.add_argument("--molca_ph2_raster_file_pattern", type=str, default="MOLCA_{tid}_F.tif", help="File pattern for the molca ph2 raster files, which should contain `{tid}` as a placeholder for tile id. Default is `MOLCA_{tid}_F.tif`.")
+    parser.add_argument("--molca_name", type=str, help="Name of the molca raster")
+
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
     parser.add_argument("--legend", type=Path, required=True, help="csv file mapping class names → integer codes")
@@ -666,17 +694,20 @@ if __name__ == '__main__':
             tids.extend([ele.strip() for ele in f.readlines()])
     
     print(f"We have {len(tids)} TIDS to compare")
-    if args.compare_ph1_ph2:
-        compare_ph1_ph2(
-            tids=tids,
-            ph1_raster_dir=args.compared_raster_dir, 
-            ph2_raster_dir=args.molca_ph2_raster_dir, 
+    if args.compare_molca:
+        compare_molca(
+            tids=tids, 
+            compare1_dir=args.compared_raster_dir, 
+            compare2_dir=args.molca_ph2_raster_dir,
+            compare1_file_pattern=args.compared_raster_file_pattern,compare2_file_pattern=args.molca_ph2_raster_file_pattern,
+            compare1_name=args.compared_name, compare2_name=args.molca_name, 
             legend_path=args.legend,
             output_dir=args.out,
             gpkg_path=args.sample_gpkg_path,
             gpkg_layer=args.sample_gpkg_layer,
             ground_truth_col_name=args.ground_truth_col
         )
+
     elif args.compare_molca_EDs:
         compare_molca_EDs(
             tids=tids, 

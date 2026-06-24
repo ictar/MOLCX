@@ -2,7 +2,7 @@
 #SBATCH --job-name=molca_historical_africa_2000_utm_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=3:00:00 # up to 24h
+#SBATCH --time=10:00:00 # up to 24h
 #SBATCH --account=IscrC_HSIGFM_0
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
@@ -37,5 +37,5 @@ export MOLCX_VALSAMPLES_DIR=$HOME/Phase1/validation/samples
 python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR
-cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml
+
+grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  --config_paths  $MOLCX_SCRIPT_HOME/usecases/preprocessing_steps.yaml $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml

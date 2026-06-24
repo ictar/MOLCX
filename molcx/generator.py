@@ -28,16 +28,19 @@ from datasets.CCIHRLC import parse_cci_tif_name
 
 def molcx_generator(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
     parallel_method = kws.get("parallel_method", consts.METHOD_PARALLEL_DS_PER_TILE)
+    tiles_with_no_agreement = [] 
     if parallel_method == consts.METHOD_PARALLEL_DS_PER_TILE:
-        _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
+        tiles_with_no_agreement = _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_PARALLEL_TILES:
-        _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
+        tiles_with_no_agreement = _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_PARALLEL_TILES_UTM:
-        _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
+        tiles_with_no_agreement = _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     elif parallel_method == consts.METHOD_SERIAL:
-        _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
+        tiles_with_no_agreement = _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ref_column_name, ed_column_name, stat_dir, only_tiles, **kws)
     else:
         raise ValueError(f"Unknown parallel method: {parallel_method}. Please use one of the following: {consts.METHOD_PARALLEL_DS_PER_TILE}, {consts.METHOD_PARALLEL_TILES}, {consts.METHOD_SERIAL}.")
+    
+    return tiles_with_no_agreement
 
 def ignore_this_ed(ed, ignore_eds):
     for ied in ignore_eds:
@@ -49,6 +52,49 @@ def ignore_this_tid(tid:str, existing_tid_list:list, skip_existing:bool=False):
     
     exist = tid in existing_tid_list
     return exist # if it is exist (value=True), we ignore this tid (value=True)
+
+def save_used_datasets(used_datasets, stat_dir):
+    if not stat_dir:
+        return
+    make_sure_dir_exist(stat_dir)
+    dataset_used_file = os.path.join(stat_dir, "dataset_used.csv")
+    new_df = pd.DataFrame(used_datasets)
+    if os.path.exists(dataset_used_file) and len(used_datasets) > 0:
+        try:
+            old_df = pd.read_csv(dataset_used_file)
+            combined_df = pd.concat([old_df, new_df], ignore_index=True)
+            if 'tile_id' in combined_df.columns:
+                combined_df = combined_df.drop_duplicates(subset=['tile_id'], keep='last')
+            combined_df = combined_df.loc[:, ~combined_df.columns.str.contains('^Unnamed')]
+            combined_df.to_csv(dataset_used_file, index=False)
+            print(f"Combined and saved dataset_used.csv to {dataset_used_file}")
+        except Exception as e:
+            print(f"Error combining dataset_used.csv: {e}")
+            new_df.to_csv(dataset_used_file, index=False)
+    else:
+        new_df.to_csv(dataset_used_file, index=False)
+
+def load_no_agreement_tiles(existing_tid_list_file):
+    if not existing_tid_list_file:
+        return []
+    no_agreement_file = str(Path(existing_tid_list_file).parent / "no_agreement_tid_list.txt")
+    if os.path.exists(no_agreement_file):
+        try:
+            with open(no_agreement_file) as f:
+                return [line.strip() for line in f if line.strip()]
+        except Exception as e:
+            print(f"Error loading no_agreement_tid_list.txt: {e}")
+    return []
+
+def save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file):
+    if not existing_tid_list_file:
+        return
+    no_agreement_file = str(Path(existing_tid_list_file).parent / "no_agreement_tid_list.txt")
+    try:
+        with open(no_agreement_file, "w") as f:
+            f.write("\n".join(tiles_with_no_agreement) + "\n")
+    except Exception as e:
+        print(f"Error saving no_agreement_tid_list.txt: {e}")
 
 # ------------- Serial Processing -------------
 def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule=None, ref_column_name='CCI_location', ed_column_name='Existing_data_location', stat_dir=None, only_tiles=None, **kws):
@@ -80,7 +126,7 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
-    tiles_with_no_agreement = []
+    tiles_with_no_agreement = load_no_agreement_tiles(existing_tid_list_file)
     used_datasets_unique = set()
     used_datasets = []
     #  Traverse the tiles sequentially
@@ -158,8 +204,8 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             )
         if not ok:
             tiles_with_no_agreement.append(tile_id)
-        else:
-            existing_tid_list.append(tile_id)    
+            save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)
+        existing_tid_list.append(tile_id)    
        
         if stat_dir is not None:
             # validation
@@ -185,18 +231,16 @@ def _serial(rr_matcher_fpath, preprocessors, map_generator, map_generator_params
             
             used_datasets.append(ud)
 
-        if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+        if existing_tid_list_file:
             with open(existing_tid_list_file, "w") as f:
                 f.write("\n".join(existing_tid_list))
 
-    if stat_dir:
-        make_sure_dir_exist(stat_dir)
-        used_datasets_df = pd.DataFrame(used_datasets)
-        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    save_used_datasets(used_datasets, stat_dir)
     if existing_tid_list_file:
         with open(existing_tid_list_file, "w") as f:
             f.write("\n".join(existing_tid_list))
         
+    save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)
     return tiles_with_no_agreement
 
 # ------------- Serial Processing Tiles, Parallel Processing EDs -------------
@@ -229,7 +273,7 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
             existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
-    tiles_with_no_agreement = []
+    tiles_with_no_agreement = load_no_agreement_tiles(existing_tid_list_file)
     used_datasets_unique = set()
     used_datasets = []
     #  Traverse the tiles sequentially
@@ -315,8 +359,8 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
             )
         if not ok:
             tiles_with_no_agreement.append(tile_id)
-        else:
-            existing_tid_list.append(tile_id) 
+            save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)
+        existing_tid_list.append(tile_id) 
        
         if stat_dir is not None:
             # validation
@@ -341,14 +385,11 @@ def _parallel_datasets_per_tile(rr_matcher_fpath, preprocessors, map_generator, 
                         break
             used_datasets.append(ud)
             
-        if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+        if existing_tid_list_file:
             with open(existing_tid_list_file, "w") as f:
                 f.write("\n".join(existing_tid_list))
 
-    if stat_dir:
-        make_sure_dir_exist(stat_dir)
-        used_datasets_df = pd.DataFrame(used_datasets)
-        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    save_used_datasets(used_datasets, stat_dir)
     if existing_tid_list_file:
         with open(existing_tid_list_file, "w") as f:
             f.write("\n".join(existing_tid_list))
@@ -476,7 +517,7 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
             existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
-    tiles_with_no_agreement = []
+    tiles_with_no_agreement = load_no_agreement_tiles(existing_tid_list_file)
     used_datasets = []
 
     # Parallel Computing in Tile level!
@@ -502,17 +543,15 @@ def _parallel_tiles(rr_matcher_fpath, preprocessors, map_generator, map_generato
             ok, tile_id, ud = future.result()
             if not ok:
                 tiles_with_no_agreement.append(tile_id)
-            else:
-                existing_tid_list.append(tile_id)
+                save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)
+            existing_tid_list.append(tile_id)
             if ud: used_datasets.append(ud)
-            if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+            if existing_tid_list_file:
                 with open(existing_tid_list_file, "w") as f:
                     f.write("\n".join(existing_tid_list))
 
 
-    if stat_dir:
-        used_datasets_df = pd.DataFrame(used_datasets)
-        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    save_used_datasets(used_datasets, stat_dir)
     if existing_tid_list_file:
         with open(existing_tid_list_file, "w") as f:
             f.write("\n".join(existing_tid_list))
@@ -694,7 +733,7 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
             existing_tid_list = [ele.strip() for ele in tmp_list]
 
     # storing the tiels without agreement
-    tiles_with_no_agreement = []
+    tiles_with_no_agreement = load_no_agreement_tiles(existing_tid_list_file)
     used_datasets = []
 
     # Parallel Computing in Tile level!
@@ -733,18 +772,17 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
         # populate tiles_with_no_agreement, used_datasets_unique and used_datasets based on the results
         for future in as_completed(futures):
             ok, tile_id, ud = future.result()
-            if not ok: tiles_with_no_agreement.append(tile_id)
-            else:
-                existing_tid_list.append(tile_id)
+            if not ok:
+                tiles_with_no_agreement.append(tile_id)
+                save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)
+            existing_tid_list.append(tile_id)
             if ud: used_datasets.append(ud)
-            if existing_tid_list_file and len(existing_tid_list) % 10 == 0:
+            if existing_tid_list_file:
                 with open(existing_tid_list_file, "w") as f:
                     f.write("\n".join(existing_tid_list))
 
 
-    if stat_dir:
-        used_datasets_df = pd.DataFrame(used_datasets)
-        used_datasets_df.to_csv(os.path.join(stat_dir, "dataset_used.csv"))
+    save_used_datasets(used_datasets, stat_dir)
     if existing_tid_list_file:
         with open(existing_tid_list_file, "w") as f:
             f.write("\n".join(existing_tid_list))

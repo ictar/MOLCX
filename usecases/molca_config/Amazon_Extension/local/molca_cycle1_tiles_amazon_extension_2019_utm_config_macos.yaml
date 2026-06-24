@@ -4,7 +4,7 @@ base:
   dst_crs_epsg: 4326
   num_workers: 5
   parallel_method: "tiles_utm"
-  ignore_eds: []
+  ignore_eds: ["Copernicus_LCFM_LCM-10"]
   log_level: "debug"
   binary_ds:
     [
@@ -43,31 +43,34 @@ molca:
   use_match_gpkg: true
   handle_number_of_tiles:
     [
-      "18MYS",
-      "23LRF",
-      "23LNE",
-      "24MVV",
       "24KUE",
-      "20MQB",
       "22KCB",
-      "23MKN",
-      "22MHB",
-      "20LRP",
-      "22MCT",
-      "21LTJ",
-      "23MKS",
-      "21MWV",
-      "22LBK",
-      "20NQG",
-      "22LGJ",
+      "18MYS",
       "19LEL",
       "20KPF",
-      "22MHT",
-      "23KPQ",
-      "20MRB",
       "20KQF",
+      "20LRP",
+      "20MQB",
+      "20MRB",
+      "20NQG",
+      "20NQJ",
       "21KWB",
+      "21LTJ",
       "21LZE",
+      "21MWV",
+      "22LBK",
+      "22LGJ",
+      "22MCT",
+      "22MHB",
+      "22MHT",
+      "22NEG",
+      "23KPQ",
+      "23LNE",
+      "23LRF",
+      "23MKN",
+      "23MKS",
+      "23MLU",
+      "24MVV",
     ]
   export_molca_dir_name: "Tiffs"
   skip_existing: true

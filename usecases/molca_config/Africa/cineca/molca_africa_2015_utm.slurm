@@ -2,7 +2,7 @@
 #SBATCH --job-name=molca_historical_africa_2015_utm_grass_python_job
 #SBATCH --output=job_%J.out # default slurm-<jobid>.out
 #SBATCH --error=job_%J.err # default slurm-<jobid>.out
-#SBATCH --time=3:00:00 # up to 24h
+#SBATCH --time=10:00:00 # up to 24h
 #SBATCH --account=IscrC_HSIGFM_0
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
@@ -11,29 +11,31 @@
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 
+# activate conda environment
+CONDA_PATH=$(conda info --base)
+source "$CONDA_PATH/etc/profile.d/conda.sh"
+conda activate grass_env
+export PYTHONPATH=$PYTHONPATH:$HOME/scripts/MOLCX
+
 # set basic environment
 export MOLCX_REGION=Africa
 export MOLCX_REGION_LOWER=${MOLCX_REGION,,}
 export MOLCX_YEAR=2015
 
 # set GRASS environment
-export GRASS_HOME=$HOME/local/grass
-#export PATH=$GRASS_HOME/bin:$PATH
 export GISDBASE=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/GRASS_database
 export LOCATION_NAME=MOLCA_Historical_${MOLCX_REGION}_${MOLCX_YEAR}_UTM_GRASS
 export MAPSET=PERMANENT
 
 export SINGULARITY_HOME=$WORK
-export SINGULARITY_TMPDIR="/qxu00001/userexternal/qxu00001/tmp_singularity/"
+export SINGULARITY_TMPDIR=$HOME/tmp_singularity/
 export MOLCX_SCRIPT_HOME=$HOME/scripts/MOLCX
 export MOLCX_RESULT_DIR=$WORK/qxu00001/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/${MOLCX_REGION}_${MOLCX_YEAR}_UTM
 export MOLCX_VALSAMPLES_DIR=$HOME/Phase1/validation/samples
 
-module load python gcc/12.2.0
-# check gcc and python version
-gcc --version
+
 python --version
 # make sure the output dir exists
 mkdir -p $MOLCX_RESULT_DIR
-cd $GRASS_HOME/bin
-./grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml
+
+grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  --config_paths  $MOLCX_SCRIPT_HOME/usecases/preprocessing_steps.yaml $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml

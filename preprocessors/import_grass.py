@@ -4,7 +4,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 from pathlib import Path
 
 import grass.script as gs
-from utils.raster_grass import safe_import_tif_to_grass
+from utils.raster_grass import safe_import_tif_to_grass, RasterEmptyError
         
 from preprocessors.decorator import register_preprocessing_step
 
@@ -30,12 +30,16 @@ def import_grass(ins, **params):
         elif isinstance(region, dict):
             gs.run_command("g.region", **region)
         #import data 
-        #it is necessary to use exception pass here because in some cases raster is empty (only nan values). This happens for GHS raster and GSW because sometimes they show only class of interest with valid number and all the other classes with nan. Therefore we can fix this by creating new raster with 0 (which is value for other classes)
+        # it is necessary to use exception pass here because in some cases raster is empty (only nan values). This happens for GHS raster and GSW because sometimes they show only class of interest with valid number and all the other classes with nan. Therefore we can fix this by creating new raster with 0 (which is value for other classes)
         try:
             # Note that we need the default resolution of importe map is "estimated". In order to make sure the imported map has the same resolution of the region, we should set the "resolution" to "region"
             safe_import_tif_to_grass(inp, outp, band, overwrite=True, extent='region', resolution="region")
-        except:
-            gs.run_command("r.mapcalc", expression=outp+"=0", overwrite=True)
+        except RasterEmptyError as re:
+            print(f"[DEBUG] Raster {inp} has no valid overlap with region. Filling with NULL. (Detail: {re})")
+            gs.run_command("r.mapcalc", expression=f'"{outp}" = null()', overwrite=True)
+        except Exception as e:
+            print(f"[DEBUG] safe_import_tif_to_grass failed with error: {e}. Falling back to outp=0.")
+            gs.run_command("r.mapcalc", expression=f'"{outp}" = 0', overwrite=True)
             
         # FIX in 20260504: Some tile has different lengeds (e.g., TerraClass), therefore, we need to harmonize them.
         if reclassify_params is not None:
@@ -46,7 +50,7 @@ def import_grass(ins, **params):
             print(f"[DEBUG] Reclassify {outp} using {recls_file}")
             gs.run_command("r.reclass", input=outp, output=outp+"_recl", rules=recls_file, overwrite=True)
             # Now outp+"_recl" is a reclassified map, but in grass, it is not a real map. generate a copy with r.mapcalc
-            gs.run_command("r.mapcalc", expression=outp+"="+outp+"_recl", overwrite=True)
+            gs.run_command("r.mapcalc", expression=f'"{outp}" = "{outp}_recl"', overwrite=True)
             gs.run_command("g.remove", flags="f", type="raster", pattern=outp+"_recl")
             # Now outp is a real map.
         # FIX in 20260430: some values are treated as NoData in some maps (e.g., FROM_GLC 2015) but they don't set the meta based on these values. This will cause problem in later processing like mosaic. 

@@ -4,7 +4,7 @@ base:
   dst_crs_epsg: 4326
   num_workers: 5
   parallel_method: "tiles_utm"
-  ignore_eds: []
+  ignore_eds: ["Copernicus_LCFM_LCM-10"]
   log_level: "debug"
   binary_ds:
     [
@@ -43,19 +43,22 @@ molca:
   use_match_gpkg: true
   handle_number_of_tiles:
     [
-      "42WXT",
-      "45WVS",
-      "43VCH",
-      "42VXN",
       "45WVR",
-      "44VNQ",
-      "44VNN",
+      "41WPR",
       "42WXU",
+      "44WPA",
+      "44VNQ",
       "42WXS",
       "45XVB",
+      "42WXT",
+      "43VCH",
+      "45WVS",
+      "44VNN",
+      "42VXN",
+      "42WWD",
     ]
   export_molca_dir_name: "Tiffs"
-  skip_existing: false
+  skip_existing: true
   existing_tid_list_file: "/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCA/Siberia_2019_UTM/existing_tid_list.txt"
   skip: false
 reference_ds:

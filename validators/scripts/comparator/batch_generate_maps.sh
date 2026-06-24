@@ -2,7 +2,7 @@
 
 # Configuration
 # Base directory to scan for comparison results
-BASE_SCAN_DIR="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing"
+BASE_SCAN_DIR="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/Cycle1_processing/MOLCA"
 # Use absolute path to the generator script
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON_SCRIPT="$SCRIPT_DIR/generate_folium_map.py"
