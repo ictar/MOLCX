@@ -33,5 +33,9 @@ for MOLCX_YEAR in "${MOLCX_YEARS[@]}"; do
     echo "   - Sample GPKG: $SAMPLE_GPKG_PATH"
     echo "   - Layer:       $SAMPLE_GPKG_LAYER"
 
+    # overall evaluate
+    python $MOLCX_SCRIPT_HOME/validators/stats.py --map_type molca --map_dir $MOLCX_RESULT_DIR/Tiffs --map_pattern "MOLCA_*.tif" --out $MOLCX_RESULT_DIR/Stats/overall --run_landscape_metrics
+
+    # evaludate based on the sample points and the raster results
     python $MOLCX_SCRIPT_HOME/validators/error_matrix.py --region $MOLCX_REGION --legend $MOLCA_LEGEND_PATH --phase 2 --raster_dir $MOLCX_RESULT_DIR/Tiffs --sample_gpkg_path $SAMPLE_GPKG_PATH --sample_gpkg_layer "$SAMPLE_GPKG_LAYER" --out $MOLCX_RESULT_DIR/Validation
 done

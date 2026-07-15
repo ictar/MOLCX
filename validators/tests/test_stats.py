@@ -1,7 +1,7 @@
 import pytest
 import numpy as np
 import pandas as pd
-from stats import _compute_pixel_area, compute_class_area
+from stats import _compute_pixel_area, compute_class_area, compute_landscape_ecology_metrics
 import rasterio
 from rasterio.transform import from_origin
 
@@ -84,3 +84,61 @@ def test_compute_class_area(tmp_path):
     assert stats[1]['pixels'] == 2
     assert stats[1]['area_m2'] == 200
     assert stats[1]['area_ha'] == 0.02
+
+def test_compute_landscape_ecology_metrics(tmp_path):
+    # Create a mock raster with some patterns
+    # Shape 4x4
+    # Nodata is 255
+    res = 10 # 100m2 per pixel -> 0.01 ha per pixel
+    transform = from_origin(0, 0, res, res)
+    raster_path = tmp_path / "test_landscape.tif"
+    
+    # 4x4 data:
+    # 1 1 255 2
+    # 1 1 255 2
+    # 255 255 3 3
+    # 255 255 3 3
+    data = np.array([
+        [1,   1,   255, 2],
+        [1,   1,   255, 2],
+        [255, 255, 3,   3],
+        [255, 255, 3,   3]
+    ], dtype='uint8')
+    
+    with rasterio.open(
+        raster_path, 'w',
+        driver='GTiff',
+        height=4, width=4,
+        count=1, dtype='uint8',
+        crs='EPSG:3857', # projected
+        transform=transform,
+        nodata=255
+    ) as dst:
+        dst.write(data, 1)
+        
+    code2label = {1: 'Forest', 2: 'Water', 3: 'Cropland'}
+    metrics = compute_landscape_ecology_metrics(str(raster_path), code2label)
+    
+    assert metrics['total_valid_pixels'] == 10
+    assert metrics['total_area_ha'] == pytest.approx(0.10)
+    
+    # Check Forest (1)
+    assert metrics['class_Forest_NP'] == 1
+    assert metrics['class_Forest_MPS_ha'] == pytest.approx(0.04)
+    assert metrics['class_Forest_PD'] == pytest.approx((1 / 0.10) * 100.0) # 1000
+    assert metrics['class_Forest_LPI'] == pytest.approx((0.04 / 0.10) * 100.0) # 40.0
+    
+    # Check Water (2)
+    assert metrics['class_Water_NP'] == 1
+    assert metrics['class_Water_MPS_ha'] == pytest.approx(0.02)
+    assert metrics['class_Water_LPI'] == pytest.approx((0.02 / 0.10) * 100.0) # 20.0
+    
+    # Check Cropland (3)
+    assert metrics['class_Cropland_NP'] == 1
+    assert metrics['class_Cropland_MPS_ha'] == pytest.approx(0.04)
+    
+    # Check diversity
+    # p = [0.4, 0.2, 0.4]
+    expected_shdi = - (0.4 * np.log(0.4) + 0.2 * np.log(0.2) + 0.4 * np.log(0.4))
+    assert metrics['SHDI'] == pytest.approx(expected_shdi)
+

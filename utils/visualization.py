@@ -156,3 +156,54 @@ def plot_classified_map(data, src, ax, title, code2label=None, code2color=None, 
             
         if legend_patches:
             ax.legend(handles=legend_patches, **default_legend_kwargs)
+
+
+def plot_tile_metric_distribution(gdf, column, title, out_path):
+    """
+    plot choropleth map of tile-level metric and overlay contextily basemap.
+    
+    Args:
+        gdf (geopandas.GeoDataFrame): geo-dataframe containing tile geometry boundaries (EPSG:4326) and metric data.
+        column (str): metric column name to be plotted.
+        title (str): image title.
+        out_path (str/Path): image save path.
+    """
+    import contextily as ctx
+    from matplotlib import pyplot as plt
+    
+    # convert to Web Mercator projection (EPSG:3857) to match contextily basemap
+    gdf_3857 = gdf.to_crs(epsg=3857)
+    
+    fig, ax = plt.subplots(figsize=(12, 10))
+    
+    # select colormap according to the feature of the column
+    cmap = "viridis"
+    if "nodata" in column.lower():
+        cmap = "OrRd"
+    elif "valid" in column.lower():
+        cmap = "YlGn"
+        
+    gdf_3857.plot(
+        column=column,
+        cmap=cmap,
+        legend=True,
+        legend_kwds={'label': title, 'orientation': 'vertical'},
+        alpha=0.75,
+        edgecolor='black',
+        linewidth=0.5,
+        ax=ax
+    )
+    
+    # add basemap
+    try:
+        ctx.add_basemap(ax, source=ctx.providers.Esri.WorldImagery)
+    except Exception as e:
+        print(f"Warning: failed to add basemap for {column}: {e}")
+        
+    ax.set_title(title, fontsize=14, fontweight='bold', pad=15)
+    ax.axis('off')
+    
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"Saved distribution plot to {out_path}")

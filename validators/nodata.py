@@ -363,10 +363,12 @@ def main():
                         help="List of thresholds to evaluate")
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     parser.add_argument("--also_plot", action='store_true', default=True, help="Whether to also generate spatial maps for each label pattern")
+    parser.add_argument("--only_plot", action='store_true', default=False, help="If True, only generate plots from existing CSV/GPKG results (skip analysis)")
 
     args = parser.parse_args()
 
-    batch_process_directory(args.raster_dir, args.out, args.tid_pattern, args.tids, args.label_file_pattern)
+    if not args.only_plot:
+        batch_process_directory(args.raster_dir, args.out, args.tid_pattern, args.tids, args.label_file_pattern)
     if args.also_plot:
         df_nodadta = gpd.read_file(args.out / 'nodata_spatial_analysis.gpkg')
         for pattern in df_nodadta['label_pattern'].unique():

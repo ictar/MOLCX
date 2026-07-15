@@ -26,12 +26,12 @@ DASHBOARD_TEMPLATE = """
         :root {
             --sidebar-width: 320px;
             --primary-color: #2563eb;
-            --bg-dark: #0f172a;
-            --bg-sidebar: #1e293b;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --border-color: #334155;
-            --hover-bg: #334155;
+            --bg-dark: #f8fafc;
+            --bg-sidebar: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-color: #e2e8f0;
+            --hover-bg: #f1f5f9;
             --active-bg: #2563eb;
         }
 
@@ -85,17 +85,19 @@ DASHBOARD_TEMPLATE = """
         .search-input {
             width: 100%;
             padding: 10px 14px;
-            background: #0f172a;
+            background: #f8fafc;
             border: 1px solid var(--border-color);
             border-radius: 8px;
-            color: white;
+            color: var(--text-main);
             font-size: 0.875rem;
             outline: none;
+            transition: all 0.2s;
         }
 
         .search-input:focus {
+            background: #ffffff;
             border-color: var(--primary-color);
-            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
         }
 
         .map-list {
@@ -121,7 +123,8 @@ DASHBOARD_TEMPLATE = """
 
         .map-item.active {
             background-color: var(--active-bg);
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
         }
 
         .map-item .region {
@@ -136,20 +139,20 @@ DASHBOARD_TEMPLATE = """
             letter-spacing: 0.05em;
             padding: 2px 8px;
             border-radius: 20px;
-            background: rgba(255, 255, 255, 0.1);
-            color: var(--text-main);
+            background: #f1f5f9;
+            color: var(--text-muted);
         }
 
         .map-item .year.static {
-            background: rgba(34, 197, 94, 0.2);
-            color: #4ade80;
-            border: 1px solid rgba(34, 197, 94, 0.3);
+            background: #dcfce7;
+            color: #15803d;
+            border: 1px solid #bbf7d0;
         }
 
         .map-item .year.historical {
-            background: rgba(245, 158, 11, 0.2);
-            color: #fbbf24;
-            border: 1px solid rgba(245, 158, 11, 0.3);
+            background: #fef3c7;
+            color: #b45309;
+            border: 1px solid #fde68a;
         }
 
         .map-item .path {
@@ -170,14 +173,30 @@ DASHBOARD_TEMPLATE = """
             margin-bottom: 4px;
         }
         
+        .map-item.active .region {
+            color: #ffffff;
+        }
+
         .map-item.active .year {
-            background: rgba(255, 255, 255, 0.25);
-            color: white;
-            border-color: rgba(255, 255, 255, 0.4);
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .map-item.active .year.static {
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.3);
+        }
+
+        .map-item.active .year.historical {
+            background: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.3);
         }
 
         .map-item.active .path {
-            color: rgba(255, 255, 255, 0.8);
+            color: rgba(255, 255, 255, 0.7);
             opacity: 0.9;
         }
 
@@ -185,7 +204,7 @@ DASHBOARD_TEMPLATE = """
         main {
             flex: 1;
             position: relative;
-            background: #000;
+            background: #f8fafc;
             display: flex;
             flex-direction: column;
         }
@@ -215,9 +234,10 @@ DASHBOARD_TEMPLATE = """
             font-size: 0.75rem;
             color: var(--text-muted);
             font-family: monospace;
-            background: rgba(255,255,255,0.05);
+            background: #f1f5f9;
             padding: 4px 8px;
             border-radius: 4px;
+            border: 1px solid #e2e8f0;
         }
 
         iframe {
@@ -244,7 +264,7 @@ DASHBOARD_TEMPLATE = """
             right: 24px;
             width: 24px;
             height: 24px;
-            border: 3px solid rgba(255,255,255,0.1);
+            border: 3px solid rgba(0, 0, 0, 0.05);
             border-top: 3px solid var(--primary-color);
             border-radius: 50%;
             animation: spin 1s linear infinite;
@@ -255,8 +275,8 @@ DASHBOARD_TEMPLATE = """
         /* Scrollbar */
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
-        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
     </style>
 </head>
 <body>
