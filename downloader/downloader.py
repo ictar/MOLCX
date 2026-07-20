@@ -93,14 +93,21 @@ class BatchDownloader:
                     continue
                 # schedule the download task
                 downloader = self.factory.create_downloader(row)
-                def add_to_duplicate(future):
-                    save_path = future.result()
-                    if row['type'].upper() == DTYPE_URL:  
-                        if save_path is None:
+                def add_to_duplicate(future, row=row):
+                    try:
+                        save_path = future.result()
+                    except Exception as e:
+                        print(f"Download task raised for {row['url']}: {e}")
+                        fail_downloaded.add(row["url"])
+                        return
+                    if save_path is None:
+                        # URL_UNARCHIVE returns None on success, so only plain URL rows
+                        # can treat a missing path as a failure
+                        if row['type'].upper() == DTYPE_URL:
                             fail_downloaded.add(row["url"])
-                            return
-                        else:
-                            duplicate_download_urls[row["url"]]=(row, save_path) 
+                        return
+                    if row['type'].upper() == DTYPE_URL:
+                        duplicate_download_urls[row["url"]]=(row, save_path)
                         
                 future = executor.submit(downloader.download, row, dest_dir)
                 all_task.append(future)

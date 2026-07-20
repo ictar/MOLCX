@@ -25,6 +25,8 @@ from config import consts
 GEE_CLEAN_AFTER_DOWNLOAD = bool(os.environ.get('MOLCAP_GEE_CLEAN_AFTER_DOWNLOAD', True))
 GEE_POLL_INTERVAL = int(os.environ.get('GEE_POLL_INTERVAL', 60))
 CHUNK_SIZE = int(os.environ.get("MOLCAP_DOWNLOAD_CHUNK_SIZE", 8192))
+DOWNLOAD_MAX_RETRIES = int(os.environ.get("MOLCAP_DOWNLOAD_MAX_RETRIES", 8))
+DOWNLOAD_TIMEOUT = int(os.environ.get("MOLCAP_DOWNLOAD_TIMEOUT", 60))
 GEE_TILE_SIZE = int(os.environ.get('GEE_TILE_SIZE', 5))
 
 class DatasetDownloader(ABC):
@@ -71,36 +73,62 @@ class URLDownloader(DatasetDownloader):
             dest_dir (str): dir that holds the file
         """
         save_path = ""
-        try:        
-            url = info['url']
+        url = info.get('url', '')
+        try:
             # extract the file name from the URL and set the local save path
             file_name = self.get_filename_from_resp(url, info)
             save_path = os.path.join(dest_dir, file_name)
             # check if the file already exists
-            if not os.path.exists(save_path):
-                print(f"Downloading {file_name} to {save_path}...")
-                for i in range(3):
-                    headers = self._get_headers(info)
-                    response = requests.get(url, headers=headers, stream=True)
-                    if response.status_code == 200:
-                        with open(save_path, 'wb') as f:
-                            for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
-                                f.write(chunk)
-                        print(f"Download complete: {file_name}")
-                        break
-                    elif response.status_code == 404:
-                        print("Data does not exist: {url}")
-                        return
-                    elif i == 2: # last try
-                        response.raise_for_status()
-                    print(f"#{i} Get {response.status_code}, retry")
-                    time.sleep(i**2)
-            else:
+            if os.path.exists(save_path):
                 print(f"File {file_name} already exists. Skipping download.")
-                
-            return save_path
+                return save_path
+
+            part_path = save_path + ".part"
+            print(f"Downloading {file_name} to {save_path}...")
+            for i in range(DOWNLOAD_MAX_RETRIES):
+                headers = self._get_headers(info)
+                # resume from whatever a previous attempt managed to write
+                offset = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+                if offset:
+                    headers['Range'] = f'bytes={offset}-'
+                try:
+                    response = requests.get(url, headers=headers, stream=True, timeout=DOWNLOAD_TIMEOUT)
+                    if response.status_code == 404:
+                        print(f"Data does not exist: {url}")
+                        return
+                    if offset and response.status_code == 200:
+                        # server ignored Range and restarted the body: drop the stale bytes
+                        offset = 0
+                    elif response.status_code not in (200, 206):
+                        if i == DOWNLOAD_MAX_RETRIES - 1:
+                            response.raise_for_status()
+                        print(f"#{i} Get {response.status_code}, retry")
+                        time.sleep(2 ** i)
+                        continue
+
+                    total = response.headers.get('Content-Length')
+                    total = int(total) + offset if total else None
+                    with open(part_path, 'ab' if offset else 'wb') as f:
+                        for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
+                            f.write(chunk)
+
+                    got = os.path.getsize(part_path)
+                    if total and got < total:
+                        raise IOError(f"incomplete: {got} of {total} bytes")
+
+                    os.replace(part_path, save_path)
+                    print(f"Download complete: {file_name}")
+                    return save_path
+                except (requests.exceptions.RequestException, IOError) as e:
+                    # connection dropped mid-stream; .part is kept so the next try resumes
+                    done = os.path.getsize(part_path) if os.path.exists(part_path) else 0
+                    if i == DOWNLOAD_MAX_RETRIES - 1:
+                        raise
+                    print(f"#{i} {type(e).__name__}: {e}. Resuming from {done} bytes...")
+                    time.sleep(2 ** i)
         except Exception as e:
             print(f"Failed to download {url}. Error: {e}")
+            # keep the .part file: a later run resumes instead of starting over
             if save_path and os.path.exists(save_path):
                 os.remove(save_path)
                 print(f"Partial file removed: {save_path}")
@@ -166,20 +194,29 @@ class URLUnArchiveDownloader(URLDownloader):
          print(f"Total {len(intersecting_tifs)} TIFs have been extracted to {dest_dir} with {total_coverage:.2f}% coverage")
          if len(intersecting_tifs) == 0:
              print(f"[WARNING] No intersecting tifs in {src_dir}!!!! Please check!!!!")
+         return len(intersecting_tifs)
     
      def _download_from_url(self, info: dict, dest_dir: str) -> str:
          return super().download(info, dest_dir)
          
      def download(self, info: dict, dest_dir: str) -> str:
         save_path = super().download(info, dest_dir)
+        if save_path is None:
+            print(f"No archive downloaded for {info.get('url')}, nothing to extract.")
+            return None
         # unarhive
         unarchive_dir = self._unarchive(save_path)
         if unarchive_dir is None: return None
         # filter those useful
         dest_dir = os.path.dirname(save_path)
-        self._filter(unarchive_dir, dest_dir, info['aoi'])
-        # clean
-        shutil.rmtree(unarchive_dir)
+        n_kept = self._filter(unarchive_dir, dest_dir, info['aoi'])
+        # clean only when the filter actually salvaged tiles; otherwise keep the
+        # extracted data so a 0-match (e.g. wrong AOI) is recoverable without re-download
+        if n_kept:
+            shutil.rmtree(unarchive_dir)
+        else:
+            print(f"[KEEP] 0 tiles matched AOI; leaving {unarchive_dir} in place for inspection. "
+                  f"Check the AOI/tile grid before re-running.")
         #os.remove(save_path) #command to debug
         return None
         

@@ -332,3 +332,5 @@ validator/*_report/
 
 # ignore all files with .DS_Store
 .DS_Store
+# Downloader runtime artifact (per-run failure log)
+fail_downloaded.json
