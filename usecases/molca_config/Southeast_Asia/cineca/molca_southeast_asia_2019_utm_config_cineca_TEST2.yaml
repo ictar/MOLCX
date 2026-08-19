@@ -23,7 +23,7 @@ output:
   matcher_gpkg_name: "molcx_southeast_asia_2019_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  s2_grid_path: "/leonardo_work/IscrC_HSIGFM/xtan0001/ESA_CCI_HRLC_Phase2/CCI_regions/Sentinel-2_UTM_Tiling_Grid_Southeast_Asia_Historical_within.gpkg"
+  s2_grid_path: "/leonardo_work/IscrC_HSIGFM/xtan0001/ESA_CCI_HRLC_Phase2/CCI_regions/Sentinel-2_UTM_Tiling_Grid_Southeast_Asia_Historical_land_within.gpkg"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "Tile_ID"
