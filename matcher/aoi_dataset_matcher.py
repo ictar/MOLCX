@@ -60,7 +60,7 @@ def check_intersection(dir, coord_range, region_crs=consts.DEFAULT_CRS):
     for root, dirs, files in os.walk(dir):
         for file in files:
             # FIX in 20241226: filename like '._n41_55_2010lc030.tif' not recognized as a supported file format
-            if file.endswith('.tif') and not file.startswith('.'):
+            if file.lower().endswith('.tif') and not file.startswith('.'):
                 tif_path = os.path.join(root, file)
                 tif_bbox, tif_crs = get_tif_bounding_box(tif_path)
                 

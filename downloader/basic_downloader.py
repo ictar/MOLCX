@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 import ast
 import requests
 import json
+import uuid
 import ee
 from pyproj import CRS
 import shutil
@@ -17,6 +18,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaIoBaseDownload
 from google.oauth2 import service_account
+from google.oauth2.credentials import Credentials
 
 from utils.unarchive import extract_archive
 from matcher.aoi_dataset_matcher import check_intersection
@@ -24,6 +26,11 @@ from config import consts
 
 GEE_CLEAN_AFTER_DOWNLOAD = bool(os.environ.get('MOLCAP_GEE_CLEAN_AFTER_DOWNLOAD', True))
 GEE_POLL_INTERVAL = int(os.environ.get('GEE_POLL_INTERVAL', 60))
+# GCP project the authenticated user account is registered for Earth Engine
+# under. ee.Initialize() defaults to the legacy no-project mode, which 403s
+# with "Not signed up for Earth Engine or project is not registered" even for
+# an EE-enabled account if no project is passed explicitly.
+GEE_OAUTH_PROJECT = os.environ.get('MOLCAP_GEE_OAUTH_PROJECT', 'ee-xiaoo-01')
 CHUNK_SIZE = int(os.environ.get("MOLCAP_DOWNLOAD_CHUNK_SIZE", 8192))
 DOWNLOAD_MAX_RETRIES = int(os.environ.get("MOLCAP_DOWNLOAD_MAX_RETRIES", 8))
 DOWNLOAD_TIMEOUT = int(os.environ.get("MOLCAP_DOWNLOAD_TIMEOUT", 60))
@@ -50,19 +57,22 @@ class URLDownloader(DatasetDownloader):
         return headers
         
     def get_filename_from_resp(self, url, info):
-        # Extract filename from the Content-Disposition header if available
+        # Extract filename from the Content-Disposition header if available.
+        # Some hosts (e.g. Huawei OBS presigned URLs) bind the HTTP method into the
+        # signature, so a HEAD request against a GET-only signed URL 403s even though
+        # the actual download would succeed — fall back to the URL basename instead
+        # of raising, since that's already our fallback for the no-header case anyway.
         headers = self._get_headers(info)
-        response = requests.head(url, headers=headers)
-        response.raise_for_status()
-        content_disposition = response.headers.get('Content-Disposition')
-        #print(f"[DEBUG] get filename using headers: {headers} result: {response.status_code} | {response.headers}")
-        if content_disposition:
-            # Split the header to find the part containing 'filename='
-            if 'filename=' in content_disposition:
-                filename = content_disposition.split('filename=')[-1].strip('";')
-                return filename
-        
-        # Fallback: if no filename in headers, extract from the URL itself
+        try:
+            response = requests.head(url, headers=headers)
+            response.raise_for_status()
+            content_disposition = response.headers.get('Content-Disposition')
+            if content_disposition and 'filename=' in content_disposition:
+                return content_disposition.split('filename=')[-1].strip('";')
+        except requests.exceptions.RequestException as e:
+            print(f"[WARN] HEAD request failed for {url} ({e}); falling back to URL basename for filename.")
+
+        # Fallback: if no filename in headers (or HEAD itself failed), extract from the URL itself
         return os.path.basename(urlparse(url).path)
 
     def download(self, info:dict, dest_dir: str) -> str:
@@ -168,10 +178,18 @@ class URLUnArchiveDownloader(URLDownloader):
          if os.path.exists(unarchive_dir):
             print(f"{fpath} has already been extracted into {unarchive_dir}")
          else:
+            # extract into a temp dir and rename into place only once fully done,
+            # so a run killed mid-extraction (e.g. login-node CPU-time limit) never
+            # leaves a partial unarchive_dir that a later run mistakes for complete
+            tmp_dir = unarchive_dir + ".part"
+            if os.path.exists(tmp_dir):
+                shutil.rmtree(tmp_dir)
             print(f"Extract {fpath} into {unarchive_dir}...")
-            if not extract_archive(fpath, unarchive_dir):
+            if not extract_archive(fpath, tmp_dir):
                 print(f"Fail to extract {fpath} into {unarchive_dir}")
+                shutil.rmtree(tmp_dir, ignore_errors=True)
                 return None
+            os.rename(tmp_dir, unarchive_dir)
          return unarchive_dir
      
      def _filter(self, src_dir, dest_dir, bboxstr):
@@ -258,15 +276,74 @@ class FTPDownloader(DatasetDownloader):
         return save_path
     
 class GEEDownloader(DatasetDownloader):
+    # Service accounts have no Google Drive storage quota of their own (Drive
+    # quota is tied to file ownership, not grantable via folder-sharing), so
+    # Export.image.toDrive always fails for a bare service account. Passing
+    # key_path="oauth" (or leaving it empty) uses a real user's persisted
+    # OAuth credentials instead — run `ee.Authenticate(scopes=[...])` once
+    # (see downloads/SEA/DATASET_DOWNLOAD_INSTRUCTIONS.md's GEE section) to
+    # populate ~/.config/earthengine/credentials before using this mode.
+    OAUTH_SENTINEL = 'oauth'
+
     def __init__(self, key_path):
         super().__init__()
-        self.g_key_path = key_path # path of authentication file (json file)
+        self.g_key_path = key_path # path of authentication file (json file), or "oauth"/empty for user OAuth
         self.drive_service = None
-        
+
         self.init_google_service()
-        
+
     def init_google_service(self):
-        """Authenticate and initialize the Google service like Earth Engine using service account credential"""
+        """Authenticate and initialize the Google service like Earth Engine, using
+        either a service account key file or a persisted user OAuth credential."""
+        use_oauth = not self.g_key_path or self.g_key_path.strip().lower() == self.OAUTH_SENTINEL
+
+        if use_oauth:
+            # earthengine-api only ever reads ONE persisted token, hardcoded
+            # to ~/.config/earthengine/credentials via os.path.expanduser
+            # (ee.oauth.get_credentials_path() has no override hook). To run
+            # under a *different Google account* (not just a different GCP
+            # project under the same account -- concurrent-task limits
+            # turned out to be per-account, so multiple projects under one
+            # account don't add real capacity), run this whole process with
+            # a different HOME env var pointing at a separate
+            # <home>/.config/earthengine/credentials -- expanduser resolves
+            # against HOME, so this gives full isolation between accounts
+            # with zero shared state between concurrent processes. Set HOME
+            # at process launch (see downloads/SEA/Dynamic World/watchdog.sh's
+            # optional 4th arg), not here.
+            #
+            # An earlier approach (MOLCAP_GEE_CREDENTIALS_FILE, copying an
+            # alternate file over the live credentials path before each
+            # init) was removed 2026-07-26 after it accidentally overwrote
+            # account 1's live credentials during manual testing -- copying
+            # into a *shared* path is inherently unsafe if anything else
+            # might be reading that same path concurrently. Don't reintroduce
+            # that pattern; use HOME-per-process instead.
+
+            # 'persistent' loads the token saved by `ee.Authenticate()` from
+            # ~/.config/earthengine/credentials. project= is required even for
+            # a properly EE-registered account — without it ee.Initialize()
+            # defaults to the legacy no-project mode and 403s.
+            ee.Initialize(credentials='persistent', project=GEE_OAUTH_PROJECT)
+            print(f'GEE Initialized (user OAuth, project={GEE_OAUTH_PROJECT}).')
+
+            # Reuse the token ee.Authenticate() saved — it must have been
+            # requested with both the earthengine and drive scopes, e.g.:
+            #   ee.Authenticate(scopes=[
+            #       'https://www.googleapis.com/auth/earthengine',
+            #       'https://www.googleapis.com/auth/drive'])
+            import ee.oauth as ee_oauth
+            creds_args = ee_oauth.get_credentials_arguments()
+            if 'https://www.googleapis.com/auth/drive' not in creds_args.get('scopes', []):
+                raise RuntimeError(
+                    "The persisted EE OAuth token doesn't include the Drive scope. "
+                    "Re-run ee.Authenticate(scopes=['https://www.googleapis.com/auth/earthengine', "
+                    "'https://www.googleapis.com/auth/drive']) and copy the refreshed "
+                    "credentials file to this machine."
+                )
+            CREDENTIALS = Credentials(token=None, **creds_args)
+            self.drive_service = build('drive', 'v3', credentials=CREDENTIALS)
+            return
 
         # For google earth engine
         # obtain the email of service account from authentication file
@@ -275,7 +352,7 @@ class GEEDownloader(DatasetDownloader):
         credentials = ee.ServiceAccountCredentials(service_account_email, self.g_key_path)
         # initialize the Earth Engine API
         ee.Initialize(credentials)
-        print('GEE Initialized.')
+        print('GEE Initialized (service account).')
 
         # For google drive
         SCOPES = ['https://www.googleapis.com/auth/drive']
@@ -424,17 +501,39 @@ class GEEDownloader(DatasetDownloader):
             aoi = ee.Geometry.Polygon(coords=info['aoi'], proj=ee.Projection(consts.DEFAULT_CRS))
             gee_collection_extract_method = info['gee_collection_extract_method'].upper()
             scale = info['scale']
-            file_name = "_".join(dataset_name.split('/')) + f"_{year}.tif"
+            # optional tile suffix so a large AOI split into multiple CSV rows
+            # (e.g. by longitude slice, to keep each export within Drive's free
+            # space) produces distinct output files instead of overwriting
+            # each other / short-circuiting on the "already exists" check
+            _tile_id = info.get('tile_id')
+            tile_suffix = f"_{_tile_id}" if isinstance(_tile_id, str) and _tile_id else ""
+            file_name = "_".join(dataset_name.split('/')) + f"_{year}{tile_suffix}.tif"
             output_path = os.path.join(dest_dir, file_name)
-            
+            # Sentinel marker for a tile/year with zero source images in GEE
+            # (a real coverage gap, e.g. Dynamic World missing a tile for a
+            # given year -- confirmed 2026-07-27 via a direct ds.size()
+            # check against GEE, not a filter bug). Without this, every rerun
+            # re-attempts the same permanently-empty tile forever, tying up
+            # a worker thread each time and looking like a stall.
+            empty_marker_path = output_path + ".empty"
+
             # check if the file already exists
-            if not os.path.exists(output_path):
+            if os.path.exists(empty_marker_path):
+                print(f"File {output_path} has no source images (see {empty_marker_path}). Skipping.")
+            elif not os.path.exists(output_path):
                 # get the dataset from GEE
                 if not ee.data._credentials or self.drive_service is None:
                     self.init_google_service()
                 ds = ee.ImageCollection(dataset_name).filterBounds(aoi).filter(ee.Filter.calendarRange(year, year, 'year'))
-                print(f"Number of images:", ds.size().getInfo())
-                
+                num_images = ds.size().getInfo()
+                print(f"Number of images:", num_images)
+
+                if num_images == 0:
+                    Path(empty_marker_path).touch()
+                    print(f"No source images for {file_name} (tile/year has no coverage in {dataset_name}). "
+                          f"Wrote {empty_marker_path} so future runs skip it.")
+                    return None
+
                 if "bands" in info: # get selected bands
                     ds = ds.select(info['bands'])
                 # Print to check image id and bands
@@ -457,10 +556,16 @@ class GEEDownloader(DatasetDownloader):
                 projection = compo_img.projection().getInfo()
                     
                 # create the folder if not exist
-                folder_name = f"MOLCAP_Dataset/{int(time.time())}"
+                # uuid4, not int(time.time()) -- under concurrent workers (see
+                # MOLCAP_MAX_WORKERS), two threads finishing within the same
+                # second used to collide on this folder name: one thread's
+                # post-download cleanup would delete the folder the other
+                # thread was still downloading from, surfacing as a
+                # "Google Drive folder not found" task failure.
+                folder_name = f"MOLCAP_Dataset/{uuid.uuid4()}"
                 #self.make_sure_gdf_exist(folder_name)
                 # export image to Google Drive
-                fileNamePrefix = f'{info["map_name"]}_{info["region"]}_{info["map_year"]}'
+                fileNamePrefix = f'{info["map_name"]}_{info["region"]}_{info["map_year"]}{tile_suffix}'
                 #print(f"AOI Projection: {aoi.projection().getInfo()}\nImage Projection: {projection}\nExported Image Projection: {ds.double().projection().getInfo()}")
                 task = ee.batch.Export.image.toDrive(
                     image=compo_img,
@@ -474,11 +579,55 @@ class GEEDownloader(DatasetDownloader):
                 )
 
                 task.start()
-                
+
                 print(f"Download GEE datast {file_name} (CRS={projection['crs']}) to Google Drive with fileNamePrefix {fileNamePrefix}, task started...")
-                while task.active():
+                # task.active() calls the EE API on every poll -- under a
+                # multi-hour run this can hit an expired OAuth access token.
+                # google-auth normally auto-refreshes it, but if that silently
+                # fails/hangs (observed 2026-07-25: worker threads stopped
+                # progressing after a few hours, no exception raised, same
+                # handful of tiles re-logged as "Waiting..." indefinitely,
+                # thread count stayed elevated -- consistent with threads
+                # stuck blocked in task.active() rather than crashing), a
+                # bare `while task.active()` has no way to notice or recover.
+                # Two safety nets, since a genuinely hung (not raising)
+                # task.active() call can't be interrupted from outside a
+                # thread in Python: (1) re-init credentials after repeated
+                # *raised* poll errors, and (2) give up on this one tile past
+                # a wall-clock deadline so a single stuck poll doesn't starve
+                # the rest of the CSV forever -- the tile just gets marked
+                # failed and picked up on the next run of the CSV.
+                consecutive_poll_errors = 0
+                MAX_CONSECUTIVE_POLL_ERRORS = 5
+                POLL_DEADLINE_SECONDS = int(os.environ.get('MOLCAP_GEE_POLL_DEADLINE', 3 * 3600))
+                poll_start = time.time()
+                gave_up = False
+                while True:
+                    elapsed = time.time() - poll_start
+                    if elapsed > POLL_DEADLINE_SECONDS:
+                        print(f"[WARN] Giving up on fileNamePrefix {fileNamePrefix} after "
+                              f"{elapsed/3600:.1f}h without completion (deadline "
+                              f"{POLL_DEADLINE_SECONDS/3600:.1f}h) -- will be retried on next run.")
+                        gave_up = True
+                        break
+                    try:
+                        if not task.active():
+                            break
+                        consecutive_poll_errors = 0
+                    except Exception as poll_err:
+                        consecutive_poll_errors += 1
+                        print(f"[WARN] task.active() failed ({consecutive_poll_errors}/{MAX_CONSECUTIVE_POLL_ERRORS}) "
+                              f"for fileNamePrefix {fileNamePrefix}: {poll_err}")
+                        if consecutive_poll_errors >= MAX_CONSECUTIVE_POLL_ERRORS:
+                            print(f"[WARN] Re-initializing GEE credentials after repeated poll failures "
+                                  f"(fileNamePrefix {fileNamePrefix}).")
+                            self.init_google_service()
+                            consecutive_poll_errors = 0
                     print(f"Waiting for the export task (fileNamePrefix {fileNamePrefix}) to complete...")
                     time.sleep(GEE_POLL_INTERVAL)
+
+                if gave_up:
+                    return None
 
                 task_status = task.status()
                 print(f"Download GEE datast {file_name} to Google Drive with fileNamePrefix {fileNamePrefix}, task completed (status={task_status}). Now begin to download to local")

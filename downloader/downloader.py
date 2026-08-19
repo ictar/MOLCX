@@ -3,6 +3,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 import pandas as pd
 import ast
 import shutil
+import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from utils.path import make_sure_dir_exist
 from basic_downloader import *
@@ -74,9 +75,68 @@ class BatchDownloader:
             
     def download_by_csv(self, csv_file: str, base_dest_dir: str, dest_dir_generator) -> None:
         make_sure_dir_exist(base_dest_dir)
+        # url -> (row, save_path), populated once the FIRST download for that url completes
         duplicate_download_urls = {}
+        # url -> Lock. Rows sharing a url serialize on this lock so a second (or third...)
+        # row for the same url waits for the in-flight download instead of racing to start
+        # its own — the previous dict-only check raced under ThreadPoolExecutor concurrency
+        # (e.g. GLC_FCS30D's 8 years all sharing 6 band-zips): by the time a later row checked
+        # the dict, the first download was often still in-flight, so the dict looked empty
+        # and every row re-downloaded independently.
+        url_locks = {}
+        url_locks_guard = threading.Lock()  # protects creation of per-url locks above
         fail_downloaded = set()
-        
+
+        def get_url_lock(url):
+            with url_locks_guard:
+                if url not in url_locks:
+                    url_locks[url] = threading.Lock()
+                return url_locks[url]
+
+        def process_row(row, dest_dir):
+            row_type = row['type'].upper()
+            dedup_eligible = row_type in (DTYPE_URL, DTYPE_GLC_FCS30D)
+            url = row['url']
+            lock = get_url_lock(url) if dedup_eligible else None
+
+            if lock:
+                lock.acquire()
+            try:
+                if dedup_eligible and url in duplicate_download_urls:
+                    source_path = duplicate_download_urls[url][-1]
+                    print(f"We have {url} which already downloaded and saved to {source_path}. Copy to {dest_dir} avoid duplicating downloading.")
+                    dest_path = os.path.join(dest_dir, os.path.basename(source_path))
+                    shutil.copyfile(source_path, dest_path)
+                    if row_type == DTYPE_GLC_FCS30D:
+                        # the zip is copied in, but extract/year-filter/AOI-filter still need to
+                        # run for this row's own dest_dir since that part is per-year
+                        row = dict(row)
+                        row['_prefetched_zip'] = dest_path
+                        downloader = self.factory.create_downloader(row)
+                        downloader.download(row, dest_dir)
+                    return
+
+                downloader = self.factory.create_downloader(row)
+                try:
+                    save_path = downloader.download(row, dest_dir)
+                except Exception as e:
+                    print(f"Download task raised for {url}: {e}")
+                    fail_downloaded.add(url)
+                    return
+
+                if save_path is None:
+                    # URL_UNARCHIVE returns None on success, so only plain URL rows
+                    # can treat a missing path as a failure
+                    if row_type == DTYPE_URL:
+                        fail_downloaded.add(url)
+                    return
+
+                if dedup_eligible:
+                    duplicate_download_urls[url] = (row, save_path)
+            finally:
+                if lock:
+                    lock.release()
+
         all_task = []
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
             for row in self.load_dataset_from_csv(csv_file):
@@ -84,37 +144,11 @@ class BatchDownloader:
                 # copy the csv file to the dest_dir if this file does not exist
                 if not os.path.exists(os.path.join(dest_dir, os.path.basename(csv_file))):
                     shutil.copyfile(csv_file, os.path.join(dest_dir, os.path.basename(csv_file)))
-                if row['type'].upper() == DTYPE_URL and row['url'] in duplicate_download_urls:
-                    # to avoid duplicate
-                    source_path = duplicate_download_urls[row['url']][-1]
-                    print(f"We have {row['url']} which already downloaded and saved to {source_path}. Copy to {dest_dir} avoid duplicating downloading.")
-                    dest_path = os.path.join(dest_dir, os.path.basename(source_path))
-                    shutil.copyfile(source_path, dest_path)
-                    continue
-                # schedule the download task
-                downloader = self.factory.create_downloader(row)
-                def add_to_duplicate(future, row=row):
-                    try:
-                        save_path = future.result()
-                    except Exception as e:
-                        print(f"Download task raised for {row['url']}: {e}")
-                        fail_downloaded.add(row["url"])
-                        return
-                    if save_path is None:
-                        # URL_UNARCHIVE returns None on success, so only plain URL rows
-                        # can treat a missing path as a failure
-                        if row['type'].upper() == DTYPE_URL:
-                            fail_downloaded.add(row["url"])
-                        return
-                    if row['type'].upper() == DTYPE_URL:
-                        duplicate_download_urls[row["url"]]=(row, save_path)
-                        
-                future = executor.submit(downloader.download, row, dest_dir)
+                future = executor.submit(process_row, row, dest_dir)
                 all_task.append(future)
-                future.add_done_callback(add_to_duplicate)
-        
+
             # wait all thread to be done
-            wait(all_task) 
+            wait(all_task)
         
         if fail_downloaded: print(f"Fail downloaded urls based on csv file {csv_file}\n", "\n".join(fail_downloaded))
         return {csv_file: list(fail_downloaded)}

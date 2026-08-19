@@ -1,4 +1,5 @@
 earthengine_api==1.2.0
+boto3==1.43.51
 geopandas==1.0.1
 #grass==0.1.2
 numpy==2.0.1

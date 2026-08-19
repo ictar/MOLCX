@@ -16,7 +16,7 @@ def tif_file_iter(dir, exclude_parent_folder_prefixes=['.', '_']):
         for fname in files:
             #if filenames end with .tif perform following
             # FIX 20241228: handle error "._N35_15_2020LC030_n35_15_2020lc030.tif' not recognized as a supported file format."
-            if fname.endswith(".tif") and not fname.startswith('._'):
+            if fname.lower().endswith(".tif") and not fname.startswith('._'):
                 #get path to the tile
                 raster_path=os.path.join(dir, fname)
                 #open raster tile with rasterio by passing the path
@@ -34,7 +34,7 @@ def list_tif_files(dir):
         #for get filenames
         for fname in files:
             #if filenames end with .tif perform following
-            if not fname.startswith('.') and fname.endswith(".tif"):
+            if not fname.startswith('.') and fname.lower().endswith(".tif"):
                 #get path to the tile
                 fpath=os.path.join(dir, fname)
                 res.append(fpath)

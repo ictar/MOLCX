@@ -7,7 +7,9 @@ from basic_downloader import URLUnArchiveDownloader, DatasetDownloader
 # Downloader for GLC_FCS30D
 class GLCFCS30DDownloader(URLUnArchiveDownloader):
     def download(self, info: dict, dest_dir: str) -> str:
-        save_path = self._download_from_url(info, dest_dir)
+        # a prior row already downloaded (and this row's caller already copied in) the
+        # same band-zip; skip the network fetch and just extract/filter this row's copy
+        save_path = info.get('_prefetched_zip') or self._download_from_url(info, dest_dir)
         if save_path is None:
             print(f"No downloaded for {info}!!!")
             return None
@@ -19,14 +21,14 @@ class GLCFCS30DDownloader(URLUnArchiveDownloader):
         for root, dirs, files in os.walk(unarchive_dir):
             for file in files:
                 if not file.startswith(prefix):
-                    os.remove(os.path.join(root, file))                
+                    os.remove(os.path.join(root, file))
         # filter those useful
         dest_dir = os.path.dirname(save_path)
         self._filter(unarchive_dir, dest_dir, info['aoi'])
         # clean
         shutil.rmtree(unarchive_dir)
         #os.remove(save_path) #command to debug
-        return None
+        return save_path
     
     
 # TOTEST CopernicusCDSE OData downloader
