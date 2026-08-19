@@ -12,7 +12,9 @@
 #SBATCH --mail-user=xiaotan.scu@gmail.com
 
 # activate conda environment
-CONDA_PATH=$(conda info --base)
+# Source the conda hook by absolute path: conda is not on PATH on a compute node
+# (it is not added to the shell profile), so `conda info --base` would fail here.
+CONDA_PATH="${CONDA_PATH:-$HOME/miniforge3}"
 source "$CONDA_PATH/etc/profile.d/conda.sh"
 conda activate grass_env
 export PYTHONPATH=$PYTHONPATH:$HOME/MOLCX
@@ -21,6 +23,10 @@ export PYTHONPATH=$PYTHONPATH:$HOME/MOLCX
 export MOLCX_REGION=Southeast_Asia
 export MOLCX_REGION_LOWER=${MOLCX_REGION,,}
 export MOLCX_YEAR=2019
+
+# $WORK comes from the login profile, which a batch job does not source -- set a default
+# so GISDBASE and the result dir never resolve to /xtan0001/... at the filesystem root.
+export WORK="${WORK:-/leonardo_work/IscrC_HSIGFM}"
 
 # set GRASS environment
 export GISDBASE=$WORK/xtan0001/ESA_CCI_HRLC_Phase2/GRASS_database
