@@ -26,17 +26,42 @@ Folder Structure:
 
 ### Using conda
 
+The environment is named **`grass_env`** — every `.slurm` script under `usecases/*_config/`
+does `conda activate grass_env`, so use that name unless you also edit the job scripts.
+
 ```sh
-conda create -n molcx_env -c conda-forge grass gdal python=3.11.7 -y
-conda activate molcx_env
+conda create -n grass_env -c conda-forge grass gdal python=3.11 -y
+conda activate grass_env
 # check versions
 grass --version
 python --version
 python -c "from osgeo import gdal; print('GDAL Version:', gdal.__version__)"
 
 # install requirements
-pip install -r requirements.txt --force-reinstall --no-cache-dir
+pip install -r requirements.txt --no-cache-dir
 ```
+
+### On CINECA Leonardo
+
+There is no system conda or GRASS module, so install a user-local conda first:
+
+```sh
+curl -fsSL -o /tmp/miniforge.sh https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+bash /tmp/miniforge.sh -b -p $HOME/miniforge3
+source $HOME/miniforge3/etc/profile.d/conda.sh
+```
+
+Then create `grass_env` as above. The GRASS *location* a job runs in must already exist —
+create it once per region/year before the first `sbatch`:
+
+```sh
+export GISDBASE=$WORK/$USER/ESA_CCI_HRLC_Phase2/GRASS_database
+grass -e -c EPSG:4326 $GISDBASE/MOLCA_Historical_<Region>_<Year>_UTM_GRASS
+```
+
+`GISDBASE`, `LOCATION_NAME` and `MAPSET` must all be exported before running
+`usecases/molca_cycle1_tiles.py` — the per-tile workers read them from the environment
+(`utils/raster_grass.py`), so `grass ... --exec` alone is not enough.
 
 ## Download
 Mutiple Downloaders are implementaion

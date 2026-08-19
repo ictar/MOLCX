@@ -44,6 +44,12 @@ preprocessing_steps:
       params: { setnull: [0] }
     - name: "tile_to_region"
     - name: "reclassify"
+  WorldCereal_temporarycrops:
+    # 0/100 binary crop mask; 255 marks unprocessed tiles and must not become Non_Cropland.
+    - name: "import_grass"
+      params: { setnull: [255] }
+    - name: "tile_to_region"
+    - name: "reclassify"
   TreeCanopyCover:
     - name: "import_grass"
       params: { setnull: [0] }
