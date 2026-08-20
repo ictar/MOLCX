@@ -2,18 +2,32 @@
 set -e  # Stop immediately if an error occurs to prevent a chain reaction.
 
 # ================= Configuration Area =================
-# List all the years you want to run here, separated by spaces.
-# Each year waits for the previous one to finish successfully (afterok).
+# Years to submit, in order. Each waits for the previous to finish successfully (afterok).
 #
-# 2019 is already produced. 2010 leads here: it is the strongest historical epoch
-# (3 multi-class maps) and the one to regenerate once GUF arrives.
+# ALL RUNNABLE EPOCHS ARE COMPLETE (2026-08-20):
+#   2000  job 53212864  1h23  1,426 tiles
+#   2010  job 53194584  1h02  1,424 tiles
+#   2015  job 53212862  0h50  1,430 tiles
+#   2019  job 53031733  6h24  1,434 tiles
+#   2024  job 53212863  2h49  1,438 tiles
+# Every output raster was verified readable (0 corrupt across 7,152 tiles). YEARS is
+# left EMPTY on purpose so re-running this script does nothing: re-submitting a finished
+# epoch would rebuild it from scratch unless you keep its existing_tid_list.txt, and the
+# outputs are final.
 #
-# 1990, 1995 and 2005 are deliberately EXCLUDED. MOLCA needs at least two multi-class
-# maps to agree (molcx/molca.py: `if N < 2: continue`), and those epochs have only one
-# (GLC_FCS30D) -- their other inputs are binary masks (GSW, FNF, GHS_BU_LDS), which
-# refine an agreed class but never form the quorum. Running them would burn hours and
-# write no tiles. Add them only if another multi-class product is sourced for those years.
-YEARS=(2015 2024 2000)
+# TO REGENERATE ONE EPOCH (the GUF case for 2010):
+#   1. put the new rasters in <data>/Southeast_Asia/<epoch>/<DATASET>_<year>/
+#   2. move the old output dir aside:
+#        mv .../MOLCA/Southeast_Asia_2010_UTM{,.pre_guf}
+#   3. YEARS=(2010) here, then ./submit_historical_gen_workflow.sh
+#   Note GUF is a BINARY built-up mask: it refines the Built-up class but cannot change
+#   the no-agreement share, which needs >=2 MULTI-CLASS maps (molcx/molca.py `if N < 2`).
+#
+# 1990, 1995 and 2005 are permanently EXCLUDED, not pending. Each carries exactly one
+# multi-class product (GLC_FCS30D); the rest are binary masks, which refine an agreed
+# class but never form the quorum. They would run for hours and write no tiles. They
+# become viable only if a second multi-class product is ever sourced for those years.
+YEARS=()
 # ===========================================
 
 # Initialize a variable to store the "ID of the previous assignment".
