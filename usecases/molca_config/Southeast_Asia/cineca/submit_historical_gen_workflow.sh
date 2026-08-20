@@ -13,7 +13,7 @@ set -e  # Stop immediately if an error occurs to prevent a chain reaction.
 # (GLC_FCS30D) -- their other inputs are binary masks (GSW, FNF, GHS_BU_LDS), which
 # refine an agreed class but never form the quorum. Running them would burn hours and
 # write no tiles. Add them only if another multi-class product is sourced for those years.
-YEARS=(2010 2015 2024 2000)
+YEARS=(2015 2024 2000)
 # ===========================================
 
 # Initialize a variable to store the "ID of the previous assignment".

@@ -74,28 +74,37 @@ clip_one() {
     # "Computed -srcwin ... falls partially outside source raster extent" and then
     # allocates a 600001 x 492001 output, which is both enormous and pointless. The
     # intersection keeps the output no larger than the source.
+    # Intersect in the RASTER's own CRS. The AOI is given in EPSG:4326, but sources are
+    # not all geographic -- GHS_BU_LDS is EPSG:3857 -- and comparing degrees against
+    # metres yields an empty or nonsense window.
     win=$(python - "$f" "$MINX" "$MINY" "$MAXX" "$MAXY" <<'PY'
 import sys, rasterio
+from rasterio.warp import transform_bounds
 f, minx, miny, maxx, maxy = sys.argv[1], *map(float, sys.argv[2:6])
 with rasterio.open(f) as s:
     b = s.bounds
+    epsg = s.crs.to_epsg() if s.crs else 4326
+if epsg != 4326:
+    minx, miny, maxx, maxy = transform_bounds("EPSG:4326", s.crs, minx, miny, maxx, maxy)
 w, e = max(minx, b.left), min(maxx, b.right)
 sth, n = max(miny, b.bottom), min(maxy, b.top)
 # no overlap -> emit nothing, caller treats it as "outside AOI"
 if w < e and sth < n:
-    print(f"{w} {n} {e} {sth}")
+    print(f"{w} {n} {e} {sth} {epsg}")
 PY
 )
-
     if [ -z "$win" ]; then
         echo "  outside AOI, skipped: $base"
         return 0
     fi
+    # last field is the CRS the window is expressed in
+    local WIN_SRS="EPSG:${win##* }"
+    win="${win% *}"
 
     # Stage to a .part.tif, not .part: gdal_translate infers the output driver from the
     # extension, and a bare ".part" gives "Output driver not found".
     # -projwin is minx maxy maxx miny (upper-left, lower-right).
-    if gdal_translate -q -of GTiff -projwin $win -projwin_srs EPSG:4326 \
+    if gdal_translate -q -of GTiff -projwin $win -projwin_srs "$WIN_SRS" \
         -co COMPRESS=DEFLATE -co TILED=YES -co BIGTIFF=IF_SAFER \
         "$f" "$out.part.tif" && [ -s "$out.part.tif" ]; then
         mv "$out.part.tif" "$out"
