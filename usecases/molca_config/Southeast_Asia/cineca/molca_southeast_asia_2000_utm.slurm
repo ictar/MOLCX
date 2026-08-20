@@ -1,0 +1,46 @@
+#!/bin/bash
+#SBATCH --job-name=molca_hist_sea_2000
+#SBATCH --output=job_%J.out # default slurm-<jobid>.out
+#SBATCH --error=job_%J.err # default slurm-<jobid>.out
+#SBATCH --time=23:00:00 # up to 24h
+#SBATCH --account=IscrC_HSIGFM_0
+#SBATCH --nodes=1 # 1 node
+#SBATCH --partition=dcgp_usr_prod
+#SBATCH --ntasks-per-node=1 # up to 36 tasks per node
+#SBATCH --cpus-per-task=48        # keep in sync with base.num_workers in the config
+#SBATCH --mail-type=END,FAIL
+#SBATCH --mail-user=xiaotan.scu@gmail.com
+
+# activate conda environment
+# Source the conda hook by absolute path: conda is not on PATH on a compute node
+# (it is not added to the shell profile), so `conda info --base` would fail here.
+CONDA_PATH="${CONDA_PATH:-$HOME/miniforge3}"
+source "$CONDA_PATH/etc/profile.d/conda.sh"
+conda activate grass_env
+export PYTHONPATH=$PYTHONPATH:$HOME/MOLCX
+
+# set basic environment
+export MOLCX_REGION=Southeast_Asia
+export MOLCX_REGION_LOWER=${MOLCX_REGION,,}
+export MOLCX_YEAR=2000
+
+# $WORK comes from the login profile, which a batch job does not source -- set a default
+# so GISDBASE and the result dir never resolve to /xtan0001/... at the filesystem root.
+export WORK="${WORK:-/leonardo_work/IscrC_HSIGFM}"
+
+# set GRASS environment
+export GISDBASE=$WORK/xtan0001/ESA_CCI_HRLC_Phase2/GRASS_database
+export LOCATION_NAME=MOLCA_Historical_${MOLCX_REGION}_${MOLCX_YEAR}_UTM_GRASS
+export MAPSET=PERMANENT
+
+export SINGULARITY_HOME=$WORK
+export SINGULARITY_TMPDIR=$HOME/tmp_singularity/
+export MOLCX_SCRIPT_HOME=$HOME/MOLCX
+export MOLCX_RESULT_DIR=$WORK/xtan0001/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/${MOLCX_REGION}_${MOLCX_YEAR}_UTM
+
+python --version
+# make sure the output dir exists
+mkdir -p $MOLCX_RESULT_DIR
+echo "Output dir: $MOLCX_RESULT_DIR"
+
+grass $GISDBASE/$LOCATION_NAME/$MAPSET --exec python $MOLCX_SCRIPT_HOME/usecases/molca_cycle1_tiles.py  --config_paths  $MOLCX_SCRIPT_HOME/usecases/preprocessing_steps.yaml $MOLCX_SCRIPT_HOME/usecases/molca_config/$MOLCX_REGION/cineca/molca_${MOLCX_REGION_LOWER}_${MOLCX_YEAR}_utm_config_cineca.yaml

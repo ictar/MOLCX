@@ -3,9 +3,17 @@ set -e  # Stop immediately if an error occurs to prevent a chain reaction.
 
 # ================= Configuration Area =================
 # List all the years you want to run here, separated by spaces.
-# 2019 is the first epoch produced; add 2015 2010 2005 2000 1995 1990 2024 as their
-# inputs are verified. Each year waits for the previous one to finish successfully.
-YEARS=(2019)
+# Each year waits for the previous one to finish successfully (afterok).
+#
+# 2019 is already produced. 2010 leads here: it is the strongest historical epoch
+# (3 multi-class maps) and the one to regenerate once GUF arrives.
+#
+# 1990, 1995 and 2005 are deliberately EXCLUDED. MOLCA needs at least two multi-class
+# maps to agree (molcx/molca.py: `if N < 2: continue`), and those epochs have only one
+# (GLC_FCS30D) -- their other inputs are binary masks (GSW, FNF, GHS_BU_LDS), which
+# refine an agreed class but never form the quorum. Running them would burn hours and
+# write no tiles. Add them only if another multi-class product is sourced for those years.
+YEARS=(2010 2015 2024 2000)
 # ===========================================
 
 # Initialize a variable to store the "ID of the previous assignment".
