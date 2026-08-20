@@ -1,0 +1,40 @@
+base:
+  region: PHILIPPINES
+  year: 2019
+  dst_crs_epsg: 4326
+  num_workers: 12
+  parallel_method: "tiles_utm"
+  ignore_eds: []
+  log_level: 'info'
+  # GUF is listed but not downloaded for SEA (DLR release is email-only). binary_ds is a
+  # type hint matched against the datasets actually found on disk, so an absent name is a
+  # no-op; GLAD/WorldCereal are appended because both are 0/100 cropland masks.
+  binary_ds: ['FNF', 'FNF4', 'GFC', 'GHS_BU_LDS', 'GHS_BU_R2023A', 'GHS_BU_S1', 'GISD30', 'GSW','GUF',  'GWL_FCS30D', 'TreeCanopyCover', 'WSF', 'GLAD_Annual_Cropland', 'WorldCereal_temporarycrops']
+  reclassified_rules_dir: "/leonardo/home/userexternal/xtan0001/MOLCX/molcx/harmonized_rec_rules"
+input:
+  base_dir: ""
+  # NOTE the doubled Southeast_Asia: repo `downloads` symlinks to the outer folder.
+  existing_products_dir: "/leonardo_work/IscrC_HSIGFM/xtan0001/MOLCA/Southeast_Asia/Southeast_Asia/2019"
+  molcx_legend_path: ""
+  tif_name_type: 'cci_tif_10m'
+output:
+  base_dir: "/leonardo_work/IscrC_HSIGFM/xtan0001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCA/Philippines_2019_UTM"
+  matcher_csv_name: "molcx_philippines_2019_s2_exist.csv"
+  matcher_gpkg_name: "molcx_philippines_2019_s2_exist.gpkg"
+  stat_dir_name: "Stats"
+matcher:
+  s2_grid_path: "/leonardo_work/IscrC_HSIGFM/xtan0001/ESA_CCI_HRLC_Phase2/CCI_regions/Sentinel-2_UTM_Tiling_Grid_Philippines_Static_land_within.gpkg"
+  geo_column_name: "geometry"
+  ref_column_name: "Existing_data_location"
+  clsfied_column_name: "Tile_ID"
+  mode: "s2_grid_reference_matcher"
+  skip: false
+molca:
+  use_match_gpkg: true
+  handle_number_of_tiles:  #['51PTS']
+  export_molca_dir_name: "Tiffs"
+  skip_existing: true
+  existing_tid_list_file: "/leonardo_work/IscrC_HSIGFM/xtan0001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCA/Philippines_2019_UTM/existing_tid_list.txt"
+  skip: false
+reference_ds:
+  - name: CCI_HRLC
