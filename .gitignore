@@ -334,3 +334,9 @@ validator/*_report/
 .DS_Store
 # Downloader runtime artifact (per-run failure log)
 fail_downloaded.json
+
+# SLURM job logs (job_<jobid>.out/.err) -- can reach hundreds of MB per run
+job_*.out
+job_*.err
+job_test_*.out
+job_test_*.err
