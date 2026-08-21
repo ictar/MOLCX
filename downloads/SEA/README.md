@@ -19,6 +19,21 @@ it needs. **Nothing in this folder is data** — rasters go to the data tree.
 - **How to download one** → that dataset's own `README.md`, listed below.
 
 
+## Where this folder lives
+
+There is **one copy**, in the repo at `MOLCX/downloads/SEA/`. The work filesystem points
+at it:
+
+    /leonardo_work/.../MOLCA/Southeast_Asia/SEA  ->  MOLCX/downloads/SEA   (symlink)
+
+So both paths reach the same files and nothing needs syncing. The reverse holds for the
+data: `MOLCX/downloads/Southeast_Asia`, `PH_Adm0_Country.shp` and
+`CCI_HRLC_data_collection` are symlinks *into* the work filesystem, and are gitignored —
+the rasters are 148 GB and never enter git.
+
+Net effect: **docs and download recipes are versioned, data is not**, and every path that
+existed before still resolves.
+
 ## Folder rule
 
 **Everything needed to download a dataset lives in that dataset's folder** — its links
