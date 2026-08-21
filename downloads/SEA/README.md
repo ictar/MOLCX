@@ -119,6 +119,14 @@ a machine with a browser (not the CINECA login node).
 4. Run the downloader with `-k ""` (or omit `-k`) — `GEEDownloader` in
    `downloader/basic_downloader.py` auto-detects OAuth mode.
 
+**The service-account key has been deleted (2026-08-21).** `legend-harmonization-bef585567274.json`
+(client `gee-downloader@legend-harmonization.iam.gserviceaccount.com`, key id
+`bef5855672740694a1e2ead9306f7c50fea0520e`) was removed from the data tree — it was
+referenced by nothing and could not have worked for exports anyway. **Revoke that key in
+the GCP console** if it has not been revoked already: deleting the file does not
+invalidate it, and it sat at mode 644 for a period, so a copy may exist elsewhere.
+Console → IAM & Admin → Service Accounts → that account → Keys.
+
 **A service account will not work.** It has no Drive storage quota of its own,
 so exports have nowhere to land. This is why OAuth against a real user account
 is the only supported path here.
