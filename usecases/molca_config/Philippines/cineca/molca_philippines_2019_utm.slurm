@@ -7,9 +7,10 @@
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
-#SBATCH --cpus-per-task=48        # max allowed here; memory is allocated per CPU
-                                  # (DefMemPerCPU=4400M) so 48 CPUs = 211 GB, the same
-                                  # allocation the successful 30m runs received.
+#SBATCH --cpus-per-task=48        # 48 CPUs = 211 GB here (memory is per-CPU,
+                                  # DefMemPerCPU=4400M). Measured peak is only 1.26 GB
+                                  # per worker, so 24 workers use ~30 GB -- the earlier
+                                  # OOM was login-node contention, not r.cross itself.
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=xiaotan.scu@gmail.com
 

@@ -2,7 +2,7 @@ base:
   region: PHILIPPINES
   year: 2019
   dst_crs_epsg: 4326
-  num_workers: 12
+  num_workers: 24
   parallel_method: "tiles_utm"
   ignore_eds: []
   log_level: 'info'
