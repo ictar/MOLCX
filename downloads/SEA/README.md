@@ -1,5 +1,15 @@
 # MOLCA Southeast Asia — download workspace
 
+> **Repo layout.** `downloads/SEA/` (this folder) is committed to git — the link CSVs,
+> legends, per-dataset READMEs and helper scripts, so anyone cloning can re-download the
+> collection. Its siblings are **symlinks to the work filesystem and are gitignored**:
+> `Southeast_Asia/` (148 GB of rasters), `PH_Adm0_Country.shp/` (199 MB) and
+> `CCI_HRLC_data_collection/`. Credentials that live in this folder (`*/.env`,
+> `*/credentials_account*`) are gitignored too; see `.env.example` at the repo root.
+> Paths are unchanged from before, so every config and script keeps working.
+
+
+
 One folder per dataset. Each folder holds its own `README.md` with the exact
 steps to download it, plus the links CSV, the legend, and any generator script
 it needs. **Nothing in this folder is data** — rasters go to the data tree.

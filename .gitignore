@@ -12,7 +12,7 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-downloads/
+# (downloads/ is now a real directory: SEA/ is committed, see rules below)
 eggs/
 .eggs/
 lib/
@@ -175,7 +175,6 @@ __pycache__/
 build/
 develop-eggs/
 dist/
-downloads/
 eggs/
 .eggs/
 lib/
@@ -342,8 +341,8 @@ job_test_*.out
 job_test_*.err
 
 # --- credentials: never commit ---
-# `downloads` is a SYMLINK, so git sees one entry and these rules cannot reach
-# inside it. They guard against a secret being copied into the repo proper.
+# downloads/ is a real directory now; downloads/SEA is committed. These patterns
+# guard against a secret ever being staged from anywhere in the repo.
 .env
 .env.local
 credentials_account*
@@ -351,3 +350,17 @@ credentials_account*
 .cdse_s3_credentials
 legend-harmonization-*.json
 !.env.example
+
+# --- downloads/: SEA docs are committed, everything else is not ---
+# These are symlinks to the work filesystem (rasters, 199MB shapefile, older
+# collection scaffolding). Git would otherwise store them as symlink entries.
+downloads/Southeast_Asia
+downloads/PH_Adm0_Country.shp
+downloads/CCI_HRLC_data_collection
+downloads/legend-harmonization-*.json
+downloads/.cdse_s3_credentials
+# credentials that live beside the dataset that uses them
+downloads/SEA/**/.env
+downloads/SEA/**/credentials_account*
+# bulky, re-downloadable USGS reference data (35 MB)
+downloads/SEA/FROM-GLC30/**/WRS2_*/
