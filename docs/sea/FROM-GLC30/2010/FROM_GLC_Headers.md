@@ -1,0 +1,17 @@
+headers = {
+    'Accept': '*/*',
+    'Accept-Language': 'en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7',
+    'Authorization': 'Bearer eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJ4aWFvbyIsImF1dGgiOiJST0xFX1JPTEVfR1VFU1QiLCJleHAiOjE3ODUzMzMwNjh9.wtNvwH76gFezcIOPvXsw1bCyyMra0WE_1bucdZUt7szFS3s0pfeDRScx7_P69BZAOqG7UvX2ME6vg9e_Wclm4w',
+    'Connection': 'keep-alive',
+    'Content-Type': 'application/json',
+    'Origin': 'https://data-starcloud.pcl.ac.cn',
+    'Referer': 'https://data-starcloud.pcl.ac.cn/iearthdata/map?id=4&r_id=4',
+    'Sec-Fetch-Dest': 'empty',
+    'Sec-Fetch-Mode': 'cors',
+    'Sec-Fetch-Site': 'same-origin',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36',
+    'sec-ch-ua': '"Not;A=Brand";v="8", "Chromium";v="150", "Google Chrome";v="150"',
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+    'Cookie': 'JSESSIONID=0685559DEA7DB8497C9A9C49FA9B335E',
+}

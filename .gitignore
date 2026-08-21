@@ -340,3 +340,14 @@ job_*.out
 job_*.err
 job_test_*.out
 job_test_*.err
+
+# --- credentials: never commit ---
+# `downloads` is a SYMLINK, so git sees one entry and these rules cannot reach
+# inside it. They guard against a secret being copied into the repo proper.
+.env
+.env.local
+credentials_account*
+*-credentials
+.cdse_s3_credentials
+legend-harmonization-*.json
+!.env.example
