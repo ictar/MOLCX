@@ -64,8 +64,19 @@ at the repo root for the variable names.
 
 ## Keeping the two copies in sync
 
+`downloads/SEA/` is the working copy beside the data; `docs/sea/` is the versioned one.
+After adding a dataset, regenerating a links CSV, or editing either side:
+
 ```sh
-rsync -a --exclude='credentials_account*' --exclude='.env' --exclude='*credentials*' \
-      --exclude='WRS2_ascending_0/' --exclude='WRS2_descending_0/' \
-      downloads/SEA/ docs/sea/
+./tools/sync_sea_docs.sh            # dry run -- shows what would change
+./tools/sync_sea_docs.sh --apply    # work tree -> repo
+./tools/sync_sea_docs.sh --check    # exit 1 if out of sync
+git add docs/sea && git commit
 ```
+
+It never copies credentials, rasters or archives, and it uses `rsync -u` so a file you
+edited directly in `docs/sea/` is not clobbered by an older copy in the work tree. If you
+genuinely want the work-tree version to win for one file, copy it by hand.
+
+`--check` is suitable for a pre-commit hook if you want the two kept honest
+automatically.
