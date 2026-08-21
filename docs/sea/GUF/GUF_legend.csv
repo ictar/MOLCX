@@ -1,0 +1,4 @@
+Class Code,Label,Description
+0,Non-built-up areas,Other
+255,Built-up areas,A region featuring man-made building structures with a vertical component
+128,NoData,-

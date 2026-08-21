@@ -1,0 +1,4 @@
+Class Code,Color code,Label,Description
+0,#ecebeb,Non-cropland,[-]
+100,#f096ff,Cropland,"Land used to grow annual and perennial herbaceous crops for human consumption, forage (including hay), or biofuel. Perennial woody crops, tall non-woody perennials, permanent pastures and shifting cultivation are excluded. Temporary fallow is included, up to a four-year limit. Land used for hay is included if regularly tilled and planted."
+255,#000000,No data,No data / small islands (unmapped)

@@ -1,0 +1,16 @@
+Class Code,Color code,Label,Description
+1,#000064,Water Bodies,"An area covered with water: sea, river, lake"
+2,#ff0000,Built-up,"Buildings, roads (paved), parking lots, etc."
+3,#a12977,Solar Panel,An area covered with panels that generate electricity from sunlight.
+4,#ffc1bf,Cropland,An agricultural land cultivated without flooding. Irrigated farmland is included in this category.
+5,#42d6ff,Single-crop Paddy Field,An area where paddy is cultivated one time per year (excluding mixed cropping systems)
+6,#0080ff,Multi-crop Paddy Field,An area where paddy is cultivated more than one time per year (excluding mixed cropping systems)
+7,#0096a0,Herbaceous Wetland,"An area covered with natural wetland vegetation, regardless of whether it is flooded (excluding woody plants or artificially planted vegetation)"
+8,#ffff00,Grassland,"An area covered with herbaceous plants: pastures, riverbanks, golf courses, soccer fields, etc."
+9,#80ff00,Deciduous Broad-leaved Forest (DBF),A broadleaf forest where all leaves are shed during unfavorable growing seasons.
+10,#56ac00,Evergreen Broad-leaved Forest (EBF),A broadleaf forest that does not have a period when all leaves are shed.
+11,#00ac56,Evergreen Needle-leaved Forest (ENF),A coniferous forest that does not have a period when all leaves are shed.
+12,#a1556b,Rubber Tree Plantation,An area covered with artificially planted rubber trees.
+13,#9c7ca0,Oil Palm Tree Plantation,An area covered with artificially planted oil palms.
+14,#013a24,Mangrove Forest,An area covered with woody plants that grow in the intertidal zone and brackish water areas.
+15,#806400,Bare,"An area where no vegetation grows, and rocks or soil are exposed, such as sandy areas."

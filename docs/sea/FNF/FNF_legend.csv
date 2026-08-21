@@ -1,0 +1,6 @@
+Class Code,Color code,Label,Description
+0,#000000,No data,Pixels not processed / outside observation.
+1,#00b200,Dense Forest,"Forest (>90% crown cover). ""Forest"" is tree covered land with an area larger than 0.5 ha and canopy cover over 10%."
+2,#83ef62,Non-dense Forest,Forest (10-90% crown cover).
+3,#ffff99,Non-forest,Other land not meeting the forest definition.
+4,#0000ff,Water,Water bodies.

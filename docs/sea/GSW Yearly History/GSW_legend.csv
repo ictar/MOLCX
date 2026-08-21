@@ -1,0 +1,5 @@
+Class Code,Label,Description
+0,No observations,-
+1,Not water,Other
+2,Seasonal water,Seasonal water surface is underwater for less than 12 months of the year
+3,Permanent water,Permanent water surface is underwater throughout the year

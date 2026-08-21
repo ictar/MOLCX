@@ -1,0 +1,11 @@
+Class Code,Label,Description
+10,Cultivated land,"Lands used for agriculture, horticulture, and gardens, including paddy fields, irrigated and dry farmland, vegetation and fruit gardens, etc."
+20,Forest,"Lands covered with trees, with vegetation cover over 30%, including deciduous and coniferous forests, and sparse woodland with cover 10 - 30%, etc."
+30,Grassland,"Lands covered by natural grass with cover over 10%, etc."
+40,Shrubland,"Lands covered with shrubs with cover over 30%, including deciduous and evergreen shrubs, and desert steppe with cover over 10%, etc."
+50,Wetland,"Lands covered with wetland plants and water bodies, including inland marsh, lake marsh, river floodplain wetland, forest/shrub wetland, peat bogs, mangrove, and salt marsh, etc."
+60,Water bodies,"Water bodies in the land area, including river, lake, reservoir, fish pond, etc."
+70,Tundra,"Lands covered by lichen, moss, hardy perennial herb and shrubs in the polar regions, including shrub tundra, herbaceous tundra, wet tundra and barren tundra, etc."
+80,Artificial surfaces,"Lands modified by human activities, including all kinds of habitation, industrial and mining area, transportation facilities, and interior urban green zones and water bodies, etc."
+90,Bareland,"Lands with vegetation cover lower than 10%, including desert, sandy fields, Gobi, bare rocks, saline and alkaline lands, etc."
+100,Permanent snow and ice,"Lands covered by permanent snow, glacier and ice cap."

@@ -1,24 +1,71 @@
-# SEA documentation — repo copy
+# SEA data collection — repo copy
 
-These are the versioned copies of the Southeast Asia dataset docs. The working set
-lives beside the data at `downloads/SEA/`, which is a **symlink to the work
-filesystem** — git sees the symlink as a single entry and cannot track, ignore or
-diff anything beneath it. That is why the docs are duplicated here.
+Everything needed to **re-download the Southeast Asia input datasets**, versioned here
+because the working copy lives at `downloads/SEA/`, a **symlink to the work filesystem**
+that git cannot see inside.
+
+## What is here
 
 | | |
 |---|---|
-| `MOLCA_SEA_datasets.md` | Tables 1–4: dataset provenance, temporal availability, download status, and every map-generation run with its findings |
+| `<Dataset>/*_download_links.csv` | **The actionable part** — every source URL for the SEA AOI, ready to feed to the downloader |
+| `<Dataset>/README.md` | What the dataset is, how to download it, and the gotchas that would otherwise cost repeated failed attempts |
+| `<Dataset>/*_legend.csv` / `.xlsx` | Class codes, needed to interpret or reclassify the rasters |
+| `<Dataset>/*.py`, `*.sh` | Link generators, resumable fetchers, repair scripts |
+| `MOLCA_SEA_datasets.md` | Tables 1–4: provenance, temporal availability, download status, and every map-generation run with its findings |
 | `README.md` | Index, plus the two shared auth mechanisms (GEE OAuth, `downloadResource` link minting) |
-| `<Dataset>/README.md` | Per-dataset: what it is, how to download it, and the gotchas that would otherwise cost repeated failed attempts |
+| `DOWNLOAD_MANIFEST.tsv` | Expected file count per dataset-epoch — check a download against this |
 
-**Keeping the two in sync.** After editing either side:
+## Downloading a dataset
+
+Most are a single command from the repo root:
 
 ```sh
-rsync -a --include='*/' --include='*.md' --exclude='*' downloads/SEA/ docs/sea/
+python3 downloader/downloader.py -f "docs/sea/<Dataset>/<name>_download_links.csv" -o downloads
 ```
 
-Data, link CSVs, legends and credentials deliberately stay on the work filesystem —
-only the markdown is versioned.
+Read that dataset's `README.md` first — several have constraints that will waste hours
+otherwise. The recurring ones:
 
-**No credentials here.** Secrets live in `~/.config/molcx/env` (mode 600); see
-`.env.example` at the repo root for the variable names.
+- **GLC_FCS30D** must be a batch job, not the login node: a 600 s CPU-time ulimit
+  silently kills long extractions partway through.
+- **LULC Annual v2** is the opposite — login node only, Azure Blob is blocked from
+  compute nodes.
+- **Dynamic World** and **FNF** need GEE OAuth. A service account will *not* work; it has
+  no Drive quota, so exports have nowhere to land.
+- **GUF** is email-only. The filled order form is in `GUF/`.
+- **LCM-10** has 51 objects with `aws-chunked` framing baked in upstream; re-downloading
+  does not help. `repair_aws_chunked.py` strips it.
+
+## Verify what you downloaded
+
+File counts alone are not enough — a truncated download keeps a valid TIFF header, opens
+cleanly, and only fails on a pixel read. 314 rasters in this collection were in exactly
+that state.
+
+```sh
+python tools/validate_rasters.py <tile_dir>          # window read, fast
+python tools/validate_rasters.py <tile_dir> --full   # every block, conclusive
+```
+
+Stronger still, where a per-file URL exists: compare the file size to the server's
+`Content-Length`. That is what caught a raster short by 159 KB of 185 MB that pixel reads
+had passed.
+
+## Credentials
+
+None are in this repo. They live in `~/.config/molcx/env` (mode 600); see `.env.example`
+at the repo root for the variable names.
+
+## Not included
+
+- The rasters themselves (146 GB) and `downloads/Southeast_Asia/`
+- `FROM-GLC30/WRS2_*` shapefiles (35 MB of re-downloadable USGS reference data)
+
+## Keeping the two copies in sync
+
+```sh
+rsync -a --exclude='credentials_account*' --exclude='.env' --exclude='*credentials*' \
+      --exclude='WRS2_ascending_0/' --exclude='WRS2_descending_0/' \
+      downloads/SEA/ docs/sea/
+```

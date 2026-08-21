@@ -1,0 +1,8 @@
+{
+"type": "FeatureCollection",
+"name": "sea_aoi_bounding_box",
+"crs": { "type": "name", "properties": { "name": "urn:ogc:def:crs:OGC:1.3:CRS84" } },
+"features": [
+{ "type": "Feature", "properties": { "MINX": 91.5, "MINY": -11.5, "MAXX": 141.5, "MAXY": 29.5, "CNTX": 116.5, "CNTY": 9.0, "AREA": 2050.0, "PERIM": 174.0, "HEIGHT": 41.0, "WIDTH": 50.0 }, "geometry": { "type": "Polygon", "coordinates": [ [ [ 91.5, -11.5 ], [ 141.5, -11.5 ], [ 141.5, 29.5 ], [ 91.5, 29.5 ], [ 91.5, -11.5 ] ] ] } }
+]
+}

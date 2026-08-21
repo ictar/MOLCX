@@ -1,0 +1,6 @@
+region,year,map_name,map_year,type,url,aoi,gee_collection_extract_method,scale
+Southeast_Asia,2005,FNF,2007,GEE,JAXA/ALOS/PALSAR/YEARLY/FNF,"[[[91.5,29.5],[141.5,29.5],[141.5,-11.5],[91.5,-11.5],[91.5,29.5]]]",MODE,25
+Southeast_Asia,2010,FNF,2010,GEE,JAXA/ALOS/PALSAR/YEARLY/FNF,"[[[91.5,29.5],[141.5,29.5],[141.5,-11.5],[91.5,-11.5],[91.5,29.5]]]",MODE,25
+Southeast_Asia,2015,FNF,2015,GEE,JAXA/ALOS/PALSAR/YEARLY/FNF,"[[[91.5,29.5],[141.5,29.5],[141.5,-11.5],[91.5,-11.5],[91.5,29.5]]]",MODE,25
+Southeast_Asia,2019,FNF4,2019,GEE,JAXA/ALOS/PALSAR/YEARLY/FNF4,"[[[91.5,29.5],[141.5,29.5],[141.5,-11.5],[91.5,-11.5],[91.5,29.5]]]",MODE,25
+Southeast_Asia,2024,FNF4,2020,GEE,JAXA/ALOS/PALSAR/YEARLY/FNF4,"[[[91.5,29.5],[141.5,29.5],[141.5,-11.5],[91.5,-11.5],[91.5,29.5]]]",MODE,25

@@ -1,0 +1,4 @@
+Class Code,Color code,Label,Description
+0,#cecece,No temporary crops,[-]
+100,#ff0000,Temporary crops (presence),"Land used for crops with a less-than-one-year growing cycle that must be newly sown or planted after harvest. Sugar cane, asparagus and cassava are included as temporary crops even though they stay in the field longer than a year. Perennial crops and (temporary) pastures are excluded. The class marks the occurrence of at least one temporary crop over the target year."
+255,#c25a5a,No data,[-]
