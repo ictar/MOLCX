@@ -21,7 +21,7 @@ Needs CDSE S3 credentials (below), then — **on the login node**, since
 `eodata.dataspace.copernicus.eu` is not reachable from compute nodes:
 
 ```bash
-source downloads/.cdse_s3_credentials
+set -a; . downloads/SEA/LCM-10/.env; set +a
 python3 downloader/downloader.py -f "downloads/SEA/LCM-10/Copernicus_LCFM_LCM-10_Southeast_Asia_download_links.csv" -o downloads
 ```
 
@@ -37,7 +37,7 @@ references two env vars:
 - `CDSE_S3_ACCESS_KEY`
 - `CDSE_S3_SECRET_KEY`
 
-Both are already set by `downloads/.cdse_s3_credentials` (gitignored). To make a
+Both live in `downloads/SEA/LCM-10/.env` beside this README (gitignored; see `.env.example`). To make a
 new pair, generate one at https://eodata-s3keysmanager.dataspace.copernicus.eu/
 with a free CDSE account — self-service and immediate, no per-dataset approval
 needed (unlike HRLULC).

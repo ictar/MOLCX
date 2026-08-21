@@ -18,6 +18,27 @@ it needs. **Nothing in this folder is data** — rasters go to the data tree.
   [`MOLCA_SEA_datasets.md`](MOLCA_SEA_datasets.md)
 - **How to download one** → that dataset's own `README.md`, listed below.
 
+
+## Folder rule
+
+**Everything needed to download a dataset lives in that dataset's folder** — its links
+CSV, legend, `.env` (plus a committed `.env.example`), any GEE credential files, and any
+script that only serves it. Nothing dataset-specific sits at this level.
+
+**This level holds only what spans the whole collection:**
+
+| | |
+|---|---|
+| `MOLCA_SEA_datasets.md` | Tables 1–4: provenance, availability, download status, generation runs |
+| `README.md` | This index and the two shared auth mechanisms |
+| `DOWNLOAD_MANIFEST.tsv` | Expected file count per dataset-epoch |
+| `sea_aoi_bounding_box.geojson` | The AOI every links CSV was generated against |
+| `run_locally_ee_oauth_setup.py` | GEE OAuth setup, shared by Dynamic World and FNF |
+
+Generic tooling that is not SEA-specific lives in the repo's `tools/` instead —
+`validate_rasters.py`, `parallel_fetch.sh`, `refetch_corrupt.sh`.
+
+
 ## AOI
 
 Bounding box: **lon 91.5–141.5°E, lat −11.5–29.5°N**. Every links CSV in this
