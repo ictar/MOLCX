@@ -111,6 +111,7 @@ Data lives in `downloads/Southeast_Asia/<epoch>/<DATASET>_<source_year>/`: the p
 | MOLCA historical HRLC30 | 2015 | 30 m | same | `.../MOLCA/Southeast_Asia_2015_UTM` |
 | MOLCA historical HRLC30 | 2024 | 30 m | same | `.../MOLCA/Southeast_Asia_2024_UTM` |
 | **MOLCA static HRLC10** | **2019** | **10 m** | **Philippines only** (114.278–126.605 E, 4.587–21.122 N) | `.../Static_products_processing/MOLCA/Philippines_2019_UTM` |
+| **MOLCOPA historical** | **2019** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2019_UTM` |
 
 **All five runnable epochs completed 2026-08-20, every output raster verified readable (0 corrupt across 7,152 tiles).**
 
@@ -149,6 +150,24 @@ The AOI is the **bounding box** of `PH_Adm0_Country.shp`, not its coastline — 
 Note the class shares differ from the SEA-wide 2019 figures (Water 68.8% here against 45.6%) purely because this is a different area: the Philippine tiles are far more maritime than the SEA average.
 
 Two CINECA specifics that cost submissions here: memory is allocated **per CPU** (`DefMemPerCPU=4400M`), so a large `--mem` request is rejected outright unless the CPU count matches it — 48 CPUs is the cap and yields 211 GB. And a 10 m tile is 10980² = 121 Mpx, **9× the 13.4 Mpx of a 30 m tile**, so per-tile cost is roughly an order of magnitude above the historical runs.
+
+### MOLCOPA, SEA 2019
+
+**Completed 2026-08-22 — SLURM job 53582543, 7 h 35 min, exit 0. All 1,445 tiles, 15,895 rasters, 23 GB.** Every one of the 11 output types is present for every tile (1,445 each), and there is no `no_agreement_tid_list.txt` — nothing was lost.
+
+MOLCOPA is the same pipeline as MOLCA over the same land-masked grid and the same 16 datasets; it differs in emitting **one raster per agreement threshold** rather than a single map: 9 thresholds plus `mcm_count` and the base map. Thresholds behave monotonically across the region (30-tile sample), which is the check that they are not silently duplicating each other:
+
+| Threshold | Classified |
+|---|---|
+| Majority_3_0 | 87.1% |
+| Majority_3_05 | 79.1% |
+| Majority_3_067 / MixOAMajor / N-1 | 74.8 / 74.8 / 74.3% |
+| Majority_3_08 | 72.0% |
+| Majority_3_09 / N | 64.2% |
+
+**Run at 24 workers, not 48 — this matters and cost two failed runs to learn.** At 48 the job died twice with `BrokenProcessPool`, both times after ~801 tiles and both times on tile `50MKE`, preceded by workers logging `Incomplete GRASS session: Variable 'LOCATION_NAME' not set`. It is neither a bad tile nor memory: `50MKE` completes on its own in 10 minutes on a compute node, and peak RSS across the whole job was 25 GB of the 211 GB allocated (~0.5 GB per worker). MOLCA tolerates 48 workers, but MOLCOPA evaluates 9 thresholds per tile and so holds each temporary GRASS session open far longer; 48 concurrent sessions collide. Halving to 24 fixed it outright — zero `BrokenProcessPool`, zero session errors, and the run passed straight through `50MKE`.
+
+Two dead ends recorded so they are not retried: the ~97 orphaned `*_Tile_*` locations in the GRASS database (22 GB) are debris from the abrupt exits rather than the cause — clearing them did not prevent the next failure. And a single-tile test of `50MKE` on a **login node** appears to fail, but only because of the 600 s CPU `ulimit` there; single-tile tests must be submitted to a compute node.
 
 ### Which epochs can produce a map at all
 
