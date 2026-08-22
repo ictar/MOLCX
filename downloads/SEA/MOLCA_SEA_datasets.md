@@ -112,6 +112,7 @@ Data lives in `downloads/Southeast_Asia/<epoch>/<DATASET>_<source_year>/`: the p
 | MOLCA historical HRLC30 | 2024 | 30 m | same | `.../MOLCA/Southeast_Asia_2024_UTM` |
 | **MOLCA static HRLC10** | **2019** | **10 m** | **Philippines only** (114.278–126.605 E, 4.587–21.122 N) | `.../Static_products_processing/MOLCA/Philippines_2019_UTM` |
 | **MOLCOPA historical** | **2019** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2019_UTM` |
+| **MOLCOPA historical** | **2019** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2019_UTM` |
 
 **All five runnable epochs completed 2026-08-20, every output raster verified readable (0 corrupt across 7,152 tiles).**
 
@@ -168,6 +169,29 @@ MOLCOPA is the same pipeline as MOLCA over the same land-masked grid and the sam
 **Run at 24 workers, not 48 — this matters and cost two failed runs to learn.** At 48 the job died twice with `BrokenProcessPool`, both times after ~801 tiles and both times on tile `50MKE`, preceded by workers logging `Incomplete GRASS session: Variable 'LOCATION_NAME' not set`. It is neither a bad tile nor memory: `50MKE` completes on its own in 10 minutes on a compute node, and peak RSS across the whole job was 25 GB of the 211 GB allocated (~0.5 GB per worker). MOLCA tolerates 48 workers, but MOLCOPA evaluates 9 thresholds per tile and so holds each temporary GRASS session open far longer; 48 concurrent sessions collide. Halving to 24 fixed it outright — zero `BrokenProcessPool`, zero session errors, and the run passed straight through `50MKE`.
 
 Two dead ends recorded so they are not retried: the ~97 orphaned `*_Tile_*` locations in the GRASS database (22 GB) are debris from the abrupt exits rather than the cause — clearing them did not prevent the next failure. And a single-tile test of `50MKE` on a **login node** appears to fail, but only because of the 600 s CPU `ulimit` there; single-tile tests must be submitted to a compute node.
+
+### MOLCOPA, SEA 2019
+
+**Completed 2026-08-22 — SLURM job 53582543, 7 h 35 min, exit 0. All 1,445 tiles, 15,895 rasters (11 per tile), 23 GB, every one verified readable (0 corrupt).** No `no_agreement_tid_list.txt` was written: unlike the MOLCA epochs, which each lost 7–21 tiles, every tile here produced output.
+
+MOLCOPA is the same pipeline as MOLCA — same driver, matcher, inputs and land-masked grid — but emits **one raster per agreement threshold** instead of a single map: 9 thresholds plus `mcm_count` and the base map. Naming follows the reference, `MOLCOPA_<TID>_label_<threshold>.tif`, and the suffix set is identical to `Africa_2024_UTM`.
+
+The thresholds separate cleanly rather than duplicating each other. Over a 40-tile sample:
+
+| Threshold | No-data | Classified |
+|---|---|---|
+| Majority_3_0 | 12.7% | 87.3% |
+| Majority_3_05 | 20.3% | 79.7% |
+| Majority_3_067 / MixOAMajor_3_067 | 24.1% | 75.9% |
+| N-1 | 24.6% | 75.4% |
+| Majority_3_08 | 26.6% | 73.4% |
+| Majority_3_09 / N | 34.1% | 65.9% |
+
+Coverage falls monotonically as the agreement requirement tightens, which is the intended behaviour: `Majority_3_0` accepts any plurality, `N` demands unanimity among the multi-class maps. `Majority_3_067` and `MixOAMajor_3_067` agreeing exactly is expected — they share M and T and differ only in tie-breaking, which rarely bites at this threshold.
+
+**Run MOLCOPA at `num_workers: 24`, not 48.** Two attempts at 48 died with `BrokenProcessPool`, both at the same tile (50MKE) after 801 tiles, preceded by `Incomplete GRASS session: Variable 'LOCATION_NAME' not set`. It is session contention, not memory (peak 25 GB of 211, ~0.5 GB/worker) and not a bad tile — 50MKE completes alone on a compute node in 10 minutes. MOLCA tolerates 48 because it makes one pass per tile; MOLCOPA holds each per-tile GRASS session open across 9 threshold passes, so twice the concurrency collides. At 24 the run completed in one go.
+
+Two dead ends recorded so they are not retried: the ~97 orphaned `*_Tile_*` GRASS locations (22 GB) left by the aborted runs are debris, not the cause — clearing them changed nothing. And a single-tile test on a **login node** fails spuriously because of the 600 s CPU `ulimit` there; single-tile tests must be submitted to a compute node.
 
 ### Which epochs can produce a map at all
 
