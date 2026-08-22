@@ -2,7 +2,13 @@ base:
   region: SOUTHEAST_ASIA
   year: 2019
   dst_crs_epsg: 4326
-  num_workers: 48
+  # 24, not 48. MOLCOPA runs 9 threshold passes per tile, so each worker holds a
+  # GRASS session open far longer than MOLCA does. At 48 the sessions contend: workers
+  # died with "Incomplete GRASS session: Variable 'LOCATION_NAME' not set", taking the
+  # whole pool down with BrokenProcessPool -- twice, at the same tile. Memory was never
+  # the issue (peak 25 GB of 211). Tile 50MKE, which both runs died on, completes in
+  # 10 min on its own, so it is contention rather than a bad tile.
+  num_workers: 24
   parallel_method: "tiles_utm"
   ignore_eds: []
   log_level: 'info'

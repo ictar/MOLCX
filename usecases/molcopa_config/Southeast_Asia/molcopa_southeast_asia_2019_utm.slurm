@@ -7,7 +7,7 @@
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
 #SBATCH --ntasks-per-node=1 # up to 36 tasks per node
-#SBATCH --cpus-per-task=48        # keep in sync with base.num_workers in the config
+#SBATCH --cpus-per-task=48        # 48 CPUs for the memory allocation; 24 workers (see config)
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=xiaotan.scu@gmail.com
 
