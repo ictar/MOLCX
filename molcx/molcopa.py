@@ -131,6 +131,19 @@ def molcopa_generator(tid, dss, region, **kws):
           else:
                print(f"[tid={tid}] Some MOLCOPA output files do not exist in {molcopa_dir}, continue MOLCOPA generation.")
      
+     # FIX: a tile can have no multi-class input at all -- only binary masks. Every
+     # threshold needs at least M multi-class maps (N needs M=2, MAJORITY/N-1 need M=3),
+     # so there is nothing to compute, and multi_arrays[0].shape below raises IndexError.
+     # That exception propagates out of the worker and kills the whole ProcessPool,
+     # losing every tile in flight -- and, with epochs chained --dependency=afterok, the
+     # queued epochs too. MOLCA guards the equivalent case (molca.py, 'len(dss) < 2')
+     # and returns cleanly; match that so the tile is just recorded as no-agreement.
+     if not multi_maps:
+          print(f"{Fore.YELLOW}[tid={tid}] No multi-class datasets ({len(binary_maps)} binary only); "
+                f"nothing to compute, recording as no-agreement.{Style.RESET_ALL}")
+          remove_rasters(dss)
+          return False, [], {}
+
      multi_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in multi_maps]
      binary_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in binary_maps]
      
