@@ -112,6 +112,18 @@ Data lives in `downloads/Southeast_Asia/<epoch>/<DATASET>_<source_year>/`: the p
 | MOLCA historical HRLC30 | 2024 | 30 m | same | `.../MOLCA/Southeast_Asia_2024_UTM` |
 | **MOLCA static HRLC10** | **2019** | **10 m** | **Philippines only** (114.278–126.605 E, 4.587–21.122 N) | `.../Static_products_processing/MOLCA/Philippines_2019_UTM` |
 | **MOLCOPA historical** | **2019** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2019_UTM` |
+| **MOLCOPA historical** | **2010** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2010_UTM` |
+| **MOLCOPA historical** | **2024** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2024_UTM` |
+
+**All nine products complete as of 2026-08-23 — 54,944 rasters, every one verified readable (0 corrupt).**
+
+| Product | Rasters | Size |
+|---|---|---|
+| MOLCA 2000 / 2010 / 2015 / 2019 / 2024 | 1,426 / 1,424 / 1,430 / 1,434 / 1,438 | 0.9–1.3 GB each |
+| MOLCOPA 2010 / 2019 / 2024 | 15,873 / 15,895 / 15,873 | 13–23 GB each |
+| MOLCA static, Philippines 2019 (10 m) | 151 | 373 MB |
+
+MOLCOPA 2010 and 2024 each finish at 1,443 of 1,445 tiles: `53RLH` and `53RNH` carry only binary masks and no multi-class input, so there is nothing to compute. They are listed in each run's `no_agreement_tid_list.txt`, and MOLCA records the same two the same way. MOLCOPA 2019 is the exception at a full 1,445, because that epoch's seven multi-class products reach those eastern tiles.
 | **MOLCOPA historical** | **2019** | **30 m** | full SEA AOI | `.../Historic_products_processing/MOLCOPA/Southeast_Asia_2019_UTM` |
 
 **All five runnable epochs completed 2026-08-20, every output raster verified readable (0 corrupt across 7,152 tiles).**
