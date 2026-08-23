@@ -357,6 +357,8 @@ legend-harmonization-*.json
 downloads/Southeast_Asia
 downloads/PH_Adm0_Country.shp
 downloads/CCI_HRLC_data_collection
+# results tree: MOLCA/MOLCOPA outputs, the S2 grids and the GRASS database (86 GB)
+downloads/ESA_CCI_HRLC_Phase2
 downloads/legend-harmonization-*.json
 downloads/.cdse_s3_credentials
 # credentials that live beside the dataset that uses them

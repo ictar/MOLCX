@@ -40,6 +40,16 @@ existed before still resolves.
 CSV, legend, `.env` (plus a committed `.env.example`), any GEE credential files, and any
 script that only serves it. Nothing dataset-specific sits at this level.
 
+**Sibling links.** `downloads/` also carries `ESA_CCI_HRLC_Phase2` -> the results tree
+on the work filesystem, so the generated products are reachable from the repo without
+leaving it:
+
+    downloads/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCA/Southeast_Asia_<epoch>_UTM/Tiffs
+    downloads/ESA_CCI_HRLC_Phase2/Historic_products_processing/MOLCOPA/Southeast_Asia_<epoch>_UTM/Tiffs
+    downloads/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCA/Philippines_2019_UTM/Tiffs
+
+It is gitignored (86 GB), as are the other data symlinks.
+
 **This level holds only what spans the whole collection:**
 
 | | |
