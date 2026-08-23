@@ -2,7 +2,14 @@ base:
   region: PHILIPPINES
   year: 2019
   dst_crs_epsg: 4326
-  num_workers: 24
+  # 12, not 24. This is the heaviest combination in the project: 10 m tiles are
+  # 121 Mpx (9x a 30 m tile) AND MOLCOPA holds 16 inputs, 9 threshold bands and the
+  # class bands concurrently. At 24 the pool died with BrokenProcessPool after 15 min
+  # with 21 tiles simultaneously at the generation step. Note MaxRSS (10.6 GB) badly
+  # understates it -- MaxVMSize was 34.3 GB, since GRASS maps whole rasters. Size this
+  # on VM, not RSS. There were no GRASS session errors, so it is memory, not the
+  # session contention that capped the 30 m runs at 24.
+  num_workers: 12
   parallel_method: "tiles_utm"
   ignore_eds: []
   log_level: 'info'
