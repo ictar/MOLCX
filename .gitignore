@@ -332,3 +332,4 @@ validator/*_report/
 
 # ignore all files with .DS_Store
 .DS_Store
+results
