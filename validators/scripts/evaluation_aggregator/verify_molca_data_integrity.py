@@ -11,19 +11,7 @@ import geopandas as gpd
 # Ensure workspace root is in sys.path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))
 from config import consts
-
-def extract_tid(filename):
-    match = re.search(r'_([0-9]{2}[A-Z]{3})_', filename)
-    if match:
-        return match.group(1)
-    match = re.search(r'([0-9]{2}[A-Z]{3})', filename)
-    return match.group(1) if match else "UNKNOWN"
-
-def parse_region_year_from_dir(dir_name):
-    match = re.search(r'([A-Za-z0-9_]+)_([0-9]{4})_UTM', dir_name)
-    if match:
-        return match.group(1), int(match.group(2))
-    return None, None
+from utils.path import extract_tid, parse_region_year_from_dir
 
 def standardize_cm_labels(cm_df, code2label):
     new_index = []
@@ -108,11 +96,16 @@ def main():
     workspace_dir = Path(__file__).resolve().parents[3]
     legend_path = workspace_dir / "config" / "MOLCA_legend.csv"
     if legend_path.exists():
-        legend_df = pd.read_csv(legend_path)
-        code2label = {int(row['Class code']): row['Label'] for _, row in legend_df.iterrows() if row['Label'].upper() != 'NO DATA'}
+        legend_df = pd.read_csv(legend_path).dropna(subset=['Class code', 'Label'])
+        code2label = {int(row['Class code']): row['Label'] for _, row in legend_df.iterrows() if str(row['Label']).upper() != 'NO DATA'}
     else:
-        code2label = consts.MOLCA_Code_Labels
-        
+        # Normalize to match the CSV convention: space-separated labels, 'No data' excluded
+        code2label = {
+            code: label.replace('_', ' ')
+            for code, label in consts.MOLCA_Code_Labels.items()
+            if label.upper() != 'NO DATA'
+        }
+
     print(f"Loaded class mapping: {code2label}")
     print(f"Loaded {len(df_compiled_tiles)} tiles and {len(df_compiled_overall)} overall summaries.")
     print("=" * 70)
@@ -227,7 +220,11 @@ def main():
             cm_df = standardize_cm_labels(cm_df, code2label)
             cm_df = cm_df.loc[cm_df.index.notna(), cm_df.columns.notna()]
             raw_metrics = compute_metrics_from_cm(cm_df)
-            
+            if raw_metrics is None:
+                print(f"[FAIL] Spot Check for Tile {tid} failed: raw confusion matrix is empty (sums to zero).")
+                failed_tests += 1
+                continue
+
             # Retrieve raw SHDI
             landscape_csv = raw_path / "Stats" / "overall" / "landscape_ecology_metrics.csv"
             raw_shdi = np.nan

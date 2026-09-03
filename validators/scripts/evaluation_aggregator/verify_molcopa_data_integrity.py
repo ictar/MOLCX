@@ -10,6 +10,7 @@ import numpy as np
 
 # Ensure workspace root is in sys.path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))
+from utils.path import parse_region_year_from_dir
 
 CODE_TO_CLASS = {
     5: 'Shrubland',
@@ -24,16 +25,10 @@ CODE_TO_CLASS = {
     20: 'Forest'
 }
 
-def parse_region_year_from_dir(dir_name):
-    match = re.search(r'([A-Za-z0-9_]+)_([0-9]{4})_UTM', dir_name)
-    if match:
-        return match.group(1), int(match.group(2))
-    return None, None
-
 def main():
     default_base = Path("/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/evaluation_summary/MOLCOPA")
     if not default_base.exists():
-        default_base = Path("validators/scripts/evaluation_summary")
+        default_base = Path("validators/scripts/evaluation_summary/MOLCOPA")
 
     parser = argparse.ArgumentParser(description="Verify data integrity of compiled MOLCOPA results against raw files.")
     parser.add_argument("--compiled_overall", type=Path, default=default_base / "compiled_molcopa_overall.csv", help="Path to compiled overall CSV.")
@@ -117,7 +112,7 @@ def main():
                     comp_support = int(comp_row['supports'].values[0])
                     comp_coverage = float(comp_row['coverage'].values[0])
                     
-                    oa_match = abs(raw_oa - comp_oa) < 1e-5
+                    oa_match = abs(raw_oa - comp_oa) < 1e-5 or (pd.isna(raw_oa) and pd.isna(comp_oa))
                     kappa_match = abs(raw_kappa - comp_kappa) < 1e-5 or (pd.isna(raw_kappa) and pd.isna(comp_kappa))
                     support_match = raw_support == comp_support
                     coverage_match = abs(raw_coverage - comp_coverage) < 1e-5
@@ -205,8 +200,10 @@ def main():
                     ]
                     
                     if comp_row.empty:
+                        print(f"[FAIL] Class area for {region}_{year} ({val_set}) threshold {thr} class {c_name} is missing in compiled_molcopa_class_areas.csv!")
+                        failed_tests += 1
                         continue
-                    
+
                     comp_pixels = int(comp_row['pixels'].values[0])
                     comp_ha = float(comp_row['area_ha'].values[0])
                     
@@ -257,22 +254,31 @@ def main():
 
                 # Fetch raw GeoJSON feature count
                 raw_path = raw_datasets.get(f"{region}_{year}")
-                if raw_path:
-                    geojson_path = raw_path / "Stats" / f"evaluate_threshold_eval_report_{val_set}" / "samples_full_with_pred.geojson"
-                    if geojson_path.exists():
-                        with open(geojson_path, 'r') as gf:
-                            gj_data = json.load(gf)
-                        raw_pt_count = len(gj_data.get('features', []))
-                        
-                        # Expected count is min(10000, raw_pt_count) due to aggregation downsampling
-                        expected_count = min(10000, raw_pt_count)
-                        
-                        if comp_pt_count == expected_count:
-                            print(f"[PASS] Point count for {k} matches expected ({comp_pt_count} points, raw was {raw_pt_count})")
-                            passed_tests += 1
-                        else:
-                            print(f"[FAIL] Point count mismatch for {k}: Expected {expected_count} (min(10000, {raw_pt_count})) | Got {comp_pt_count} in dashboard JSON.")
-                            failed_tests += 1
+                if not raw_path:
+                    print(f"[FAIL] Point count check for {k} failed: raw path not found.")
+                    failed_tests += 1
+                    continue
+
+                geojson_path = raw_path / "Stats" / f"evaluate_threshold_eval_report_{val_set}" / "samples_full_with_pred.geojson"
+                if not geojson_path.exists():
+                    print(f"[FAIL] Point count check for {k} failed: raw geojson not found at {geojson_path}.")
+                    failed_tests += 1
+                    continue
+
+                with open(geojson_path, 'r') as gf:
+                    gj_data = json.load(gf)
+                # Aggregation only counts/downsamples Point-type features (see aggregate_molcopa_results.py)
+                raw_pt_count = sum(1 for feat in gj_data.get('features', []) if feat.get('geometry', {}).get('type') == 'Point')
+
+                # Expected count is min(10000, raw_pt_count) due to aggregation downsampling
+                expected_count = min(10000, raw_pt_count)
+
+                if comp_pt_count == expected_count:
+                    print(f"[PASS] Point count for {k} matches expected ({comp_pt_count} points, raw was {raw_pt_count})")
+                    passed_tests += 1
+                else:
+                    print(f"[FAIL] Point count mismatch for {k}: Expected {expected_count} (min(10000, {raw_pt_count})) | Got {comp_pt_count} in dashboard JSON.")
+                    failed_tests += 1
         except Exception as e:
             print(f"[FAIL] Error parsing dashboard rawData JSON: {e}")
             failed_tests += 1

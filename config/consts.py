@@ -33,6 +33,18 @@ MOLCA_Legend_Colormap = {5: (139, 69, 19, 255),    # Shrubland
     16: (176, 196, 222, 255),  # Permanent ice and snow
     20: (0, 100, 0, 255),      # Forest
 }
+MOLCA_Labels_Colors = {
+    'Forest': '#006400',
+    'Shrubland': '#8b4513',
+    'Grassland': '#32cd32',
+    'Cropland': '#ffd700',
+    'Wetland': '#4682b4',
+    'Water': '#1e90ff',
+    'Bareland': '#c2b280',
+    'Built-up': '#808080',
+    'Permanent ice and snow': '#b0c4de',
+    'Lichens and mosses': '#a9cda9'
+}
 MOLCA_Legend_Colormap_rule_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "molca_color_rules.txt")
 
 # No Data

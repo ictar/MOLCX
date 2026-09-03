@@ -327,9 +327,9 @@ cython_debug/
 matcher/legend_matcher/result
 matcher/legend_matcher/yaml
 matcher/legend_matcher/slurm
-*result*
 validator/*_report/
 
 # ignore all files with .DS_Store
 .DS_Store
+results/
 results

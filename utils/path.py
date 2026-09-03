@@ -53,6 +53,32 @@ def get_tid_from_path(fpath: Path, ftype: str):
     
     raise Exception(f"Unsupport ftype: {ftype}")
 
+import re
+
+def extract_tid(filename):
+    """
+    Extract MGRS tile ID from filename or path (e.g. MOLCA_35NPF_F_confusion_matrix.csv -> 35NPF).
+    """
+    if hasattr(filename, 'name'):
+        filename = filename.name
+    filename = str(filename)
+    match = re.search(r'_([0-9]{2}[A-Z]{3})_', filename)
+    if match:
+        return match.group(1)
+    match = re.search(r'([0-9]{2}[A-Z]{3})', filename)
+    return match.group(1) if match else "UNKNOWN"
+
+def parse_region_year_from_dir(dir_name):
+    """
+    Extract region and year from directory or path name (e.g. Africa_2000_UTM -> Africa, 2000).
+    """
+    if hasattr(dir_name, 'name'):
+        dir_name = dir_name.name
+    match = re.search(r'([A-Za-z0-9_]+)_([0-9]{4})_UTM', str(dir_name))
+    if match:
+        return match.group(1), int(match.group(2))
+    return None, None
+
 def get_tid_by_molca_name(name):
     return get_tid_from_path(name, 'MOLCA')
 
