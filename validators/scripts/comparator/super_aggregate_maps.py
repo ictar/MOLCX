@@ -432,24 +432,23 @@ def parse_metadata(path):
 
 def main():
     parser = argparse.ArgumentParser(description="Aggregate distributed Folium maps into a single dashboard.")
-    parser.add_argument("--base_dir", type=str, required=True, help="Base directory to scan for benchmark_map.html files.")
+    parser.add_argument("--base_dirs", type=str, nargs='+', required=True, help="Base directory or directories to scan for benchmark_map.html files.")
     parser.add_argument("--output", type=str, default="aggregated_dashboard.html", help="Path to the output dashboard HTML.")
     args = parser.parse_args()
 
-    base_path = Path(args.base_dir).resolve()
+    base_paths = [Path(b).resolve() for b in args.base_dirs]
     output_path = Path(args.output).resolve()
     
-    if not base_path.exists():
-        print(f"Error: Directory {base_path} does not exist.")
-        return
-
-    print(f"Scanning for maps in: {base_path}...")
-    
     map_files = []
-    for root, dirs, files in os.walk(base_path):
-        for file in files:
-            if file == "benchmark_map.html":
-                map_files.append(Path(root) / file)
+    for base_path in base_paths:
+        if not base_path.exists():
+            print(f"Error: Directory {base_path} does not exist.")
+            continue
+        print(f"Scanning for maps in: {base_path}...")
+        for root, _, files in os.walk(base_path):
+            for file in files:
+                if file == "benchmark_map.html":
+                    map_files.append(Path(root) / file)
     
     map_files.sort()
     
