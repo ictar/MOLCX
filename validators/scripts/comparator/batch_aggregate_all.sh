@@ -11,14 +11,29 @@ BASE_SCAN_DIRS=(
     # Add other paths here, for example your 2019 data path:
     # "/Volumes/Path/to/2019_Data"
 )
+# Where cross-region summaries are written (per region/year aggregated_results stay in place)
+OUTPUT_ROOT="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing/comparison_summary/MOLCOPA/benchmark_tiles"
+SUPER_OUT_DIR="$OUTPUT_ROOT/super_aggregated_results"
+
 PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/aggregate_benchmark_results.py"
 SUPER_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/super_aggregate_results.py"
+RANK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_strategy_ranking.py"
+PACK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/build_cci_benchmark_pack.py"
+LEGEND_CSV="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCA_legend.csv"
+REFERENCE_STRATEGY="Majority_3_09"
 CORR_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_lc_metric_correlations.py"
 
 
 echo "=========================================================="
 echo "   MOLCX Batch Results Aggregation Tool"
 echo "=========================================================="
+
+if [ -z "$OUTPUT_ROOT" ]; then
+    echo ">> [ERROR] OUTPUT_ROOT is not set. Edit it at the top of this script."
+    exit 1
+fi
+mkdir -p "$SUPER_OUT_DIR" || exit 1
+echo "Cross-region summaries will be written to: $SUPER_OUT_DIR"
 
 for scan_dir in "${BASE_SCAN_DIRS[@]}"; do
     echo "Scanning in: $scan_dir"
@@ -43,14 +58,33 @@ done
 echo ""
 echo ">> [RUNNING] Super-aggregating results across all regions and years..."
 # Pass all scan directories to the super aggregator
-python3 "$SUPER_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}"
+python3 "$SUPER_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" --output_dir "$SUPER_OUT_DIR"
+
+echo ""
+echo ">> [RUNNING] Plotting strategy ranking (accuracy vs. coverage) summary..."
+SUMMARY_XLSX="$SUPER_OUT_DIR/summary_global_performance.xlsx"
+if [ -f "$SUMMARY_XLSX" ]; then
+    python3 "$RANK_PYTHON_SCRIPT" --summary_xlsx "$SUMMARY_XLSX"
+else
+    echo ">> [SKIPPED] $SUMMARY_XLSX not found."
+fi
+
+echo ""
+echo ">> [RUNNING] Building pooled CCI HRLC benchmarking data pack..."
+python3 "$PACK_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" \
+    --legend "$LEGEND_CSV" --reference_strategy "$REFERENCE_STRATEGY" \
+    --out_dir "$SUPER_OUT_DIR/cci_benchmark_pack"
 
 echo ""
 echo ">> [RUNNING] Plotting Land Cover metric correlations..."
 for scan_dir in "${BASE_SCAN_DIRS[@]}"; do
     if [ -d "$scan_dir" ]; then
+        # One subfolder per scan dir (e.g. Historic_products_processing_MOLCOPA): the script also
+        # writes lc_indice_correlation.csv one level above --output_dir, so they must not share it.
+        label="$(basename "$(dirname "$scan_dir")")_$(basename "$scan_dir")"
         echo ">> Generating correlation plots for $scan_dir..."
-        python3 "$CORR_PYTHON_SCRIPT" --input_dir "$scan_dir"
+        python3 "$CORR_PYTHON_SCRIPT" --input_dir "$scan_dir" \
+            --output_dir "$SUPER_OUT_DIR/lc_correlation/$label/lc_indice_correlation_plots"
     fi
 done
 
