@@ -275,10 +275,12 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
         return None
     
     # 3. Determine all unique class codes present in both maps (from VALID pixels only)
-    valid_unique_codes = sorted(set(y_true_valid) | set(y_pred_valid))
+    true_unique_codes = np.unique(y_true_valid)
+    pred_unique_codes = np.unique(y_pred_valid)
+    valid_unique_codes = np.union1d(true_unique_codes, pred_unique_codes).tolist()
     valid_label_names = [code2label.get(c, str(c)) for c in valid_unique_codes]
-    print(f"Unique class codes in {map1_name} (valid pixels): {set(y_true_valid)}")
-    print(f"Unique class codes in {map2_name} (valid pixels): {set(y_pred_valid)}")
+    print(f"Unique class codes in {map1_name} (valid pixels): {true_unique_codes}")
+    print(f"Unique class codes in {map2_name} (valid pixels): {pred_unique_codes}")
     print(f"All unique class codes in both maps (valid pixels): {valid_unique_codes} with labels: {valid_label_names}")
         
     # 4. Calculate Confusion Matrix & Metrics
@@ -302,7 +304,7 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
         traceback.print_exc()
     # -------------- Finish the calculation based on the confusion matrix -------------------
     print("Calculating statistics table...")
-    all_codes_raw = sorted(set(map1_flat) | set(map2_flat)) # include all codes even those only in nodata areas, to have a complete table. We will handle the labeling of nodata codes in the next step.
+    all_codes_raw = np.union1d(np.unique(map1_flat), np.unique(map2_flat)).tolist() # include all codes even those only in nodata areas, to have a complete table. We will handle the labeling of nodata codes in the next step.
     stats_code2label = code2label.copy()
     nodata_label = None
     # Handle NoData label
@@ -321,6 +323,9 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
     map2_counts = pd.Series(map2_flat).value_counts().reindex(all_codes_raw, fill_value=0)
     
     differences = map1_counts - map2_counts
+
+    diff_pct = np.zeros_like(differences.values, dtype=float)
+    np.divide(differences.values * 100, map2_counts.values, out=diff_pct, where=map2_counts.values > 0)
     
     table_data = {
         "Class Code": all_codes_raw,
@@ -328,10 +333,7 @@ def calculate_comparison_stats(map1_path, map1_name, map2_path, map2_name, legen
         f"{map1_name} Count": map1_counts.values,
         f"{map2_name} Count": map2_counts.values,
         "Difference": differences.values,
-        f"Diff/{map2_name}_Cnt (%)": np.where(
-            map2_counts.values > 0,
-            (differences.values / map2_counts.values * 100), 0
-        ).round(2)
+        f"Diff/{map2_name}_Cnt (%)": diff_pct.round(2)
     }
     df_table = pd.DataFrame(table_data)
     
@@ -577,13 +579,13 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
             gpkg_layer, ground_truth_col_name, output_csv)
 
 # compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
-def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, cci_file_pattern="*{tid}*.tif"):
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif", cci_file_pattern="*{tid}*.tif", molca_name="MOLCA"):
     
     ignore_tids = []
     for tid in tids:
         # find the rasters
         cci_files = search_files_by_pattern(esa_cci_raster_dir, cci_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
-        molca_files = search_files_by_pattern(ph2_raster_dir, f"*{tid}*.tif", ignore_prefixes=['.','_'])
+        molca_files = search_files_by_pattern(ph2_raster_dir, molca_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
         if len(cci_files) == 0 or len(cci_files) > 1:
             print(f"[{tid}] There should be one and only one cci hrlc file, but we get {len(cci_files)} ({cci_files}).")
             ignore_tids.append(tid)
@@ -601,21 +603,21 @@ def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, 
             tmp_reclassed_cci_path = reclassify_raster_to_temp(input_path=cci_file, mapping_dict=reclass_rules, default_nodata=cci_nodata, unmapped_behavior='nodata')
             if gpkg_path and gpkg_layer and ground_truth_col_name:
                 # If ground truth is provided, compare rasters with ground truth points and save results to CSV
-                output_csv = output_dir / f"{tid}_compare_molca_esa_cci_results.csv"
+                output_csv = output_dir / f"{tid}_compare_{molca_name}_esa_cci_results.csv"
                 compare_rasters_on_common_points((molca_file, tmp_reclassed_cci_path), gpkg_path,
                 gpkg_layer, ground_truth_col_name, output_csv)
-                
+
             # compare the two rasters directly and save comparison plot
             # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
             # By now, we use molca as reference.
-            compare_rasters_directly([((molca_file, f'MOLCA_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+            compare_rasters_directly([((molca_file, f'{molca_name}_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
         finally:
             # clear temp files
             if tmp_reclassed_cci_path and os.path.exists(tmp_reclassed_cci_path):
                 os.remove(tmp_reclassed_cci_path)
                 print(f"Cleaned up temporary file: {tmp_reclassed_cci_path}")
 
-        
+    os.makedirs(output_dir, exist_ok=True)  
     # save ignored tids info
     with open(output_dir / "ignored_tids.txt", 'w') as f:
         f.write(f"{len(ignore_tids)} tids are ignored due to missing or multiple files.\n")
@@ -735,5 +737,7 @@ if __name__ == '__main__':
             gpkg_layer=args.sample_gpkg_layer,
             ground_truth_col_name=args.ground_truth_col,
             output_dir=args.out,
-            cci_file_pattern=args.compared_raster_file_pattern
+            cci_file_pattern=args.compared_raster_file_pattern,
+            molca_file_pattern=args.molca_ph2_raster_file_pattern,
+            molca_name=args.molca_name or "MOLCA"
         )

@@ -101,7 +101,7 @@ def calculate_comprehensive_metrics(y_true, y_pred, labels, label_names, out_dir
         cm (np.ndarray): confusion matrix
     """
     # Check labels
-    total_labels = set(y_true) | set(y_pred)
+    total_labels = set(np.unique(y_true)) | set(np.unique(y_pred))
     if len(total_labels - set(labels)) != 0:
         raise Exception(f"[Total] Unknown labels in {total_labels}, currently known labels is {labels}")
     
