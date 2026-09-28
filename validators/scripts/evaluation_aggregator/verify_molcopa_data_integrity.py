@@ -11,6 +11,7 @@ import numpy as np
 # Ensure workspace root is in sys.path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))
 from utils.path import parse_region_year_from_dir
+from utils.str_ops import get_class_count_col
 
 CODE_TO_CLASS = {
     5: 'Shrubland',
@@ -110,7 +111,7 @@ def main():
                     comp_oa = float(comp_row['overall_acc'].values[0])
                     comp_kappa = float(comp_row['kappa'].values[0])
                     comp_support = int(comp_row['supports'].values[0])
-                    comp_coverage = float(comp_row['coverage'].values[0])
+                    comp_coverage = float(comp_row['sample_coverage'].values[0])
                     
                     oa_match = abs(raw_oa - comp_oa) < 1e-5 or (pd.isna(raw_oa) and pd.isna(comp_oa))
                     kappa_match = abs(raw_kappa - comp_kappa) < 1e-5 or (pd.isna(raw_kappa) and pd.isna(comp_kappa))
@@ -160,63 +161,78 @@ def main():
                 
                 valid_match = abs(raw_valid - comp_valid) < 1e-1
                 nodata_match = abs(raw_nodata - comp_nodata) < 1e-1
-                
-                if valid_match and nodata_match:
+
+                class_mismatches = []
+                for c_name in CODE_TO_CLASS.values():
+                    raw_col = get_class_count_col(c_name)
+                    raw_cls = float(row[raw_col]) if raw_col in row and not pd.isna(row[raw_col]) else 0.0
+                    comp_cls = float(comp_row[f'pixels_{c_name}'].values[0])
+                    if abs(raw_cls - comp_cls) >= 1e-1:
+                        class_mismatches.append((c_name, raw_cls, comp_cls))
+
+                if valid_match and nodata_match and not class_mismatches:
                     passed_tests += 1
                 else:
                     print(f"[FAIL] Nodata Mismatch for {region}_{year} threshold {thr}:")
                     print(f"       Valid Pixels  | Raw: {raw_valid} | Compiled: {comp_valid}")
                     print(f"       NoData Pixels | Raw: {raw_nodata} | Compiled: {comp_nodata}")
+                    for c_name, raw_cls, comp_cls in class_mismatches:
+                        print(f"       {c_name} Pixels | Raw: {raw_cls} | Compiled: {comp_cls}")
                     failed_tests += 1
 
     print(f"Finished Test 2. Current Pass: {passed_tests}, Fail: {failed_tests}")
 
-    # Test 3: Verify Class Area Sizes
+    # Test 3: Verify Class Area Sizes (compiled from valid_data_stats/nodata_analysis.csv)
     print("\n--- Test 3: Verifying Class Area Distributions ---")
+
+    def check_area(region, year, thr, c_name, raw_pixels, raw_ha, source):
+        comp_row = df_areas[
+            (df_areas['region'] == region) &
+            (df_areas['year'] == year) &
+            (df_areas['threshold'] == thr) &
+            (df_areas['class'] == c_name)
+        ]
+        if comp_row.empty:
+            print(f"[FAIL] Class area for {region}_{year} threshold {thr} class {c_name} ({source}) is missing in compiled_molcopa_class_areas.csv!")
+            return False
+        comp_pixels = int(comp_row['pixels'].values[0])
+        comp_ha = float(comp_row['area_ha'].values[0])
+        if raw_pixels == comp_pixels and abs(raw_ha - comp_ha) < 1e-2:
+            return True
+        print(f"[FAIL] Class Area Mismatch for {region}_{year} threshold {thr} class {c_name} ({source}):")
+        print(f"       Pixels   | Raw: {raw_pixels} | Compiled: {comp_pixels}")
+        print(f"       Area (ha)| Raw: {raw_ha:.2f} | Compiled: {comp_ha:.2f}")
+        return False
+
     for ds_key, raw_path in raw_datasets.items():
         region, year = parse_region_year_from_dir(raw_path.name)
         stats_dir = raw_path / "Stats"
-        
-        for sub_path in stats_dir.glob("evaluate_threshold_eval_report_*"):
-            val_set = sub_path.name.replace("evaluate_threshold_eval_report_", "")
-            areas_csv = sub_path / "threshold_class_areas.csv"
-            
-            if areas_csv.exists():
-                raw_a_df = pd.read_csv(areas_csv)
-                for _, row in raw_a_df.iterrows():
-                    thr = row['threshold']
-                    c_code = int(row['class'])
-                    c_name = CODE_TO_CLASS.get(c_code, f"Class_{c_code}")
-                    raw_pixels = int(row['pixels'])
-                    raw_ha = float(row['area_ha'])
-                    
-                    # Look in compiled_areas
-                    comp_row = df_areas[
-                        (df_areas['region'] == region) & 
-                        (df_areas['year'] == year) & 
-                        (df_areas['validation_set'] == val_set) & 
-                        (df_areas['threshold'] == thr) &
-                        (df_areas['class'] == c_name)
-                    ]
-                    
-                    if comp_row.empty:
-                        print(f"[FAIL] Class area for {region}_{year} ({val_set}) threshold {thr} class {c_name} is missing in compiled_molcopa_class_areas.csv!")
-                        failed_tests += 1
-                        continue
 
-                    comp_pixels = int(comp_row['pixels'].values[0])
-                    comp_ha = float(comp_row['area_ha'].values[0])
-                    
-                    pixels_match = raw_pixels == comp_pixels
-                    ha_match = abs(raw_ha - comp_ha) < 1e-2
-                    
-                    if pixels_match and ha_match:
-                        passed_tests += 1
-                    else:
-                        print(f"[FAIL] Class Area Mismatch for {region}_{year} ({val_set}) threshold {thr} class {c_name}:")
-                        print(f"       Pixels   | Raw: {raw_pixels} | Compiled: {comp_pixels}")
-                        print(f"       Area (ha)| Raw: {raw_ha:.2f} | Compiled: {comp_ha:.2f}")
-                        failed_tests += 1
+        # 3a. Against the per-tile counts; pixel size derived from the MGRS tile side (109.8 km)
+        nodata_csv = stats_dir / "valid_data_stats" / "nodata_analysis.csv"
+        if nodata_csv.exists():
+            na = pd.read_csv(nodata_csv)
+            na['pixel_area_m2'] = (109800 / np.sqrt(na['total_pixels'])).round() ** 2
+            for thr, group in na.groupby('label_pattern'):
+                for c_name in CODE_TO_CLASS.values():
+                    col = get_class_count_col(c_name)
+                    if col not in group.columns:
+                        continue
+                    counts = group[col].fillna(0)
+                    ok = check_area(region, year, thr, c_name, int(counts.sum()),
+                                    float((counts * group['pixel_area_m2']).sum() / 10000.0), "nodata_analysis.csv")
+                    passed_tests, failed_tests = (passed_tests + 1, failed_tests) if ok else (passed_tests, failed_tests + 1)
+
+        # 3b. Cross-check against the per-validation-set class area reports, where present
+        for sub_path in stats_dir.glob("evaluate_threshold_eval_report_*"):
+            areas_csv = sub_path / "threshold_class_areas.csv"
+            if not areas_csv.exists():
+                continue
+            for _, row in pd.read_csv(areas_csv).iterrows():
+                c_code = int(row['class'])
+                ok = check_area(region, year, row['threshold'], CODE_TO_CLASS.get(c_code, f"Class_{c_code}"),
+                                int(row['pixels']), float(row['area_ha']), areas_csv.parent.name)
+                passed_tests, failed_tests = (passed_tests + 1, failed_tests) if ok else (passed_tests, failed_tests + 1)
 
     print(f"Finished Test 3. Current Pass: {passed_tests}, Fail: {failed_tests}")
 

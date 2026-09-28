@@ -2,6 +2,7 @@
 import os, sys
 import re
 import json
+import random
 import argparse
 import pandas as pd
 import geopandas as gpd
@@ -13,6 +14,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
 from config import consts
 from utils.path import parse_region_year_from_dir
 from utils.str_ops import get_class_ratio_col, get_class_count_col
+from plot_molcopa_valid_ratio import plot_all as plot_valid_ratio_figures
 
 # Class mapping definitions
 CODE_TO_CLASS = {
@@ -33,7 +35,245 @@ CLASS_TO_CODE = {v: k for k, v in CODE_TO_CLASS.items()}
 # Standard class colors for Leaflet visualization
 CLASS_COLORS = consts.MOLCA_Labels_Colors
 
+# Side length of a Sentinel-2 MGRS tile; per-tile pixel size = side / sqrt(total_pixels)
+# (10 m for the static 2019 products, 30 m for the historic ones).
+MGRS_TILE_SIDE_M = 109800
+MAX_DASHBOARD_POINTS = 10000
+
+
+def threshold_display_name(thr):
+    """'Majority_3_067' -> 'Majority (0.67)', 'Majority_3_0' -> 'Majority (0)', 'N-1' -> 'N-1'."""
+    match = re.match(r'^(.+?)_\d+_(\d+)$', str(thr))
+    if not match:
+        return str(thr).replace('_', ' ')
+    name, digits = match.groups()
+    if digits != '0' and digits.startswith('0'):
+        digits = f"0.{digits[1:]}"
+    return f"{name} ({digits})"
+
+
+def to_float(value):
+    return None if pd.isna(value) else float(value)
+
+
+def optional_float(row, col):
+    return to_float(row[col]) if col in row else None
+
+
+def optional_int(row, col):
+    return int(row[col]) if col in row and not pd.isna(row[col]) else 0
+
+
+def read_nodata_summary(csv_path, region, year):
+    """
+    Region-level valid / NoData pixel totals per threshold, plus per class:
+    pixels_<Class>, ratio_of_total_<Class> (sums over classes to valid_ratio) and
+    ratio_of_valid_<Class> (sums to 1).
+    """
+    records = []
+    if not csv_path.exists():
+        return records
+    try:
+        for _, row in pd.read_csv(csv_path).iterrows():
+            valid = int(row['valid_pixel_total'])
+            nodata = int(row['nodata_pixel_total'])
+            total = valid + nodata
+            record = {
+                'region': region,
+                'year': year,
+                'threshold': row['label_pattern'],
+                'threshold_label': threshold_display_name(row['label_pattern']),
+                'valid_pixels': valid,
+                'nodata_pixels': nodata,
+                'nodata_ratio': nodata / total if total > 0 else None,
+                'valid_ratio': valid / total if total > 0 else None,
+            }
+            for cls_name in CODE_TO_CLASS.values():
+                pixels = optional_int(row, get_class_count_col(cls_name))
+                record[f'pixels_{cls_name}'] = pixels
+                record[f'ratio_of_total_{cls_name}'] = pixels / total if total > 0 else None
+                record[f'ratio_of_valid_{cls_name}'] = pixels / valid if valid > 0 else None
+            records.append(record)
+    except Exception as e:
+        print(f"Error parsing {csv_path}: {e}")
+    return records
+
+
+def read_class_areas(csv_path, region, year):
+    """
+    Class pixel counts, areas and ratios per threshold from the per-tile nodata_analysis.csv.
+    ratio_of_total = class pixels / all tile pixels (sums over classes to the valid pixel ratio);
+    ratio_of_valid = class pixels / valid pixels (class share of the mapped area).
+    """
+    records = []
+    if not csv_path.exists():
+        print(f"  - Warning: {csv_path} not found, no class areas for {region}_{year}")
+        return records
+    try:
+        na = pd.read_csv(csv_path)
+        side = MGRS_TILE_SIDE_M / na['total_pixels'] ** 0.5
+        pixel_size = side.round()
+        if (side - pixel_size).abs().max() > 1e-6:
+            print(f"  - Warning: tiles in {csv_path} are not full MGRS tiles; pixel size rounded to whole metres")
+        na['pixel_area_m2'] = pixel_size ** 2
+        print(f"  - Class areas for {region}_{year}: pixel size {sorted(pixel_size.unique().tolist())} m")
+
+        for thr, group in na.groupby('label_pattern'):
+            total = group['total_pixels'].sum()
+            valid = group['valid_pixels'].sum()
+            for cls_name in CODE_TO_CLASS.values():
+                col = get_class_count_col(cls_name)
+                if col not in group.columns:
+                    continue
+                counts = group[col].fillna(0)
+                pixels = int(counts.sum())
+                records.append({
+                    'region': region,
+                    'year': year,
+                    'threshold': thr,
+                    'threshold_label': threshold_display_name(thr),
+                    'class': cls_name,
+                    'pixels': pixels,
+                    'area_ha': float((counts * group['pixel_area_m2']).sum() / 10000.0),
+                    'ratio_of_total': pixels / total if total > 0 else None,
+                    'ratio_of_valid': pixels / valid if valid > 0 else None,
+                })
+    except Exception as e:
+        print(f"Error parsing class areas from {csv_path}: {e}")
+    return records
+
+
+def read_tile_grid(gpkg_path):
+    """Tile geometries (EPSG:4326) and per-threshold NoData / class ratios for the grid view."""
+    tile_geoms, tile_threshold_props = {}, {}
+    if not gpkg_path.exists():
+        return tile_geoms, tile_threshold_props
+    try:
+        gdf = gpd.read_file(gpkg_path)
+        if gdf.empty:
+            return tile_geoms, tile_threshold_props
+        gdf = gdf.to_crs(epsg=4326)
+        for _, row in gdf.iterrows():
+            tid = str(row['tid'])
+            if tid not in tile_geoms and row['geometry'] is not None:
+                tile_geoms[tid] = mapping(row['geometry'])
+            ratios = {}
+            for cls_name in CODE_TO_CLASS.values():
+                col = get_class_ratio_col(cls_name)
+                if col in gdf.columns:
+                    ratios[cls_name] = to_float(row[col])
+            tile_threshold_props.setdefault(tid, {})[row['label_pattern']] = {
+                'nodata_ratio': to_float(row['nodata_ratio']),
+                'valid_ratio': to_float(row['valid_ratio']),
+                'class_ratios': ratios,
+            }
+    except Exception as e:
+        print(f"Error loading spatial grid from {gpkg_path}: {e}")
+    return tile_geoms, tile_threshold_props
+
+
+def read_points(geojson_path):
+    """Validation points as [lon, lat, reference_code, {threshold: predicted_code}], downsampled."""
+    points = []
+    if not geojson_path.exists():
+        return points
+    try:
+        with open(geojson_path, 'r') as f:
+            features = json.load(f).get('features', [])
+        for feat in features:
+            geom = feat.get('geometry', {})
+            if geom.get('type') != 'Point':
+                continue
+            coords = geom.get('coordinates', [0.0, 0.0])
+            props = feat.get('properties', {})
+            preds = {}
+            for key, value in props.items():
+                if key.startswith('pred_thr_'):
+                    preds[key.replace('pred_thr_', '')] = int(float(value)) if value is not None and not pd.isna(value) else None
+            ref = props.get('molca_code')
+            points.append([float(coords[0]), float(coords[1]), int(float(ref)) if ref is not None else -1, preds])
+
+        if len(points) > MAX_DASHBOARD_POINTS:
+            random.seed(42)
+            points = random.sample(points, MAX_DASHBOARD_POINTS)
+            print(f"    - Downsampled points from {len(features)} to {MAX_DASHBOARD_POINTS}")
+    except Exception as e:
+        print(f"Error loading point samples from {geojson_path}: {e}")
+    return points
+
+
+def read_threshold_metrics(csv_path, region, year, val_set, nodata_summary):
+    """Returns (records for compiled_molcopa_overall.csv, per-threshold metrics for the dashboard)."""
+    records, dashboard_metrics = [], {}
+    if not csv_path.exists():
+        return records, dashboard_metrics
+    try:
+        m_df = pd.read_csv(csv_path)
+        if 'set' in m_df.columns:
+            m_df = m_df[m_df['set'] == 'test']
+        for _, row in m_df.iterrows():
+            thr = row['threshold']
+            sample_coverage = to_float(row['coverage'])
+            oa, kappa = to_float(row['overall_acc']), to_float(row['Kappa'])
+            record = {
+                'region': region,
+                'year': year,
+                'validation_set': val_set,
+                'threshold': thr,
+                'threshold_label': threshold_display_name(thr),
+                'supports': int(row['supports']),
+                'sample_coverage': sample_coverage,
+                'pixel_valid_ratio': nodata_summary.get(thr, {}).get('valid_ratio'),
+                'overall_acc': oa,
+                'kappa': kappa,
+            }
+            class_perf = {}
+            for cls_name in CODE_TO_CLASS.values():
+                perf = {
+                    'pa': optional_float(row, f'Rec_{cls_name}'),
+                    'ua': optional_float(row, f'Prec_{cls_name}'),
+                    'f1': optional_float(row, f'F1_{cls_name}'),
+                    'support': optional_int(row, f'Support_{cls_name}'),
+                }
+                class_perf[cls_name] = perf
+                record[f'F1_{cls_name}'] = perf['f1']
+                record[f'PA_{cls_name}'] = perf['pa']
+                record[f'UA_{cls_name}'] = perf['ua']
+                record[f'samples_{cls_name}'] = perf['support']
+            records.append(record)
+            dashboard_metrics[thr] = {
+                'supports': record['supports'],
+                'sample_coverage': sample_coverage,
+                'oa': oa,
+                'kappa': kappa,
+                'class_performance': class_perf,
+            }
+    except Exception as e:
+        print(f"Error reading metrics CSV {csv_path}: {e}")
+    return records, dashboard_metrics
+
+
+def order_thresholds(thresholds, nodata_summary):
+    """Loosest to strictest: descending pixel valid ratio; thresholds without NoData stats go last."""
+    def key(thr):
+        ratio = nodata_summary.get(thr, {}).get('valid_ratio')
+        return (ratio is None, -(ratio or 0.0), str(thr))
+    return sorted(set(thresholds), key=key)
+
+
+def build_grid_geojson(tile_geoms, tile_threshold_props):
+    return {
+        'type': 'FeatureCollection',
+        'features': [
+            {'type': 'Feature', 'geometry': geom,
+             'properties': {'tile_id': tid, 'thresholds': tile_threshold_props.get(tid, {})}}
+            for tid, geom in tile_geoms.items()
+        ],
+    }
+
+
 def main():
+    # param parsing
     parser = argparse.ArgumentParser(description="Aggregate MOLCOPA threshold-level evaluation results.")
     parser.add_argument("--input_dirs", nargs="+", required=True, help="Raw input directories containing MOLCOPA results.")
     parser.add_argument("--out_dir", required=True, help="Output directory to save compiled results.")
@@ -42,16 +282,13 @@ def main():
     out_path = Path(args.out_dir)
     out_path.mkdir(parents=True, exist_ok=True)
 
-    scan_paths = [Path(d) for d in args.input_dirs]
-    
     overall_records = []
     class_area_records = []
     nodata_summary_records = []
-    
-    # Store aggregated dashboard data
     dashboard_data = {}
+    seen_datasets = {}
 
-    for scan_path in scan_paths:
+    for scan_path in [Path(d) for d in args.input_dirs]:
         print(f"Scanning directory: {scan_path}")
         if not scan_path.exists():
             print(f"Warning: path {scan_path} does not exist.")
@@ -61,369 +298,94 @@ def main():
         for path in scan_path.rglob("*"):
             if not path.is_dir():
                 continue
-            
             region, year = parse_region_year_from_dir(path.name)
             if not region or not year:
                 continue
-
             stats_dir = path / "Stats"
             if not stats_dir.exists():
                 continue
-
+            if (region, year) in seen_datasets:
+                print(f"Warning: {region}_{year} found again in {path}; keeping {seen_datasets[(region, year)]}")
+                continue
+            seen_datasets[(region, year)] = path
             print(f"Found MOLCOPA directory: {path.name} (Region: {region}, Year: {year})")
-            
-            # 1. Parse valid_data_stats if it exists
+
+            # 1. Map-level statistics from valid_data_stats (independent of any validation set)
             valid_data_dir = stats_dir / "valid_data_stats"
-            nodata_summary_df = pd.DataFrame()
-            tile_geoms = {}
-            tile_threshold_props = {}
-            
-            if valid_data_dir.exists():
-                # Read total no-data summary
-                nodata_summary_csv = valid_data_dir / "nodata_analysis_summary.csv"
-                if nodata_summary_csv.exists():
-                    try:
-                        ns_df = pd.read_csv(nodata_summary_csv)
-                        for _, row in ns_df.iterrows():
-                            thr_name = row['label_pattern']
-                            val_total = int(row['valid_pixel_total'])
-                            nd_total = int(row['nodata_pixel_total'])
+            ds_nodata_records = read_nodata_summary(valid_data_dir / "nodata_analysis_summary.csv", region, year)
+            nodata_summary_records.extend(ds_nodata_records)
+            ds_nodata_summary = {
+                rec['threshold']: {k: rec[k] for k in ('valid_pixels', 'nodata_pixels', 'nodata_ratio', 'valid_ratio')}
+                for rec in ds_nodata_records
+            }
+            class_area_records.extend(read_class_areas(valid_data_dir / "nodata_analysis.csv", region, year))
+            tile_geoms, tile_threshold_props = read_tile_grid(valid_data_dir / "nodata_spatial_analysis.gpkg")
+            grid_geojson = build_grid_geojson(tile_geoms, tile_threshold_props)
 
-                            nodata_ratio = nd_total / (val_total + nd_total) if (val_total + nd_total) > 0 else 0.0
-                            nodata_summary_records.append({
-                                'region': region,
-                                'year': year,
-                                'threshold': thr_name,
-                                'valid_pixels': val_total,
-                                'nodata_pixels': nd_total,
-                                'nodata_ratio': float(nodata_ratio),
-                                'validata_ratio': float(1.0 - nodata_ratio),
-                            })
-                    except Exception as e:
-                        print(f"Error parsing nodata_analysis_summary.csv in {path.name}: {e}")
-
-                # Read geopackage for tile geometries and ratios
-                gpkg_path = valid_data_dir / "nodata_spatial_analysis.gpkg"
-                if gpkg_path.exists():
-                    try:
-                        gdf = gpd.read_file(gpkg_path)
-                        if not gdf.empty:
-                            # Reproject to EPSG:4326 for Leaflet map
-                            gdf = gdf.to_crs(epsg=4326)
-                            
-                            for _, row in gdf.iterrows():
-                                tid = str(row['tid'])
-                                thr = row['label_pattern']
-                                
-                                # Store geometry once (since it's constant across thresholds)
-                                if tid not in tile_geoms and row['geometry'] is not None:
-                                    tile_geoms[tid] = mapping(row['geometry'])
-                                    
-                                if tid not in tile_threshold_props:
-                                    tile_threshold_props[tid] = {}
-                                    
-                                # Compile threshold ratios for this tile
-                                ratios = {}
-                                for code, cls_name in CODE_TO_CLASS.items():
-                                    col_name = get_class_ratio_col(cls_name)
-                                    if col_name in gdf.columns:
-                                        r_val = row[col_name]
-                                        ratios[cls_name] = float(r_val) if not pd.isna(r_val) else 0.0
-                                
-                                tile_threshold_props[tid][thr] = {
-                                    'nodata_ratio': float(row['nodata_ratio']) if not pd.isna(row['nodata_ratio']) else 0.0,
-                                    'valid_ratio': float(row['valid_ratio']) if not pd.isna(row['valid_ratio']) else 0.0,
-                                    'class_ratios': ratios
-                                }
-                    except Exception as e:
-                        print(f"Error loading spatial grid from {gpkg_path.name} in {path.name}: {e}")
-
-            # 2. Parse evaluate_threshold_eval_report_{SetName} subfolders
-            for sub_path in stats_dir.glob("evaluate_threshold_eval_report_*"):
-                if not sub_path.is_dir():
-                    continue
-                
-                val_set = sub_path.name.replace("evaluate_threshold_eval_report_", "")
-                print(f"  - Parsing reference set: {val_set}")
-                
-                # A. Read threshold_metrics.csv
-                metrics_csv = sub_path / "threshold_metrics.csv"
-                if metrics_csv.exists():
-                    try:
-                        m_df = pd.read_csv(metrics_csv)
-                        if 'set' in m_df.columns:
-                            m_df = m_df[m_df['set'] == 'test']
-                        for _, row in m_df.iterrows():
-                            thr = row['threshold']
-                            
-                            # Build database overall record
-                            overall_rec = {
-                                'region': region,
-                                'year': year,
-                                'validation_set': val_set,
-                                'threshold': thr,
-                                'supports': int(row['supports']),
-                                'coverage': float(row['coverage']),
-                                'overall_acc': float(row['overall_acc']) if not pd.isna(row['overall_acc']) else None,
-                                'kappa': float(row['Kappa']) if not pd.isna(row['Kappa']) else None
-                            }
-                            
-                            # Add class-specific accuracies dynamically
-                            for cls_name in CODE_TO_CLASS.values():
-                                f1_col = f'F1_{cls_name}'
-                                pa_col = f'Rec_{cls_name}'
-                                ua_col = f'Prec_{cls_name}'
-                                support_col = f'Support_{cls_name}'
-                                
-                                overall_rec[f'F1_{cls_name}'] = float(row[f1_col]) if f1_col in row and not pd.isna(row[f1_col]) else None
-                                overall_rec[f'PA_{cls_name}'] = float(row[pa_col]) if pa_col in row and not pd.isna(row[pa_col]) else None
-                                overall_rec[f'UA_{cls_name}'] = float(row[ua_col]) if ua_col in row and not pd.isna(row[ua_col]) else None
-                                overall_rec[f'samples_{cls_name}'] = int(row[support_col]) if support_col in row and not pd.isna(row[support_col]) else 0
-                                
-                            overall_records.append(overall_rec)
-                    except Exception as e:
-                        print(f"Error reading metrics CSV in {sub_path.name}: {e}")
-
-                # B. Read threshold_class_areas.csv
-                areas_csv = sub_path / "threshold_class_areas.csv"
-                if areas_csv.exists():
-                    try:
-                        a_df = pd.read_csv(areas_csv)
-                        # columns: class, pixels, area_m2, area_ha, threshold
-                        for _, row in a_df.iterrows():
-                            c_code = int(row['class'])
-                            c_name = CODE_TO_CLASS.get(c_code, f"Class_{c_code}")
-                            thr = row['threshold']
-                            
-                            class_area_records.append({
-                                'region': region,
-                                'year': year,
-                                'validation_set': val_set,
-                                'threshold': thr,
-                                'class': c_name,
-                                'pixels': int(row['pixels']),
-                                'area_ha': float(row['area_ha'])
-                            })
-                    except Exception as e:
-                        print(f"Error reading class areas CSV in {sub_path.name}: {e}")
-
-                # C. Read points from samples_full_with_pred.geojson
-                points_geojson = sub_path / "samples_full_with_pred.geojson"
-                points_list = []
-                if points_geojson.exists():
-                    try:
-                        with open(points_geojson, 'r') as f:
-                            p_data = json.load(f)
-                        
-                        for feat in p_data.get('features', []):
-                            geom = feat.get('geometry', {})
-                            if geom.get('type') == 'Point':
-                                coords = geom.get('coordinates', [0.0, 0.0])
-                                props = feat.get('properties', {})
-                                
-                                # Extract threshold prediction codes
-                                preds = {}
-                                for pk, pv in props.items():
-                                    if pk.startswith('pred_thr_'):
-                                        thr_key = pk.replace('pred_thr_', '')
-                                        preds[thr_key] = int(float(pv)) if pv is not None and not pd.isna(pv) else None
-                                        
-                                points_list.append([
-                                    float(coords[0]), # lon
-                                    float(coords[1]), # lat
-                                    int(float(props.get('molca_code'))) if props.get('molca_code') is not None else -1,
-                                    preds
-                                ])
-                        
-                        # Downsample points for Leaflet visualization performance
-                        if len(points_list) > 10000:
-                            import random
-                            random.seed(42)
-                            points_list = random.sample(points_list, 10000)
-                            print(f"    - Downsampled points from {len(p_data.get('features', []))} to 10,000")
-                    except Exception as e:
-                        print(f"Error loading point samples from {points_geojson.name}: {e}")
-
-                # D. Store in Dashboard structures
-                dataset_key = f"{region}_{year}_{val_set}"
-                
-                # Re-parse overall metrics and class areas for this dataset
-                ds_overall_metrics = {}
-                if metrics_csv.exists():
-                    try:
-                        m_df = pd.read_csv(metrics_csv)
-                        if 'set' in m_df.columns:
-                            m_df = m_df[m_df['set'] == 'test']
-                        for _, row in m_df.iterrows():
-                            thr = row['threshold']
-                            
-                            class_perf = {}
-                            for cls_name in CODE_TO_CLASS.values():
-                                f1_col = f'F1_{cls_name}'
-                                pa_col = f'Rec_{cls_name}'
-                                ua_col = f'Prec_{cls_name}'
-                                support_col = f'Support_{cls_name}'
-                                
-                                class_perf[cls_name] = {
-                                    'pa': float(row[pa_col]) if pa_col in row and not pd.isna(row[pa_col]) else None,
-                                    'ua': float(row[ua_col]) if ua_col in row and not pd.isna(row[ua_col]) else None,
-                                    'f1': float(row[f1_col]) if f1_col in row and not pd.isna(row[f1_col]) else None,
-                                    'support': int(row[support_col]) if support_col in row and not pd.isna(row[support_col]) else 0
-                                }
-                                
-                            ds_overall_metrics[thr] = {
-                                'supports': int(row['supports']),
-                                'coverage': float(row['coverage']),
-                                'oa': float(row['overall_acc']) if not pd.isna(row['overall_acc']) else None,
-                                'kappa': float(row['Kappa']) if not pd.isna(row['Kappa']) else None,
-                                'class_performance': class_perf
-                            }
-                    except Exception as e:
-                        print(f"Error building dashboard metrics from {metrics_csv.name} in {sub_path.name}: {e}")
-
-                # Fetch NoData summary list for this dataset
-                ds_nodata_summary = {}
-                if len(nodata_summary_records) > 0:
-                    for rec in nodata_summary_records:
-                        if rec['region'] == region and rec['year'] == year:
-                            ds_nodata_summary[rec['threshold']] = {
-                                'valid_pixels': rec['valid_pixels'],
-                                'nodata_pixels': rec['nodata_pixels'],
-                                'nodata_ratio': rec['nodata_ratio']
-                            }
-
-                # Construct grid features
-                grid_features = []
-                for tid, geom_dict in tile_geoms.items():
-                    grid_features.append({
-                        'type': 'Feature',
-                        'geometry': geom_dict,
-                        'properties': {
-                            'tile_id': tid,
-                            'thresholds': tile_threshold_props.get(tid, {})
-                        }
-                    })
-
-                # Store fully aggregated dictionary entry
-                dashboard_data[dataset_key] = {
+            def dashboard_entry(val_set, overall, points):
+                order = order_thresholds(list(overall) + list(ds_nodata_summary), ds_nodata_summary)
+                return {
                     'region': region,
                     'year': year,
                     'validation_set': val_set,
-                    'overall': ds_overall_metrics,
+                    'overall': overall,
                     'nodata_summary': ds_nodata_summary,
-                    'points': points_list,
-                    'grid_geojson': {
-                        'type': 'FeatureCollection',
-                        'features': grid_features
-                    }
+                    'threshold_order': order,
+                    'threshold_labels': {thr: threshold_display_name(thr) for thr in order},
+                    'points': points,
+                    'grid_geojson': grid_geojson,
                 }
 
-            # Fallback: if no validation reports exist, but valid_data_stats is present (e.g. for 2024), register anyway
-            val_reports = list(stats_dir.glob("evaluate_threshold_eval_report_*"))
-            if not val_reports:
-                ds_nodata_summary = {}
-                for rec in nodata_summary_records:
-                    if rec['region'] == region and rec['year'] == year:
-                        ds_nodata_summary[rec['threshold']] = {
-                            'valid_pixels': rec['valid_pixels'],
-                            'nodata_pixels': rec['nodata_pixels'],
-                            'nodata_ratio': rec['nodata_ratio']
-                        }
+            # 2. Point validation reports: evaluate_threshold_eval_report_{SetName}
+            reports = sorted(p for p in stats_dir.glob("evaluate_threshold_eval_report_*") if p.is_dir())
+            for sub_path in reports:
+                val_set = sub_path.name.replace("evaluate_threshold_eval_report_", "")
+                print(f"  - Parsing reference set: {val_set}")
+                records, ds_overall = read_threshold_metrics(
+                    sub_path / "threshold_metrics.csv", region, year, val_set, ds_nodata_summary)
+                overall_records.extend(records)
+                points = read_points(sub_path / "samples_full_with_pred.geojson")
+                dashboard_data[f"{region}_{year}_{val_set}"] = dashboard_entry(val_set, ds_overall, points)
 
-                if valid_data_dir.exists() and (len(tile_geoms) > 0 or len(ds_nodata_summary) > 0):
-                    val_set = "No_Validation"
-                    print(f"  - No validation reports found, but valid_data_stats exists. Registering empty validation set for {region}_{year}")
-
-                    dataset_key = f"{region}_{year}_{val_set}"
-
-                    grid_features = []
-                    for tid, geom_dict in tile_geoms.items():
-                        grid_features.append({
-                            'type': 'Feature',
-                            'geometry': geom_dict,
-                            'properties': {
-                                'tile_id': tid,
-                                'thresholds': tile_threshold_props.get(tid, {})
-                            }
-                        })
-                        
-                    dashboard_data[dataset_key] = {
+            # 3. No validation reports (e.g. 2024): register the map-level statistics only
+            if not reports and (tile_geoms or ds_nodata_summary):
+                val_set = "No_Validation"
+                print(f"  - No validation reports found, but valid_data_stats exists. Registering empty validation set for {region}_{year}")
+                dashboard_data[f"{region}_{year}_{val_set}"] = dashboard_entry(val_set, {}, [])
+                for thr, nd in ds_nodata_summary.items():
+                    overall_records.append({
                         'region': region,
                         'year': year,
                         'validation_set': val_set,
-                        'overall': {},
-                        'nodata_summary': ds_nodata_summary,
-                        'points': [],
-                        'grid_geojson': {
-                            'type': 'FeatureCollection',
-                            'features': grid_features
-                        }
-                    }
-
-                    # Parse class areas for fallback (e.g., 2024) from nodata_analysis.csv
-                    nodata_analysis_csv = valid_data_dir / "nodata_analysis.csv"
-                    if nodata_analysis_csv.exists():
-                        try:
-                            na_df = pd.read_csv(nodata_analysis_csv)
-                            grouped = na_df.groupby('label_pattern')
-                            for thr_name, group in grouped:
-                                for code, cls_name in CODE_TO_CLASS.items():
-                                    col = get_class_count_col(cls_name)
-                                    if col in group.columns:
-                                        total_pixels = int(group[col].sum())
-                                        area_m2 = total_pixels * 100.0
-                                        area_ha = area_m2 / 10000.0
-                                        
-                                        class_area_records.append({
-                                            'region': region,
-                                            'year': year,
-                                            'validation_set': val_set,
-                                            'threshold': thr_name,
-                                            'class': cls_name,
-                                            'pixels': total_pixels,
-                                            'area_ha': area_ha
-                                        })
-                        except Exception as e:
-                            print(f"  - Error parsing nodata_analysis.csv for fallback class areas: {e}")
-
-                    # Parse overall records for fallback (e.g., 2024) to populate coverage
-                    for thr_name, rec in ds_nodata_summary.items():
-                        overall_records.append({
-                            'region': region,
-                            'year': year,
-                            'validation_set': val_set,
-                            'threshold': thr_name,
-                            'supports': 0,
-                            'coverage': 1.0 - rec['nodata_ratio'],
-                            'overall_acc': None,
-                            'kappa': None
-                        })
+                        'threshold': thr,
+                        'threshold_label': threshold_display_name(thr),
+                        'supports': 0,
+                        'sample_coverage': None,
+                        'pixel_valid_ratio': nd['valid_ratio'],
+                        'overall_acc': None,
+                        'kappa': None,
+                    })
 
     # Save consolidated CSV databases
     if not overall_records and not class_area_records and not nodata_summary_records:
         print("Error: No MOLCOPA results found in the given input directories.")
         return
 
-    if overall_records:
-        df_overall = pd.DataFrame(overall_records)
-        df_overall = df_overall.drop_duplicates(subset=['region', 'year', 'validation_set', 'threshold'])
-        df_overall.to_csv(out_path / "compiled_molcopa_overall.csv", index=False)
-        print(f"Saved compiled overall metrics database to: {out_path / 'compiled_molcopa_overall.csv'}")
-
-    if class_area_records:
-        df_areas = pd.DataFrame(class_area_records)
-        df_areas = df_areas.drop_duplicates(subset=['region', 'year', 'validation_set', 'threshold', 'class'])
-        df_areas.to_csv(out_path / "compiled_molcopa_class_areas.csv", index=False)
-        print(f"Saved compiled class area distributions to: {out_path / 'compiled_molcopa_class_areas.csv'}")
-
-    if nodata_summary_records:
-        df_nodata = pd.DataFrame(nodata_summary_records)
-        df_nodata = df_nodata.drop_duplicates(subset=['region', 'year', 'threshold'])
-        df_nodata.to_csv(out_path / "compiled_molcopa_nodata_summary.csv", index=False)
-        print(f"Saved compiled region-level nodata summaries to: {out_path / 'compiled_molcopa_nodata_summary.csv'}")
+    outputs = [
+        (overall_records, "compiled_molcopa_overall.csv", "overall metrics database"),
+        (class_area_records, "compiled_molcopa_class_areas.csv", "class area distributions"),
+        (nodata_summary_records, "compiled_molcopa_nodata_summary.csv", "region-level nodata summaries"),
+    ]
+    for records, filename, description in outputs:
+        if records:
+            pd.DataFrame(records).to_csv(out_path / filename, index=False)
+            print(f"Saved compiled {description} to: {out_path / filename}")
 
     # Build interactive HTML Dashboard
     build_dashboard_html(dashboard_data, out_path / "molcopa_dashboard.html")
+
+    # Valid pixel ratio figures (PNG + SVG) in <out_dir>/figures
+    plot_valid_ratio_figures(out_path, out_path / "figures")
 
 def build_dashboard_html(dashboard_data, output_filepath):
     # Serialize dashboard data into JSON
@@ -525,9 +487,8 @@ def build_dashboard_html(dashboard_data, output_filepath):
                     </div>
                     <input id="threshold-slider" type="range" min="0" max="8" step="1" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 focus:outline-none">
                     <div class="flex justify-between text-[8px] text-gray-400 font-bold px-1">
-                        <span>STRICTER (N)</span>
-                        <span>MAJORITY</span>
-                        <span>LOOSER (N-1)</span>
+                        <span>LOOSER (more coverage)</span>
+                        <span>STRICTER (less coverage)</span>
                     </div>
                 </div>
             </div>
@@ -561,7 +522,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
                             <div id="stat-support" class="text-base font-bold text-purple-600 mt-1">--</div>
                         </div>
                         <div class="bg-gray-50 p-3 rounded-xl border border-gray-200 text-center shadow-sm">
-                            <div class="text-[9px] font-semibold text-gray-500 uppercase tracking-wider">Spatial Coverage</div>
+                            <div class="text-[9px] font-semibold text-gray-500 uppercase tracking-wider">Valid Pixel Ratio</div>
                             <div id="stat-coverage" class="text-base font-bold text-orange-600 mt-1">--</div>
                         </div>
                     </div>
@@ -736,6 +697,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
                     <div class="flex items-center"><span class="legend-color-box" style="background-color: #fca5a5"></span>20% - 40%</div>
                     <div class="flex items-center"><span class="legend-color-box" style="background-color: #fecaca"></span>5% - 20%</div>
                     <div class="flex items-center"><span class="legend-color-box" style="background-color: #fee2e2"></span>&lt; 5% NoData</div>
+                    <div class="flex items-center"><span class="legend-color-box" style="background-color: #d1d5db"></span>No statistics</div>
                 `;
             }
         }
@@ -786,16 +748,8 @@ def build_dashboard_html(dashboard_data, output_filepath):
             const ds = rawData[activeDatasetKey];
             if (!ds) return;
 
-            // Load available thresholds
-            const hasOverall = Object.keys(ds.overall).length > 0;
-            const availableThresholds = hasOverall ? Object.keys(ds.overall) : Object.keys(ds.nodata_summary);
-            thresholdList = availableThresholds.sort((a, b) => {
-                if (a === 'N') return -1;
-                if (b === 'N') return 1;
-                if (a === 'N-1') return 1;
-                if (b === 'N-1') return -1;
-                return a.localeCompare(b);
-            });
+            // Thresholds ordered loosest -> strictest (descending valid pixel ratio), computed in Python
+            thresholdList = ds.threshold_order;
 
             // Adjust slider range
             thresholdSlider.max = thresholdList.length - 1;
@@ -825,7 +779,8 @@ def build_dashboard_html(dashboard_data, output_filepath):
         function updateThresholdDisplay() {
             const idx = parseInt(thresholdSlider.value);
             activeThreshold = thresholdList[idx] || "";
-            thresholdLabelDisplay.textContent = activeThreshold.replace('_', ' ');
+            const ds = rawData[activeDatasetKey];
+            thresholdLabelDisplay.textContent = (ds && ds.threshold_labels[activeThreshold]) || activeThreshold;
             
             renderActiveStats();
             renderMapLayers();
@@ -835,21 +790,18 @@ def build_dashboard_html(dashboard_data, output_filepath):
             const ds = rawData[activeDatasetKey];
             if (!ds) return;
             
-            const hasOverall = Object.keys(ds.overall).length > 0;
-            const stats = hasOverall ? ds.overall[activeThreshold] : null;
-            
+            const stats = ds.overall[activeThreshold] || null;
+
+            // Valid pixel ratio is a map property, available with or without point validation
+            const nd = ds.nodata_summary[activeThreshold];
+            document.getElementById('stat-coverage').textContent =
+                nd && nd.valid_ratio !== null ? (nd.valid_ratio * 100).toFixed(1) + '%' : '--';
+
             if (!stats) {
                 // Clear active stats and show N/A
                 document.getElementById('stat-oa').textContent = '--';
                 document.getElementById('stat-kappa').textContent = '--';
                 document.getElementById('stat-support').textContent = '0';
-                
-                if (ds.nodata_summary[activeThreshold]) {
-                    const nd = ds.nodata_summary[activeThreshold];
-                    document.getElementById('stat-coverage').textContent = ((1.0 - nd.nodata_ratio) * 100).toFixed(1) + '%';
-                } else {
-                    document.getElementById('stat-coverage').textContent = '--';
-                }
 
                 document.getElementById('metrics-table-body').innerHTML = '<tr><td colspan="4" class="p-4 text-center text-gray-500 text-xs font-semibold">No point validation data is available for this product. Use the Grids View (NoData) on the map to visualize confidence layers.</td></tr>';
                 document.getElementById('confusion-matrix-table').innerHTML = '<tr><td class="p-4 text-gray-400 text-center text-xs font-medium">No point metrics available.</td></tr>';
@@ -858,8 +810,9 @@ def build_dashboard_html(dashboard_data, output_filepath):
 
             document.getElementById('stat-oa').textContent = stats.oa !== null ? (stats.oa * 100).toFixed(1) + '%' : '--';
             document.getElementById('stat-kappa').textContent = stats.kappa !== null ? stats.kappa.toFixed(2) : '--';
-            document.getElementById('stat-support').textContent = stats.supports;
-            document.getElementById('stat-coverage').textContent = (stats.coverage * 100).toFixed(1) + '%';
+            document.getElementById('stat-support').textContent = stats.sample_coverage !== null
+                ? `${stats.supports} (${(stats.sample_coverage * 100).toFixed(1)}% of samples)`
+                : `${stats.supports}`;
 
             // Class table
             const tbody = document.getElementById('metrics-table-body');
@@ -920,7 +873,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
                     }
 
                     const trueLabel = CODE_TO_CLASS[true_code] || "Unknown";
-                    const predLabel = pred_code !== null ? (CODE_TO_CLASS[pred_code] || "Unknown") : "Masked";
+                    const predLabel = pred_code != null ? (CODE_TO_CLASS[pred_code] || "Unknown") : "Masked";
 
                     const marker = L.circleMarker([lat, lon], {
                         radius: 5,
@@ -945,11 +898,12 @@ def build_dashboard_html(dashboard_data, output_filepath):
                 currentGridsLayer = L.geoJSON(ds.grid_geojson, {
                     style: function(feat) {
                         const props = feat.properties.thresholds[activeThreshold];
-                        const nd_ratio = props ? props.nodata_ratio : 0.0;
-                        
-                        // Dynamic Red gradient for NoData ratio
+                        const nd_ratio = props ? props.nodata_ratio : null;
+
+                        // Dynamic Red gradient for NoData ratio; grey when the tile has no statistics
                         let fillColor = "#fee2e2";
-                        if (nd_ratio > 0.8) fillColor = "#991b1b";
+                        if (nd_ratio === null) fillColor = "#d1d5db";
+                        else if (nd_ratio > 0.8) fillColor = "#991b1b";
                         else if (nd_ratio > 0.6) fillColor = "#dc2626";
                         else if (nd_ratio > 0.4) fillColor = "#f87171";
                         else if (nd_ratio > 0.2) fillColor = "#fca5a5";
@@ -965,13 +919,17 @@ def build_dashboard_html(dashboard_data, output_filepath):
                     onEachFeature: function(feat, layer) {
                         const tid = feat.properties.tile_id;
                         const props = feat.properties.thresholds[activeThreshold];
-                        const nd_ratio = props ? (props.nodata_ratio * 100).toFixed(1) + '%' : '0%';
-                        const val_ratio = props ? (props.valid_ratio * 100).toFixed(1) + '%' : '100%';
-                        
-                        layer.bindTooltip(`
+                        const fmt = v => v === null || v === undefined ? null : (v * 100).toFixed(1) + '%';
+                        const nd_ratio = props ? fmt(props.nodata_ratio) : null;
+                        const val_ratio = props ? fmt(props.valid_ratio) : null;
+
+                        layer.bindTooltip(nd_ratio === null ? `
+                            <b>Tile:</b> ${tid}<br>
+                            No statistics for this threshold
+                        ` : `
                             <b>Tile:</b> ${tid}<br>
                             <b>NoData Ratio:</b> ${nd_ratio}<br>
-                            <b>Valid Ratio:</b> ${val_ratio}
+                            <b>Valid Ratio:</b> ${val_ratio ?? '--'}
                         `);
                         
                         layer.on('click', () => {
@@ -1006,7 +964,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
 
             const curve_thresholds = thresholdList;
             const hasOverall = Object.keys(ds.overall).length > 0;
-            const curve_valid = curve_thresholds.map(t => ds.nodata_summary[t] ? (1.0 - ds.nodata_summary[t].nodata_ratio) * 100 : null);
+            const curve_valid = curve_thresholds.map(t => ds.nodata_summary[t] && ds.nodata_summary[t].valid_ratio !== null ? ds.nodata_summary[t].valid_ratio * 100 : null);
 
             if (chartTradeoff) chartTradeoff.destroy();
             const ctx1 = document.getElementById('chart-tradeoff').getContext('2d');
@@ -1020,7 +978,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
             };
 
             if (hasOverall) {
-                const curve_oas = curve_thresholds.map(t => ds.overall[t] ? ds.overall[t].oa * 100 : null);
+                const curve_oas = curve_thresholds.map(t => ds.overall[t] && ds.overall[t].oa !== null ? ds.overall[t].oa * 100 : null);
                 datasets.push({
                     label: 'Overall Accuracy (OA %)',
                     data: curve_oas,
@@ -1084,7 +1042,7 @@ def build_dashboard_html(dashboard_data, output_filepath):
             chartTradeoff = new Chart(ctx1, {
                 type: 'line',
                 data: {
-                    labels: curve_thresholds.map(t => t.replace('_', ' ')),
+                    labels: curve_thresholds.map(t => ds.threshold_labels[t] || t),
                     datasets: datasets
                 },
                 options: {

@@ -366,6 +366,7 @@ if __name__ == "__main__":
         for ele in legend_lst 
         if ele['Label'].upper() not in ["NO DATA", 'NODATA'] 
     } # ignore nodata code <-> label
+    print(f"Loaded legend from {args.legend}: {label_map}")
 
     evaluate(
         samples_path=args.samples,

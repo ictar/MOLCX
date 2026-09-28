@@ -58,14 +58,49 @@ Compiles results into vertical (by comparison) and horizontal (by tile) formats.
 
 #### Global Super-Aggregation: `super_aggregate_results.py`
 Aggregates results **across** multiple regions and years (e.g., Africa + Amazon + Siberia) to provide a global performance overview.
-- **Inputs**: Scans for the output of `aggregate_benchmark_results.py` (`compiled_*.csv` files).
+- **Inputs**: Scans for the output of `aggregate_benchmark_results.py` (`compiled_*.csv` files, including `compiled_all_counts.csv`).
+- **Added columns** (in every metrics sheet):
+  - `Strategy`: readable MOLCOPA strategy name parsed from `Comparison_Group` (e.g. `compare_molcx_Majority_3_09_esa_cci_ph2` → `Majority_3_09`).
+  - `Coverage_Pct`: fraction of MOLCOPA pixels in the tile that are not No Data, derived from the class pixel counts.
 - **Outputs**:
-  - `summary_region_*.xlsx`: Performance breakdown for each region.
-  - `summary_year_*.xlsx`: Performance breakdown for each production year.
-  - `summary_global_performance.xlsx`: The master report with global trends and static performance metrics.
+  - `summary_by_region/summary_region_*.xlsx`, `summary_by_year/summary_year_*.xlsx`, `summary_by_tile/summary_tile_*.xlsx`: per-region / per-year / per-tile breakdowns.
+  - `summary_global_performance.xlsx`: the master report, with sheets:
+    - `Trend_Metrics_Across_Years`, `Trend_IoU_Across_Years`: mean metrics per year and strategy.
+    - `Global_Metrics`, `Global_IoUs`, `Global_PA/UA/F1/Support`: one row per strategy, all regions/years/tiles combined.
+    - `Strategy_Ranking`: decision-level summary, strategies ranked by mean `Overall_Accuracy` with `Coverage_Pct`, sample count `N` and `Rank`.
+    - `Strategy_Ranking_By_Region`: the same ranking within each region.
 - **Usage**:
   ```bash
   python3 comparator/super_aggregate_results.py --base_dirs "/path/to/region1" "/path/to/region2" --output_dir "./global_reports"
+  ```
+
+#### Strategy Ranking Plots: `plot_strategy_ranking.py`
+Plots the `Strategy_Ranking` / `Strategy_Ranking_By_Region` sheets of `summary_global_performance.xlsx`.
+- **Outputs** (default: `plots/` next to the summary file):
+  - `strategy_ranking_bar_<Region>.png`: per-region ranking by `Overall_Accuracy`, each bar annotated with coverage.
+  - `strategy_ranking_bar.png`: the same ranking over all regions. All bar charts share the x-axis range, so they can be compared directly.
+  - `strategy_accuracy_vs_coverage.png`: accuracy vs. coverage trade-off; small markers = mean per region (shape = region), large black-edged markers = overall mean per strategy.
+- **Usage**:
+  ```bash
+  python3 comparator/plot_strategy_ranking.py --summary_xlsx "/path/to/super_aggregated_results/summary_global_performance.xlsx"
+  ```
+
+#### CCI HRLC Benchmarking Data Pack: `build_cci_benchmark_pack.py`
+Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile `*_confusion_matrix.csv` files written by `comparator.py` (rows = MOLCOPA reference, columns = CCI HRLC, pixel counts).
+- **Pooled metrics**: scope-level metrics are computed on the pixel-summed confusion matrix of all tiles in the scope (Region-Year / Region / Year / All), not by averaging per-tile values. The unweighted tile mean is kept as `OA_TileMean` for comparison.
+- **CSV outputs** (all strategies, long format for filtering/pivoting):
+  - `tile_confusion_long.csv`: atomic data, one row per strategy × region × year × tile × MOLCOPA class × CCI class.
+  - `tile_metrics.csv`: OA, Kappa and Pontius disagreement per tile.
+  - `pooled_confusion_long.csv`, `pooled_metrics.csv`: pooled confusion matrices and OA / Kappa / disagreement per scope and strategy.
+  - `pooled_class_metrics.csv`: per-class CCI user's / producer's accuracy, F1, IoU and class-area shares (CCI vs. MOLCOPA).
+- **Excel report** `cci_benchmark_report_<strategy>.xlsx` for one reference strategy: `README` (definitions), `Overview`, `Class_Accuracy`, `Strategy_Sensitivity` (how CCI's OA changes with the reference strategy) and `CM_*` pooled confusion matrices with totals.
+- **Usage**:
+  ```bash
+  python3 comparator/build_cci_benchmark_pack.py \
+    --base_dirs "/path/to/Historic_products_processing/MOLCOPA" "/path/to/Static_products_processing/MOLCOPA" \
+    --legend "/path/to/MOLCA_legend.csv" \
+    --reference_strategy Majority_3_09 \
+    --out_dir "/path/to/cci_benchmark_pack"
   ```
 
 #### Land Cover Correlation Analysis: `plot_lc_metric_correlations.py`
@@ -77,7 +112,24 @@ Analyzes the relationship between Land Cover class occupancy (how much of a tile
   ```
 
 #### 🌻 Batch Script: `batch_aggregate_all.sh`
-Automatically scans the repository for `Comparison` folders and runs the **aggregator, super-aggregator, and land cover correlation analysis**.
+Scans every directory in `BASE_SCAN_DIRS` for `*_UTM/Comparison` folders and runs, in order:
+1. `aggregate_benchmark_results.py` for each region/year (output stays in place: `<Region>_<Year>_UTM/Comparison/benchmark_tiles/aggregated_results/`);
+2. `super_aggregate_results.py`;
+3. `plot_strategy_ranking.py`;
+4. `build_cci_benchmark_pack.py` (reference strategy set by `REFERENCE_STRATEGY`, classes ordered by `LEGEND_CSV`);
+5. `plot_lc_metric_correlations.py`, once per scan directory.
+
+- **Configuration** (top of the script): `BASE_SCAN_DIRS`, `OUTPUT_ROOT`, `LEGEND_CSV`, `REFERENCE_STRATEGY`. The script exits immediately if `OUTPUT_ROOT` is empty.
+- **Output location**: all cross-region results (steps 2–5) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
+  ```
+  $OUTPUT_ROOT/super_aggregated_results/
+  ├── summary_global_performance.xlsx, summary_by_region/, summary_by_year/, summary_by_tile/, super_compiled_*.csv
+  ├── plots/                  # strategy ranking bars (per region + overall), accuracy-vs-coverage scatter
+  ├── cci_benchmark_pack/     # CCI HRLC benchmarking CSVs + cci_benchmark_report_<strategy>.xlsx
+  └── lc_correlation/
+      └── <parent>_<scan_dir>/  # e.g. Historic_products_processing_MOLCOPA: lc_indice_correlation.csv + lc_indice_correlation_plots/
+  ```
+  The correlation results get one subfolder per scan directory because `plot_lc_metric_correlations.py` writes its CSV one level above `--output_dir`; a shared folder would let the scan directories overwrite each other.
 - **Usage**:
   ```bash
   ./comparator/batch_aggregate_all.sh
@@ -103,7 +155,7 @@ Aggregates multiple regional Folium maps into a single, unified interactive dash
 - **Features**: Live search by region/year, zero-latency switching via `srcdoc`, and a premium dark-mode interface.
 - **Usage**:
   ```bash
-  python3 comparator/super_aggregate_maps.py --base_dir "/path/to/scan" --output "master_dashboard.html"
+  python3 comparator/super_aggregate_maps.py --base_dirs "/path/to/scan1" "/path/to/scan2" --output "master_dashboard.html"
   ```
 
 #### 🌻 Batch Script: `batch_generate_maps.sh`
@@ -188,16 +240,39 @@ This pipeline aggregates evaluation runs that use varying confidence/probability
 
 #### Core Tool: `aggregate_molcopa_results.py`
 Scans output reports recursively across validation sets (e.g., `SRSVal`, `Trento`) and collects threshold metrics and NoData/masked pixel ratios.
-- **Databases**:
-  - `compiled_molcopa_overall.csv`: Compiled metrics (supports, coverage, OA, Kappa, class F1/PA/UA) across thresholds.
-  - `compiled_molcopa_class_areas.csv`: Land cover class pixel counts and area sizes (ha) under thresholds.
-  - `compiled_molcopa_nodata_summary.csv`: Region-level valid and masked pixel ratios per threshold.
+- **Databases** (every table has `threshold`, the raw strategy name, and `threshold_label`, a display name without underscores, e.g. `Majority_3_067` → `Majority (0.67)`, `MixOAMajor_3_067` → `MixOAMajor (0.67)`, `N-1` → `N-1`):
+  - `compiled_molcopa_overall.csv`: point-validation metrics per region / year / validation set / threshold: `supports`, OA, Kappa, class F1/PA/UA, and two different coverage measures:
+    - `sample_coverage`: share of validation points that receive a label (from `threshold_metrics.csv`; empty for products without validation, `validation_set = No_Validation`);
+    - `pixel_valid_ratio`: share of map pixels that are not NoData (same value as `valid_ratio` in the NoData summary).
+  - `compiled_molcopa_class_areas.csv`: per region / year / threshold / class, computed from `Stats/valid_data_stats/nodata_analysis.csv` (whole map, independent of the validation set):
+    - `pixels`, `area_ha`: the pixel size of each tile is derived from its pixel count and the 109.8 km MGRS tile side (10 m for the static 2019 products, 30 m for the historic ones);
+    - `ratio_of_total`: class pixels / all pixels (sums over classes to the valid pixel ratio);
+    - `ratio_of_valid`: class pixels / valid pixels (class composition of the mapped area).
+  - `compiled_molcopa_nodata_summary.csv`: one row per region / year / threshold with the overall `valid_pixels`, `nodata_pixels`, `nodata_ratio` and `valid_ratio`, followed by three columns per class:
+    - `pixels_<Class>`: class pixel count;
+    - `ratio_of_total_<Class>`: class pixels / all pixels (sums over classes to `valid_ratio`);
+    - `ratio_of_valid_<Class>`: class pixels / valid pixels (sums to 1).
+
+    These are the same numbers as `compiled_molcopa_class_areas.csv`, in wide format (classes as columns) instead of one row per class.
 - **Interactive Web Dashboard (`molcopa_dashboard.html`)**:
-  - **Threshold Slider Simulation**: Allows users to drag a slider to simulate the effect of threshold choices on spatial coverage and classification correctness.
+  - **Threshold Slider Simulation**: Allows users to drag a slider to simulate the effect of threshold choices on spatial coverage and classification correctness. Thresholds are ordered per dataset from the loosest (highest valid pixel ratio) to the strictest, and shown with their display names.
+  - **Stats Cards**: OA, Kappa, valid support (with the sample coverage) and the valid pixel ratio of the active threshold.
   - **Dual-Layer Leaflet Map**: 
     - *Points View*: Validation scatter markers (downsampled to 10,000 max points with Canvas renderer) colored dynamically by correctness: 🟢 Correct, 🔴 Incorrect, ⚪ Masked (NoData).
-    - *Grids View*: MGRS grid boundaries colored dynamically by their local NoData ratio (light to dark red) under the active threshold. (Automatically defaults to Grids View and disables Points View if point validation data is absent).
-  - **Trade-off Curves**: Dual-axis line charts showing overall accuracy vs. coverage curves and total NoData ratio trend lines.
+    - *Grids View*: MGRS grid boundaries colored dynamically by their local NoData ratio (light to dark red) under the active threshold; grey when a tile has no statistics. (Automatically defaults to Grids View and disables Points View if point validation data is absent).
+  - **Trade-off Curves**: Dual-axis line chart of overall accuracy and valid pixel ratio across the ordered thresholds.
+- **Figures (`figures/`, PNG + SVG with editable text)**, generated at the end of every run by `plot_molcopa_valid_ratio.py`:
+  - `valid_ratio_dumbbell_<Region>` and `valid_ratio_dumbbell_all_regions`: overall valid pixel ratio per strategy, one dot per year, each dot labelled with its value (lower value on the left, higher on the right; the top row also names the year) (year labels include the pixel size derived from the class areas, e.g. `2019 (10 m)`); strategies ordered by family, each from loose to strict.
+  - `class_retention_heatmap_<Region>` and `class_retention_heatmap_all_regions`: rows = classes (only those reaching 1% of the valid area), columns = strategies, one panel per year; each cell = class pixels under the strategy as % of the same class under `Majority (0)`. Values above 100 are possible for strategies outside the Majority family; the colour is capped at 100.
+  - Raw class distribution, two bases (`total` = share of all pixels, with a `NoData` row/segment; `valid` = share of the valid pixels), each as:
+    - `class_share_heatmap_{total,valid}_<Region>` / `_all_regions`: same layout as the retention heatmap, values in % with two decimals;
+    - `class_share_bars_{total,valid}_<Region>` / `_all_regions`: one stacked bar per strategy, one panel per year; segments ≥10% carry their value.
+    Every class with at least one pixel in the region is shown individually (no `Other` grouping), so shares below 0.005% appear as `0.00`. Class colours in the bars come from the validated categorical palette, not the land-cover legend, because the legend colours are not distinguishable enough when stacked next to each other; Built-up (dark grey) and Permanent ice and snow (light blue) get neutral steps because the palette has eight hues. `--min_class_share` only filters the retention heatmaps.
+  - Standalone (e.g. with another base strategy or class threshold):
+    ```bash
+    python3 evaluation_aggregator/plot_molcopa_valid_ratio.py --in_dir "/path/to/evaluation_summary/MOLCOPA" \
+      [--out_dir ...] [--base_threshold Majority_3_0] [--min_class_share 0.01]
+    ```
 - **Usage**:
   ```bash
   python3 evaluation_aggregator/aggregate_molcopa_results.py \
@@ -210,8 +285,9 @@ Scans output reports recursively across validation sets (e.g., `SRSVal`, `Trento
 Guarantees compiled MOLCOPA databases and HTML points coordinate lists are free of errors and discrepancies compared to raw reports.
 - **Smart Defaults**: Dynamically checks if the external Volume `/Volumes/CCI HRLC/.../evaluation_summary/MOLCOPA` is mounted and uses it as the default folder.
 - **Verification Coverage**:
-  - Confirms compiled overall accuracy, Kappa, support size, and coverage match raw files.
-  - Checks NoData pixel totals and class area sizes at each threshold.
+  - Confirms compiled overall accuracy, Kappa, support size, and sample coverage match raw files.
+  - Checks NoData pixel totals at each threshold.
+  - Checks class pixels and areas against `nodata_analysis.csv`, and cross-checks them against the per-validation-set `threshold_class_areas.csv` reports where those exist.
   - Validates points coordinates and downsampling counts in the dashboard (asserting 0 points for products without validation data).
 - **Usage**:
   ```bash
