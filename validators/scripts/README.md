@@ -267,12 +267,18 @@ Scans output reports recursively across validation sets (e.g., `SRSVal`, `Trento
   - Raw class distribution, two bases (`total` = share of all pixels, with a `NoData` row/segment; `valid` = share of the valid pixels), each as:
     - `class_share_heatmap_{total,valid}_<Region>` / `_all_regions`: same layout as the retention heatmap, values in % with two decimals;
     - `class_share_bars_{total,valid}_<Region>` / `_all_regions`: one stacked bar per strategy, one panel per year; segments ≥10% carry their value.
-    Every class with at least one pixel in the region is shown individually (no `Other` grouping), so shares below 0.005% appear as `0.00`. Class colours in the bars come from the validated categorical palette, not the land-cover legend, because the legend colours are not distinguishable enough when stacked next to each other; Built-up (dark grey) and Permanent ice and snow (light blue) get neutral steps because the palette has eight hues. `--min_class_share` only filters the retention heatmaps.
+    Every class with at least one pixel in the region is shown individually (no `Other` grouping). In all heatmaps `0` is a true zero; non-zero values below the cell precision are written in scientific notation (in %, e.g. `4.7e-3`). Class colours in the bars come from the validated categorical palette, not the land-cover legend, because the legend colours are not distinguishable enough when stacked next to each other; Built-up (dark grey) and Permanent ice and snow (light blue) get neutral steps because the palette has eight hues. `--min_class_share` only filters the retention heatmaps.
   - Standalone (e.g. with another base strategy or class threshold):
     ```bash
     python3 evaluation_aggregator/plot_molcopa_valid_ratio.py --in_dir "/path/to/evaluation_summary/MOLCOPA" \
       [--out_dir ...] [--base_threshold Majority_3_0] [--min_class_share 0.01]
     ```
+- **Point-validation figures (`figures/`, PNG + SVG)**, generated at the end of every run by `plot_molcopa_accuracy.py` from `compiled_molcopa_overall.csv`. Only region/years with a validation set are plotted (currently 2019); file names end with the year.
+  - `accuracy_vs_coverage_<Region>_<Year>` / `_all_regions_<Year>`: overall accuracy and Cohen's kappa against `pixel_valid_ratio`, as separate panels (per region: OA | kappa; all regions: an OA row and a kappa row), one colour per validation set. 95% intervals: Wilson for OA; for kappa the approximate SE `sqrt(OA(1-OA) / (n(1-pe)^2))`, with `pe = (OA - kappa) / (1 - kappa)` and `n = supports`. The Majority family is joined in threshold order (circles); N, N-1 and MixOAMajor are diamonds. Strategies within 0.5 pp in coverage and OA share one label.
+  - `class_pa_ua_heatmap_<Region>_<Set>_<Year>` (one landscape figure per region and validation set, PA | UA side by side, sized for one slide) and `class_pa_ua_heatmap_<Set>_all_regions_<Year>`: PA and UA per class and strategy in %. Cells resting on fewer than 30 samples are greyed: for PA the reference samples, for UA the samples mapped as the class (derived from PA, UA and the reference count). `–` means no reference samples.
+  - `class_samples_heatmap_<Region>_<Year>` / `_all_regions_<Year>`: reference samples per class and strategy. The text is the count; the colour is the class's share of the strategy's samples. Counts below 30 are greyed.
+  - `class_samples_bars_<Region>_<Year>` / `_all_regions_<Year>`: the same samples as stacked bars. Bar length = samples still labelled under the strategy, with the total `n` at the end. Class colours are as in `class_share_bars_*`. The x-axis is per panel because the validation sets differ in size.
+  - Standalone: `python3 evaluation_aggregator/plot_molcopa_accuracy.py --in_dir "/path/to/evaluation_summary/MOLCOPA" [--out_dir ...]`
 - **Usage**:
   ```bash
   python3 evaluation_aggregator/aggregate_molcopa_results.py \

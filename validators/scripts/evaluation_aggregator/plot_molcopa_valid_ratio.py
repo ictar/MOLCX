@@ -53,6 +53,7 @@ CLASS_COLORS = {
     'Bareland': CATEGORICAL[4], 'Forest': CATEGORICAL[5], 'Shrubland': CATEGORICAL[6],
     'Lichens and mosses': CATEGORICAL[7], 'Built-up': INK_2, 'Permanent ice and snow': SEQUENTIAL_BLUE[2],
 }
+MUTED_FILL = "#f0efec"  # neutral cell fill for values shown but not to be trusted
 NODATA = 'NoData'
 SMALL_VALUE_NOTE = "0 = no pixels; values such as 4.7e-3 are non-zero and too small for the cell precision (in %)."
 NODATA_COLOR = GRID
@@ -246,15 +247,28 @@ def cell_text(value, fmt):
     return text
 
 
-def draw_heatmap(ax, table, thr_labels, cmap, ylabels, xlabels, vmax=1.0, fmt="{:.0f}", fontsize=8):
+def draw_heatmap(ax, table, thr_labels, cmap, ylabels, xlabels, vmax=1.0, fmt="{:.0f}", fontsize=8,
+                 muted=None, texts=None):
+    """
+    muted: optional boolean array; those cells get a neutral fill and muted text (e.g. too few samples).
+    texts: optional array of strings replacing the default percent labels (e.g. counts).
+    """
     data = table.to_numpy(dtype=float)
     image = ax.imshow(np.ma.masked_invalid(np.clip(data, 0, vmax)), cmap=cmap, vmin=0, vmax=vmax, aspect='auto')
     for (i, j), value in np.ndenumerate(data):
-        if np.isnan(value):
-            ax.text(j, i, "–", ha='center', va='center', fontsize=fontsize, color=MUTED)
+        is_muted = muted is not None and bool(muted[i, j])
+        if is_muted:
+            # zorder 1: above the image, below the 2px gap gridlines (zorder 1.5)
+            ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, facecolor=MUTED_FILL, edgecolor='none', zorder=1))
+        if texts is not None:
+            text = texts[i][j]
         else:
-            ax.text(j, i, cell_text(value, fmt), ha='center', va='center', fontsize=fontsize,
-                    color="white" if min(value, vmax) / vmax > 0.5 else INK)
+            text = "–" if np.isnan(value) else cell_text(value, fmt)
+        if np.isnan(value) or is_muted:
+            color = MUTED
+        else:
+            color = "white" if min(value, vmax) / vmax > 0.5 else INK
+        ax.text(j, i, text, ha='center', va='center', fontsize=fontsize, color=color, zorder=2)
 
     n_rows, n_cols = data.shape
     # 2px surface gaps between cells (interior boundaries only, so the outer edge stays clean)

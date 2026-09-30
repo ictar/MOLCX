@@ -316,6 +316,32 @@ def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata, pred_
  
 assign_predictions = assign_predictions_v2  # use v2 as default
 
+def normalize_label_name(name) -> str:
+    """Canonical form for matching class names: 'Lichens_and_Mosses', 'lichens and  mosses' -> 'lichens and mosses'."""
+    return " ".join(str(name).replace("_", " ").replace("-", " ").split()).casefold()
+
+
+def map_labels_to_codes(labels: pd.Series, label_map: dict) -> pd.Series:
+    """
+    Map reference class names to legend codes, tolerating underscores/spaces/hyphens and case.
+    Raises instead of silently producing invalid codes: an unmatched label would otherwise count
+    as an error in OA while being dropped from Kappa and the per-class metrics.
+    """
+    normalized_map = {}
+    for name, code in label_map.items():
+        key = normalize_label_name(name)
+        if key in normalized_map and normalized_map[key] != code:
+            raise ValueError(f"Legend names collide after normalisation: '{name}' -> '{key}'")
+        normalized_map[key] = code
+
+    codes = labels.map(lambda s: normalized_map.get(normalize_label_name(s)))
+    unmatched = labels[codes.isna()]
+    if not unmatched.empty:
+        counts = unmatched.value_counts(dropna=False).to_dict()
+        raise ValueError(f"Reference labels not in the legend: {counts}. Legend names: {list(label_map)}")
+    return codes.astype(int)
+
+
 def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, nodata, out_path=None, pred_col_name="pred"):
     # assign predictions only if tile_index is provided
     if tile_index:
@@ -328,7 +354,8 @@ def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, no
         val_valid.to_file(out_path, driver="GeoJSON")
         print(f"Save valid points to {out_path}")
     
-    y_true = val_valid[sample_col_name].map(label_map).values.astype(int)
+    true_codes = map_labels_to_codes(val_valid[sample_col_name], label_map)
+    y_true = true_codes.values
     y_pred = val_valid[pred_col_name].values
     label_codes = sorted(list(label_map.values())) # class codes
     label_names = []
@@ -340,11 +367,9 @@ def evaluate_based_samples(sample_df, sample_col_name, tile_index, label_map, no
     print(f"Label codes: {label_codes}\nLabel names: {label_names}")
 
     # valid point statistics
-    val_uniq_classes = val_valid[sample_col_name].value_counts().sort_index(inplace=False).to_dict()
-    # for those not in val_uniq_classes, add 0 count
-    for cls in label_names:
-        if cls not in val_uniq_classes:
-            val_uniq_classes[cls] = 0
+    # count per legend name (not per raw spelling), so NumSamples_* columns match the legend
+    code_counts = true_codes.value_counts().to_dict()
+    val_uniq_classes = {name: int(code_counts.get(code, 0)) for code, name in zip(label_codes, label_names)}
     #plot_sample_points_hist(val_valid, sample_col_name, out_path.parent /f"{out_path.stem}_validpoints_hist.png")
 
     prec, rec, f1, support, oa, kappa = prf_metrics(

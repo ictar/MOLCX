@@ -15,6 +15,7 @@ from config import consts
 from utils.path import parse_region_year_from_dir
 from utils.str_ops import get_class_ratio_col, get_class_count_col
 from plot_molcopa_valid_ratio import plot_all as plot_valid_ratio_figures
+from plot_molcopa_accuracy import plot_all as plot_accuracy_figures
 
 # Class mapping definitions
 CODE_TO_CLASS = {
@@ -384,8 +385,9 @@ def main():
     # Build interactive HTML Dashboard
     build_dashboard_html(dashboard_data, out_path / "molcopa_dashboard.html")
 
-    # Valid pixel ratio figures (PNG + SVG) in <out_dir>/figures
+    # Valid pixel ratio and point-validation figures (PNG + SVG) in <out_dir>/figures
     plot_valid_ratio_figures(out_path, out_path / "figures")
+    plot_accuracy_figures(out_path, out_path / "figures")
 
 def build_dashboard_html(dashboard_data, output_filepath):
     # Serialize dashboard data into JSON
