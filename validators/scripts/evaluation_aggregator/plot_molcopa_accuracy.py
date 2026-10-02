@@ -48,6 +48,7 @@ def class_columns(overall):
 def wilson_interval(p, n, z=1.96):
     if n <= 0 or pd.isna(p):
         return np.nan, np.nan
+    n = float(n)  # pixel counts (~1e9) would overflow int64 in n ** 2
     denom = 1 + z ** 2 / n
     centre = (p + z ** 2 / (2 * n)) / denom
     half = z * np.sqrt(p * (1 - p) / n + z ** 2 / (4 * n ** 2)) / denom
@@ -58,6 +59,7 @@ def kappa_interval(kappa, oa, n, z=1.96):
     """Approximate interval, SE = sqrt(OA (1 - OA) / (n (1 - pe)^2)) with pe = (OA - kappa) / (1 - kappa)."""
     if n <= 0 or pd.isna(kappa) or pd.isna(oa) or kappa >= 1:
         return np.nan, np.nan
+    n = float(n)
     pe = (oa - kappa) / (1 - kappa)
     se = np.sqrt(oa * (1 - oa) / (n * (1 - pe) ** 2))
     return kappa - z * se, kappa + z * se
@@ -157,8 +159,14 @@ def repel_labels(ax, annotations, iterations=60, pad_px=2):
             break
 
 
-def draw_accuracy_coverage(ax, df, thresholds, thr_labels, sets, colors, metric='overall_acc'):
-    """metric: 'overall_acc' (y in %) or 'kappa' (y as a coefficient); both with 95% intervals."""
+def draw_accuracy_coverage(ax, df, thresholds, thr_labels, sets, colors, metric='overall_acc', label_each_set=False,
+                           show_labels=True):
+    """
+    metric: 'overall_acc' (y in %) or 'kappa' (y as a coefficient); both with 95% intervals.
+    label_each_set: label every set's points (needed when the sets have different x, e.g. years);
+    otherwise one label per strategy at its highest point (sets share the same x).
+    show_labels: False leaves the points unlabelled (e.g. a panel sharing x positions with a labelled one).
+    """
     lows = []
     for vs in sets:
         d = df[df['validation_set'] == vs].set_index('threshold')
@@ -177,14 +185,20 @@ def draw_accuracy_coverage(ax, df, thresholds, thr_labels, sets, colors, metric=
             ax.scatter(x, value, s=46, marker='o' if thr in majority else 'D', color=colors[vs],
                        edgecolor=SURFACE, linewidth=1.2, zorder=3)
 
-    # Strategy names once per position, next to the highest point of that strategy across the sets.
-    top = df.loc[df.groupby('threshold')[metric].idxmax()].set_index('threshold')
+    if not show_labels:
+        label_frames = []
+    elif label_each_set:
+        label_frames = [df[df['validation_set'] == vs].set_index('threshold') for vs in sets]
+    else:
+        # strategy names once per position, next to the highest point of that strategy across the sets
+        label_frames = [df.loc[df.groupby('threshold')[metric].idxmax()].set_index('threshold')]
     annotations = []
-    for g in strategy_labels(top, thresholds, thr_labels, metric):
-        annotations.append(ax.annotate(
-            " / ".join(g['names']), (g['x'], g['y']), xytext=(7, 0), textcoords="offset points",
-            ha='left', va='center', fontsize=7.5, color=INK_2,
-            arrowprops=dict(arrowstyle='-', color=AXIS, linewidth=0.6, shrinkA=0, shrinkB=4)))
+    for frame in label_frames:
+        for g in strategy_labels(frame, thresholds, thr_labels, metric):
+            annotations.append(ax.annotate(
+                " / ".join(g['names']), (g['x'], g['y']), xytext=(7, 0), textcoords="offset points",
+                ha='left', va='center', fontsize=7.5, color=INK_2,
+                arrowprops=dict(arrowstyle='-', color=AXIS, linewidth=0.6, shrinkA=0, shrinkB=4)))
 
     ax.set_xlim(0, 1)
     floor = 0.0 if metric == 'overall_acc' else -1.0

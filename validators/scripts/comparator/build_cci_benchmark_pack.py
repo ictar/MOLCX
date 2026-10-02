@@ -8,7 +8,8 @@ large classes weigh proportionally, and classes absent from a tile never enter a
 
 Outputs (in --out_dir):
   tile_confusion_long.csv      atomic data: one row per (Strategy, Region, Year, TID, MOLCOPA class, CCI class)
-  tile_metrics.csv             OA / Kappa / Pontius disagreement per tile
+  tile_metrics.csv             OA / Kappa / Pontius disagreement per tile, tile coverage and the path of
+                               comparator.py's per-tile comparison figure
   pooled_confusion_long.csv    pooled confusion matrices for every scope, in long form
   pooled_metrics.csv           pooled OA / Kappa / disagreement per scope and strategy
   pooled_class_metrics.csv     pooled per-class CCI UA / PA / F1 / IoU and class-area shares
@@ -44,8 +45,19 @@ def load_class_order(legend_csv):
     return [lbl for lbl in legend['Label'] if not str(lbl).lower().startswith('no data')]
 
 
+def tile_coverage(count_csv):
+    """(all MOLCOPA pixels of the tile, non-NoData MOLCOPA pixels) from comparator.py's count_comparison_*.csv."""
+    if not count_csv.exists():
+        return np.nan, np.nan
+    counts = pd.read_csv(count_csv)
+    molcopa = pd.to_numeric(counts.iloc[:, 2], errors='coerce').fillna(0)  # 3rd column = MOLCOPA (map 1) counts
+    nodata = counts['Class Label'].astype(str).str.lower().str.startswith('no data')
+    return float(molcopa.sum()), float(molcopa[~nodata].sum())
+
+
 def load_tile_confusion_long(base_dirs):
-    frames = []
+    """Returns (tile confusion cells in long form, per-tile coverage and comparison-figure path)."""
+    frames, infos = [], []
     for base_dir in base_dirs:
         pattern = "**/Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv"
         for f in sorted(Path(base_dir).glob(pattern)):
@@ -53,21 +65,33 @@ def load_tile_confusion_long(base_dirs):
                 continue
             region, year = find_region_year(f)
             tid_match = TID_RE.search(f.name)
+            tid = tid_match.group(1) if tid_match else "UNKNOWN"
+            strategy = derive_strategy(f.parent.name)
             cm = pd.read_csv(f, index_col=0)
             cm.index.name = 'MOLCOPA_Class'
             long = cm.reset_index().melt(id_vars='MOLCOPA_Class', var_name='CCI_Class', value_name='Pixels')
             long = long[long['Pixels'] > 0]
-            long.insert(0, 'Strategy', derive_strategy(f.parent.name))
+            long.insert(0, 'Strategy', strategy)
             long.insert(1, 'Region', region)
             long.insert(2, 'Year', year)
-            long.insert(3, 'TID', tid_match.group(1) if tid_match else "UNKNOWN")
+            long.insert(3, 'TID', tid)
             frames.append(long)
+
+            # comparator.py names: <map1>_vs_<map2>_confusion_matrix.csv, count_comparison_<map1>_vs_<map2>.csv,
+            # comparison_<TID>_<map1>_<map2>.png
+            stem = f.name[:-len("_confusion_matrix.csv")]
+            map1, _, map2 = stem.partition("_vs_")
+            tile_pixels, valid_pixels = tile_coverage(f.parent / f"count_comparison_{stem}.csv")
+            figure = f.parent / f"comparison_{tid}_{map1}_{map2}.png"
+            infos.append({'Strategy': strategy, 'Region': region, 'Year': year, 'TID': tid,
+                          'Tile_Pixels': tile_pixels, 'MOLCOPA_Valid_Pixels': valid_pixels,
+                          'Comparison_Figure': str(figure) if figure.exists() else ""})
         print(f"Scanned {base_dir}")
     if not frames:
-        return pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame()
     df = pd.concat(frames, ignore_index=True)
     df['Pixels'] = df['Pixels'].astype('int64')
-    return df
+    return df, pd.DataFrame(infos)
 
 
 def to_matrix(df_long, class_order):
@@ -137,12 +161,14 @@ def sort_by_scope(df):
     return df.sort_values([c for c in KEYS if c in df.columns], kind='stable').reset_index(drop=True)
 
 
-def build_tables(tile_long, class_order):
+def build_tables(tile_long, tile_info, class_order):
+    tile_keys = ['Strategy', 'Region', 'Year', 'TID']
     tile_rows = []
-    for (strategy, region, year, tid), g in tile_long.groupby(['Strategy', 'Region', 'Year', 'TID']):
+    for (strategy, region, year, tid), g in tile_long.groupby(tile_keys):
         tile_rows.append({'Strategy': strategy, 'Region': region, 'Year': year, 'TID': tid,
                           **cm_summary(to_matrix(g, class_order))})
-    tile_metrics = pd.DataFrame(tile_rows)
+    tile_metrics = pd.DataFrame(tile_rows).merge(tile_info, on=tile_keys, how='left')
+    tile_metrics['Common_Valid_Ratio'] = tile_metrics['Valid_Pixels'] / tile_metrics['Tile_Pixels']
 
     pooled_long = (expand_scopes(tile_long)
                    .groupby(KEYS + ['MOLCOPA_Class', 'CCI_Class'], observed=True)['Pixels']
@@ -160,9 +186,13 @@ def build_tables(tile_long, class_order):
 
     tile_stats = (expand_scopes(tile_metrics)
                   .groupby(KEYS, observed=True)
-                  .agg(N_Tiles=('TID', 'size'), OA_TileMean=('OA', 'mean'))
+                  .agg(N_Tiles=('TID', 'size'), OA_TileMean=('OA', 'mean'),
+                       Tile_Pixels=('Tile_Pixels', 'sum'), MOLCOPA_Valid_Pixels=('MOLCOPA_Valid_Pixels', 'sum'))
                   .reset_index())
     pooled_metrics = pd.DataFrame(metric_rows).merge(tile_stats, on=KEYS, how='left')
+    # MOLCOPA coverage of the benchmark tiles, and the share where both maps have a label
+    pooled_metrics['MOLCOPA_Valid_Ratio'] = pooled_metrics['MOLCOPA_Valid_Pixels'] / pooled_metrics['Tile_Pixels']
+    pooled_metrics['Common_Valid_Ratio'] = pooled_metrics['Valid_Pixels'] / pooled_metrics['Tile_Pixels']
 
     return (tile_metrics, sort_by_scope(pooled_long), sort_by_scope(pooled_metrics),
             sort_by_scope(pd.concat(class_frames, ignore_index=True)), matrices)
@@ -238,7 +268,7 @@ def main():
     out_dir = args.out_dir or (args.base_dirs[0] / "super_aggregated_results" / "cci_benchmark_pack")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    tile_long = load_tile_confusion_long(args.base_dirs)
+    tile_long, tile_info = load_tile_confusion_long(args.base_dirs)
     if tile_long.empty:
         print("No confusion matrix files found.")
         return
@@ -253,7 +283,7 @@ def main():
         return
     print(f"Loaded {len(tile_long)} confusion cells, {tile_long.groupby(['Strategy', 'Region', 'Year', 'TID']).ngroups} tile matrices.")
 
-    tile_metrics, pooled_long, pooled_metrics, pooled_class, matrices = build_tables(tile_long, class_order)
+    tile_metrics, pooled_long, pooled_metrics, pooled_class, matrices = build_tables(tile_long, tile_info, class_order)
 
     tile_long.to_csv(out_dir / "tile_confusion_long.csv", index=False)
     tile_metrics.to_csv(out_dir / "tile_metrics.csv", index=False)

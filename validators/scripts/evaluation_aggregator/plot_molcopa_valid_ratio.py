@@ -248,13 +248,17 @@ def cell_text(value, fmt):
 
 
 def draw_heatmap(ax, table, thr_labels, cmap, ylabels, xlabels, vmax=1.0, fmt="{:.0f}", fontsize=8,
-                 muted=None, texts=None):
+                 muted=None, texts=None, norm=None):
     """
     muted: optional boolean array; those cells get a neutral fill and muted text (e.g. too few samples).
     texts: optional array of strings replacing the default percent labels (e.g. counts).
+    norm: optional matplotlib norm (e.g. TwoSlopeNorm for diverging values) replacing the 0..vmax scale.
     """
     data = table.to_numpy(dtype=float)
-    image = ax.imshow(np.ma.masked_invalid(np.clip(data, 0, vmax)), cmap=cmap, vmin=0, vmax=vmax, aspect='auto')
+    if norm is not None:
+        image = ax.imshow(np.ma.masked_invalid(data), cmap=cmap, norm=norm, aspect='auto')
+    else:
+        image = ax.imshow(np.ma.masked_invalid(np.clip(data, 0, vmax)), cmap=cmap, vmin=0, vmax=vmax, aspect='auto')
     for (i, j), value in np.ndenumerate(data):
         is_muted = muted is not None and bool(muted[i, j])
         if is_muted:
@@ -266,6 +270,9 @@ def draw_heatmap(ax, table, thr_labels, cmap, ylabels, xlabels, vmax=1.0, fmt="{
             text = "–" if np.isnan(value) else cell_text(value, fmt)
         if np.isnan(value) or is_muted:
             color = MUTED
+        elif norm is not None:
+            # diverging: white text only on the dark ends of the scale
+            color = "white" if abs(float(norm(value)) - 0.5) > 0.3 else INK
         else:
             color = "white" if min(value, vmax) / vmax > 0.5 else INK
         ax.text(j, i, text, ha='center', va='center', fontsize=fontsize, color=color, zorder=2)

@@ -19,8 +19,10 @@ PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CC
 SUPER_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/super_aggregate_results.py"
 RANK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_strategy_ranking.py"
 PACK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/build_cci_benchmark_pack.py"
+BENCH_PLOT_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_cci_benchmark.py"
+VERIFY_PACK_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/verify_cci_benchmark_pack.py"
 LEGEND_CSV="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCA_legend.csv"
-REFERENCE_STRATEGY="Majority_3_09"
+REFERENCE_STRATEGY="N"
 CORR_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_lc_metric_correlations.py"
 
 
@@ -74,6 +76,17 @@ echo ">> [RUNNING] Building pooled CCI HRLC benchmarking data pack..."
 python3 "$PACK_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" \
     --legend "$LEGEND_CSV" --reference_strategy "$REFERENCE_STRATEGY" \
     --out_dir "$SUPER_OUT_DIR/cci_benchmark_pack"
+
+echo ""
+echo ">> [RUNNING] Verifying the benchmarking pack against the raw comparator.py outputs..."
+if python3 "$VERIFY_PACK_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" \
+    --pack_dir "$SUPER_OUT_DIR/cci_benchmark_pack" --summary_dir "$SUPER_OUT_DIR/summary_by_region"; then
+    echo ""
+    echo ">> [RUNNING] Plotting CCI HRLC benchmarking figures..."
+    python3 "$BENCH_PLOT_SCRIPT" --pack_dir "$SUPER_OUT_DIR/cci_benchmark_pack"
+else
+    echo ">> [ERROR] Pack verification failed; CCI benchmarking figures are NOT generated. See the FAIL lines above."
+fi
 
 echo ""
 echo ">> [RUNNING] Plotting Land Cover metric correlations..."

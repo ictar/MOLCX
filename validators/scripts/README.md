@@ -90,8 +90,8 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
 - **Pooled metrics**: scope-level metrics are computed on the pixel-summed confusion matrix of all tiles in the scope (Region-Year / Region / Year / All), not by averaging per-tile values. The unweighted tile mean is kept as `OA_TileMean` for comparison.
 - **CSV outputs** (all strategies, long format for filtering/pivoting):
   - `tile_confusion_long.csv`: atomic data, one row per strategy × region × year × tile × MOLCOPA class × CCI class.
-  - `tile_metrics.csv`: OA, Kappa and Pontius disagreement per tile.
-  - `pooled_confusion_long.csv`, `pooled_metrics.csv`: pooled confusion matrices and OA / Kappa / disagreement per scope and strategy.
+  - `tile_metrics.csv`: OA, Kappa and Pontius disagreement per tile, plus `Tile_Pixels`, `MOLCOPA_Valid_Pixels`, `Common_Valid_Ratio` (read from `count_comparison_*.csv`) and `Comparison_Figure`, the path of the per-tile map figure written by `comparator.py`.
+  - `pooled_confusion_long.csv`, `pooled_metrics.csv`: pooled confusion matrices and OA / Kappa / disagreement per scope and strategy. `pooled_metrics.csv` also has `MOLCOPA_Valid_Ratio` (MOLCOPA coverage of the benchmark tiles) and `Common_Valid_Ratio` (share labelled in both maps).
   - `pooled_class_metrics.csv`: per-class CCI user's / producer's accuracy, F1, IoU and class-area shares (CCI vs. MOLCOPA).
 - **Excel report** `cci_benchmark_report_<strategy>.xlsx` for one reference strategy: `README` (definitions), `Overview`, `Class_Accuracy`, `Strategy_Sensitivity` (how CCI's OA changes with the reference strategy) and `CM_*` pooled confusion matrices with totals.
 - **Usage**:
@@ -102,6 +102,41 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
     --reference_strategy Majority_3_09 \
     --out_dir "/path/to/cci_benchmark_pack"
   ```
+
+#### Pack Integrity Check: `verify_cci_benchmark_pack.py`
+Independent check of the pack against the raw `comparator.py` outputs. It does not use the pack builder's code; every number is recomputed from the raw files.
+- **Per tile**:
+  - OA and Kappa from `*_all_metrics_summary.csv` (sklearn, pixel level) = OA and Kappa recomputed from the raw `*_confusion_matrix.csv` = `tile_metrics.csv`;
+  - common valid pixels, tile pixels and MOLCOPA valid pixels = raw matrix / `count_comparison_*.csv`.
+- **Per region / year / strategy**: the raw matrices are re-summed, and the pooled OA, Kappa, valid pixels, MOLCOPA coverage, tile count, tile-mean OA and per-class CCI UA / PA / share difference must equal `pooled_metrics.csv` and `pooled_class_metrics.csv`.
+- **Per tile confusion**: every non-zero cell of the raw matrices equals `tile_confusion_long.csv` (used by the tile figures).
+- **Optional (`--summary_dir`)**: every row of `summary_region_*.xlsx` from `super_aggregate_results.py` has the raw OA and Kappa.
+- **Output**: prints PASS/FAIL per check with example keys for failures. Exit code 1 if anything fails.
+- **Usage**:
+  ```bash
+  python3 comparator/verify_cci_benchmark_pack.py \
+    --base_dirs "/path/to/Historic_products_processing/MOLCOPA" "/path/to/Static_products_processing/MOLCOPA" \
+    --pack_dir "/path/to/cci_benchmark_pack" [--summary_dir "/path/to/super_aggregated_results/summary_by_region"]
+  ```
+
+#### CCI HRLC Benchmarking Figures: `plot_cci_benchmark.py`
+Figures (PNG + SVG, in `<pack_dir>/figures`) for benchmarking CCI HRLC with MOLCOPA as the reference.
+- **Reading the numbers**: all values are *agreement* with MOLCOPA, not accuracy. They are computed on pixels labelled in both maps and pooled over the benchmark tiles.
+- **2019 vs 2024**: 2019 compares CCI HRLC10 with static MOLCOPA (10 m); 2024 compares HRLC30 with historic MOLCOPA (30 m). These are different products, so differences between the years are not changes over time.
+- **Figures**:
+  - `agreement_vs_coverage_<Region>` / `_all_regions`: OA and kappa per strategy (separate panels) against `MOLCOPA_Valid_Ratio`, colour = year; the Majority family is joined; strategy labels are on the OA panel.
+  - `cci_class_ua_pa_heatmap_<Region>_<Year>` / `_all_regions_<Year>`: CCI UA and PA per class × 9 strategies. `–` means not defined (UA: CCI has no pixels of the class; PA: MOLCOPA has none).
+  - `cci_class_share_diff_heatmap_<Region>_<Year>`: CCI share − MOLCOPA share of the common area, in percentage points (red: CCI maps more of the class, blue: less).
+  - `cci_main_confusions_<Region>_<Year>`: the 8 largest disagreement pairs ("Forest as Shrubland" = MOLCOPA Forest pixels that CCI labels Shrubland) × 9 strategies, as a share of the MOLCOPA class.
+  - Good and bad tiles:
+    - Tiles are scored per region and year by three means over the 9 strategies: OA, kappa and class F1. Tiles whose mean common area is below 5% are not ranked.
+    - Class F1 is the mean F1 (2·TP / (MOLCOPA pixels + CCI pixels) of the class) over the classes with at least 1% of the common valid pixels in either map, each class weighted equally. It shows class-level agreement that OA hides when one class dominates.
+    - Dominant class: the class with the largest MOLCOPA share of the tile's common pixels (mean over strategies). When one class dominates, OA can be high while kappa is low, e.g. Africa 2019 36NYP (Forest 98%, OA 0.96, kappa 0.20).
+    - The best 2 and worst 2 by each score are selected and listed in `<pack_dir>/selected_tiles.csv`, with reasons, the three scores, the dominant class and its share, and the paths of the 9 `comparator.py` map figures.
+    - Cross-year pairing: a tile selected in one year is also plotted for the other year of its region, with "not selected in <year>" in the title. In `selected_tiles.csv` these rows have `Selected = False` and `Selected_In_Other_Year` gives the other year's reasons.
+    - `tile_ranking_<Region>_<Year>`: all tiles, with the OA range over the strategies, mean OA, mean kappa, mean class F1 and the dominant class; the selected tiles are marked.
+    - `tile_<TID>_<Region>_<Year>`: one 2×2 figure per selected tile: the tile's OA, kappa and class F1 per strategy against the region's pooled values; the class composition (MOLCOPA and CCI bars per strategy); the class share difference; and the tile's main confusions.
+- **Usage**: `python3 comparator/plot_cci_benchmark.py --pack_dir "/path/to/cci_benchmark_pack" [--out_dir ...]`
 
 #### Land Cover Correlation Analysis: `plot_lc_metric_correlations.py`
 Analyzes the relationship between Land Cover class occupancy (how much of a tile is covered by a class) and the resulting accuracy metrics (OA, Kappa, etc.).
@@ -117,15 +152,17 @@ Scans every directory in `BASE_SCAN_DIRS` for `*_UTM/Comparison` folders and run
 2. `super_aggregate_results.py`;
 3. `plot_strategy_ranking.py`;
 4. `build_cci_benchmark_pack.py` (reference strategy set by `REFERENCE_STRATEGY`, classes ordered by `LEGEND_CSV`);
-5. `plot_lc_metric_correlations.py`, once per scan directory.
+5. `verify_cci_benchmark_pack.py` on the new pack (also checks `summary_by_region/`); only if it passes:
+6. `plot_cci_benchmark.py` on the new pack;
+7. `plot_lc_metric_correlations.py`, once per scan directory.
 
 - **Configuration** (top of the script): `BASE_SCAN_DIRS`, `OUTPUT_ROOT`, `LEGEND_CSV`, `REFERENCE_STRATEGY`. The script exits immediately if `OUTPUT_ROOT` is empty.
-- **Output location**: all cross-region results (steps 2–5) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
+- **Output location**: all cross-region results (steps 2–7) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
   ```
   $OUTPUT_ROOT/super_aggregated_results/
   ├── summary_global_performance.xlsx, summary_by_region/, summary_by_year/, summary_by_tile/, super_compiled_*.csv
   ├── plots/                  # strategy ranking bars (per region + overall), accuracy-vs-coverage scatter
-  ├── cci_benchmark_pack/     # CCI HRLC benchmarking CSVs + cci_benchmark_report_<strategy>.xlsx
+  ├── cci_benchmark_pack/     # CCI HRLC benchmarking CSVs, cci_benchmark_report_<strategy>.xlsx, selected_tiles.csv, figures/
   └── lc_correlation/
       └── <parent>_<scan_dir>/  # e.g. Historic_products_processing_MOLCOPA: lc_indice_correlation.csv + lc_indice_correlation_plots/
   ```
