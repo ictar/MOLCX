@@ -15,27 +15,97 @@ import seaborn as sns
 sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))))
 from config import consts
 from utils.path import extract_tid, parse_region_year_from_dir
+from utils.str_ops import normalize_label_name
+from plot_molca_accuracy import plot_all as plot_accuracy_figures
+from plot_molca_valid_ratio import plot_all as plot_valid_ratio_figures
+
+def to_legend_label(name, code2label):
+    """
+    Map a class name as written in any input file ('Lichens_and_Mosses', 'Lichens and mosses')
+    to the legend label. Returns None for 'No data'; raises for names not in the legend, which
+    would otherwise end up as separate columns that never match the legend classes.
+    """
+    lookup = {normalize_label_name(label): label for label in code2label.values()}
+    key = normalize_label_name(name)
+    if key in lookup:
+        return lookup[key]
+    if key == normalize_label_name('No data'):
+        return None
+    raise ValueError(f"Class name '{name}' not in the legend: {list(code2label.values())}")
 
 def standardize_cm_labels(cm_df, code2label):
     """Standardize confusion matrix index and columns to class labels robustly"""
-    new_index = []
-    for idx in cm_df.index:
+    def to_label(value):
         try:
-            val = int(float(idx))
-            new_index.append(code2label.get(val, str(idx)))
+            val = int(float(value))
+            return code2label.get(val, str(value))
         except (ValueError, TypeError):
-            new_index.append(str(idx))
-    cm_df.index = new_index
-    
-    new_cols = []
-    for col in cm_df.columns:
-        try:
-            val = int(float(col))
-            new_cols.append(code2label.get(val, str(col)))
-        except (ValueError, TypeError):
-            new_cols.append(str(col))
-    cm_df.columns = new_cols
+            return to_legend_label(value, code2label)
+
+    cm_df.index = [to_label(idx) for idx in cm_df.index]
+    cm_df.columns = [to_label(col) for col in cm_df.columns]
     return cm_df
+
+def product_name(dataset_dir):
+    """
+    Product a region / year folder belongs to: .../Static_products_processing/MOLCA/Africa_2019_UTM -> 'Static'.
+    Products differ in resolution and validation samples, so the figures do not join them in one trend line.
+    """
+    name = Path(dataset_dir).parent.parent.name
+    return name[:-len('_products_processing')] if name.endswith('_products_processing') else name
+
+VALID_RATIO_QUANTILES = {'min': 0.0, 'p10': 0.1, 'p25': 0.25, 'p50': 0.5, 'p75': 0.75, 'p90': 0.9, 'max': 1.0}
+
+def pixel_summary(tile_stats_df, area_df, code2label, keys):
+    """
+    Valid pixel ratio and class distribution of one region / year from the tile pixel counts.
+    Returns (one valid ratio row, one class distribution row per legend class plus 'NoData').
+    The tiles of a dataset have the same size, so the overall ratio (pixel-weighted) equals the tile mean;
+    the tile quantiles show how unevenly the valid pixels are spread.
+    """
+    total = float(tile_stats_df['total_pixels'].sum())
+    valid = float(tile_stats_df['valid_pixels'].sum())
+    nodata = float(tile_stats_df['nodata_pixels'].sum())
+    # Pixel size from the class areas (area_m2 / count): 30 m for historic, 10 m for static products
+    pixel_area_m2 = np.nan
+    if not area_df.empty:
+        a = area_df[area_df['count'] > 0]
+        if not a.empty:
+            pixel_area_m2 = float((a['area_m2'] / a['count']).median())
+    tile_ratio = tile_stats_df['valid_ratio']
+    valid_row = {
+        **keys,
+        'pixel_size_m': round(np.sqrt(pixel_area_m2), 2) if not np.isnan(pixel_area_m2) else np.nan,
+        'tiles': len(tile_stats_df),
+        'total_pixels': total,
+        'valid_pixels': valid,
+        'nodata_pixels': nodata,
+        'valid_ratio': valid / total if total > 0 else np.nan,
+        'nodata_ratio': nodata / total if total > 0 else np.nan,
+        **{f'tile_valid_ratio_{name}': float(tile_ratio.quantile(q)) for name, q in VALID_RATIO_QUANTILES.items()},
+        'tiles_valid_ratio_below_10pct': int((tile_ratio < 0.1).sum()),
+    }
+    class_rows = []
+    for cls in list(code2label.values()) + ['NoData']:
+        col = f'px_cnt_{cls}'
+        if cls == 'NoData':
+            pixels = nodata
+        else:
+            pixels = float(tile_stats_df[col].sum()) if col in tile_stats_df.columns else 0.0
+        class_rows.append({
+            **keys,
+            'class': cls,
+            'pixels': pixels,
+            'area_ha': pixels * pixel_area_m2 / 1e4,
+            'ratio_of_total': pixels / total if total > 0 else np.nan,
+            # NoData is not part of the valid pixels
+            'ratio_of_valid': (pixels / valid if valid > 0 else np.nan) if cls != 'NoData' else np.nan,
+        })
+    return valid_row, class_rows
+
+def round_or_none(value, ndigits=4):
+    """Round for the dashboard JSON; NaN becomes None (null), which the dashboard shows as '--'"""
+    return None if pd.isna(value) else round(float(value), ndigits)
 
 def compute_metrics_from_cm(cm_df):
     """Compute accuracy metrics (OA, Kappa, PA, UA, F1) from confusion matrix DataFrame"""
@@ -51,9 +121,10 @@ def compute_metrics_from_cm(cm_df):
     row_sums = cm.sum(axis=1)
     col_sums = cm.sum(axis=0)
     
-    # Kappa calculation
+    # Kappa calculation. pe = 1 when reference and prediction are both a single class (typically tiles
+    # with 1-2 samples): Kappa is 0/0 there, NaN as in sklearn, not 1.0 (which inflates tile-level means)
     pe = np.sum(row_sums * col_sums) / (total_sum * total_sum)
-    kappa = (oa - pe) / (1.0 - pe) if pe < 1.0 else 1.0
+    kappa = (oa - pe) / (1.0 - pe) if pe < 1.0 else np.nan
         
     class_metrics = {}
     for idx, cat in enumerate(categories):
@@ -61,9 +132,16 @@ def compute_metrics_from_cm(cm_df):
         c_sum = col_sums[idx]
         diag = cm[idx, idx]
         
-        pa = diag / r_sum if r_sum > 0 else 0.0
-        ua = diag / c_sum if c_sum > 0 else 0.0
-        f1 = 2 * (pa * ua) / (pa + ua) if (pa + ua) > 0 else 0.0
+        # Undefined metrics are NaN, not 0: PA needs reference samples of the class, UA needs
+        # predictions of it, F1 needs reference samples (no predictions -> PA = 0 -> F1 = 0).
+        pa = diag / r_sum if r_sum > 0 else np.nan
+        ua = diag / c_sum if c_sum > 0 else np.nan
+        if r_sum == 0:
+            f1 = np.nan
+        elif c_sum == 0 or diag == 0:
+            f1 = 0.0
+        else:
+            f1 = 2 * (pa * ua) / (pa + ua)
         
         class_metrics[cat] = {
             'PA': pa,
@@ -106,9 +184,12 @@ def main():
     
     results = []
     overall_results = []
+    valid_ratio_rows = []
+    class_distribution_rows = []
     
     # Track datasets to generate dashboard
     dashboard_data = {}
+    dataset_paths = {}
     
     # Scan input directories
     scan_paths = [Path(d) for d in args.input_dirs]
@@ -127,6 +208,12 @@ def main():
                     
                 print(f"Found results for Region: {region}, Year: {year}")
                 dataset_key = f"{region}_{year}"
+                # The same region / year in two input folders (e.g. Cycle1_processing and Historic_products_processing)
+                # would be mixed: the CSVs keep the first, the dashboard the last
+                if dataset_key in dataset_paths:
+                    raise ValueError(f"{dataset_key} found twice: {dataset_paths[dataset_key]} and {path}. "
+                                     "Pass input folders that hold each region / year once.")
+                dataset_paths[dataset_key] = path
                 
                 # 1. Load Overall Point Validation accuracy
                 overall_metrics_path = path / "Validation" / "total_classification_report.csv"
@@ -152,24 +239,7 @@ def main():
                     except Exception as e:
                         print(f"Error reading overall summary for {dataset_key}: {e}")
                         
-                if overall_metrics_path.exists():
-                    try:
-                        metrics_df = pd.read_csv(overall_metrics_path)
-                        for _, row in metrics_df.iterrows():
-                            cls_name = row.get('Class')
-                            if pd.isna(cls_name) or cls_name in ('macro avg', 'weighted avg', 'accuracy'):
-                                continue
-                            overall_class_metrics[cls_name] = {
-                                'PA': float(row.get('Producer_Accuracy', row.get('PA', 0))),
-                                'UA': float(row.get('User_Accuracy', row.get('UA', 0))),
-                                'F1': float(row.get('F1_Score', row.get('F1', 0))),
-                                'Support': int(row.get('Support', 0))
-                            }
-                        # Calculate total validation samples
-                        overall_n = sum(metrics['Support'] for metrics in overall_class_metrics.values())
-                    except Exception as e:
-                        print(f"Error reading overall class metrics for {dataset_key}: {e}")
-                        
+                overall_predicted = {}
                 if overall_cm_path.exists():
                     try:
                         cm_df = pd.read_csv(overall_cm_path, index_col=0)
@@ -180,9 +250,40 @@ def main():
                             'classes': list(cm_df.index),
                             'matrix': cm_df.values.tolist()
                         }
+                        overall_predicted = cm_df.sum(axis=0).to_dict()
                     except Exception as e:
                         print(f"Error reading overall confusion matrix for {dataset_key}: {e}")
-                
+
+                if overall_metrics_path.exists():
+                    try:
+                        metrics_df = pd.read_csv(overall_metrics_path)
+                        for _, row in metrics_df.iterrows():
+                            cls_name = row.get('Class')
+                            if pd.isna(cls_name) or cls_name in ('macro avg', 'weighted avg', 'accuracy'):
+                                continue
+                            cls_name = to_legend_label(cls_name, code2label)
+                            if cls_name is None:
+                                continue
+                            support = int(row.get('Support', 0))
+                            pa = float(row.get('Producer_Accuracy', row.get('PA', 0)))
+                            ua = float(row.get('User_Accuracy', row.get('UA', 0)))
+                            f1 = float(row.get('F1_Score', row.get('F1', 0)))
+                            # The report writes 0 for undefined metrics; store them as NaN
+                            if support == 0:
+                                pa, f1 = np.nan, np.nan
+                            if overall_predicted and overall_predicted.get(cls_name, 0) == 0:
+                                ua = np.nan
+                            overall_class_metrics[cls_name] = {
+                                'PA': pa,
+                                'UA': ua,
+                                'F1': f1,
+                                'Support': support
+                            }
+                        # Calculate total validation samples
+                        overall_n = sum(metrics['Support'] for metrics in overall_class_metrics.values())
+                    except Exception as e:
+                        print(f"Error reading overall class metrics for {dataset_key}: {e}")
+
                 # 2. Load overall area stats
                 overall_area_path = path / "Stats" / "overall" / "overall_pixel_counts_per_class.csv"
                 overall_areas = {}
@@ -194,6 +295,8 @@ def main():
                             area_ha = float(row.get('area_ha', 0))
                             percentage = float(row.get('percentage', 0))
                             if not pd.isna(label):
+                                label = to_legend_label(label, code2label)
+                            if label is not None and not pd.isna(label):
                                 overall_areas[label] = {
                                     'area_ha': area_ha,
                                     'percentage': percentage
@@ -214,13 +317,28 @@ def main():
                         tile_stats_df = tile_stats_df.loc[~tile_stats_df.index.duplicated(keep='last')]
                         for _, row in tile_gdf.iterrows():
                             tile_geoms[str(row['tile_id'])] = row['geometry']
+                        # Class ratio columns are written with underscores (px_ratio_Lichens_and_Mosses):
+                        # rename them to the legend labels used everywhere else
+                        tile_stats_df = tile_stats_df.rename(columns={
+                            col: f"{prefix}{to_legend_label(col[len(prefix):], code2label)}"
+                            for col in tile_stats_df.columns
+                            for prefix in ('px_ratio_', 'px_cnt_') if col.startswith(prefix)
+                        })
                     except Exception as e:
                         print(f"Error reading GeoPackage {gpkg_path}: {e}")
+
+                if not tile_stats_df.empty:
+                    raw_areas = pd.read_csv(overall_area_path) if overall_area_path.exists() else pd.DataFrame()
+                    valid_row, class_rows = pixel_summary(
+                        tile_stats_df, raw_areas, code2label, {'region': region, 'year': year, 'product': product_name(path)})
+                    valid_ratio_rows.append(valid_row)
+                    class_distribution_rows += class_rows
 
                 # Add to overall results list
                 overall_results.append({
                     'region': region,
                     'year': year,
+                    'product': product_name(path),
                     'overall_oa': overall_oa,
                     'overall_kappa': overall_kappa,
                     'total_samples': overall_n,
@@ -246,7 +364,7 @@ def main():
                 if validation_dir.exists():
                     cm_files = list(validation_dir.glob("*_confusion_matrix.csv"))
                     for cm_fp in cm_files:
-                        if cm_fp.name.startswith("total_"):
+                        if cm_fp.name.startswith(("total_", "._")):
                             continue
                         tid = extract_tid(cm_fp.name)
                         if tid != "UNKNOWN":
@@ -322,8 +440,9 @@ def main():
                         # Retrieve class proportion
                         ratio_col = f'px_ratio_{cls}'
                         c_ratio = np.nan
-                        if not tile_stats_df.empty and tid in tile_stats_df.index and ratio_col in tile_stats_df.columns:
-                            c_ratio = float(tile_stats_df.loc[tid, ratio_col])
+                        if not tile_stats_df.empty and tid in tile_stats_df.index:
+                            # tile_stats only has columns for classes present in the dataset: absent = 0 pixels
+                            c_ratio = float(tile_stats_df.loc[tid, ratio_col]) if ratio_col in tile_stats_df.columns else 0.0
                         tile_prop[f'ratio_{cls}'] = c_ratio
                             
                         # Retrieve validation metrics if available
@@ -335,11 +454,11 @@ def main():
                             tile_prop[f'samples_{cls}'] = m_info['Support']
                             
                             class_metrics_merged[cls] = {
-                                'pa': round(m_info['PA'], 4),
-                                'ua': round(m_info['UA'], 4),
-                                'f1': round(m_info['F1'], 4),
+                                'pa': round_or_none(m_info['PA']),
+                                'ua': round_or_none(m_info['UA']),
+                                'f1': round_or_none(m_info['F1']),
                                 'support': m_info['Support'],
-                                'ratio': round(c_ratio, 4) if not pd.isna(c_ratio) else None
+                                'ratio': round_or_none(c_ratio)
                             }
                         else:
                             tile_prop[f'PA_{cls}'] = np.nan
@@ -352,7 +471,7 @@ def main():
                                 'ua': None,
                                 'f1': None,
                                 'support': 0,
-                                'ratio': round(c_ratio, 4) if not pd.isna(c_ratio) else None
+                                'ratio': round_or_none(c_ratio)
                             }
                             
                     results.append(tile_prop)
@@ -361,7 +480,7 @@ def main():
                     feat_properties = {
                         'tile_id': tid,
                         'oa': round(metrics['OA'], 4) if has_val else None,
-                        'kappa': round(metrics['Kappa'], 4) if has_val else None,
+                        'kappa': round_or_none(metrics['Kappa']) if has_val else None,
                         'N': metrics['N'] if has_val else 0,
                         'shdi': round(shdi, 4) if not pd.isna(shdi) else None,
                         'valid_ratio': round(valid_ratio, 4) if not pd.isna(valid_ratio) else None,
@@ -391,7 +510,11 @@ def main():
                         'oa': round(overall_oa, 4) if not pd.isna(overall_oa) else None,
                         'kappa': round(overall_kappa, 4) if not pd.isna(overall_kappa) else None,
                         'N': overall_n,
-                        'class_performance': overall_class_metrics,
+                        # NaN is not valid JSON: undefined class metrics go to the dashboard as null
+                        'class_performance': {
+                            cls: {k: (None if pd.isna(v) else v) for k, v in m.items()}
+                            for cls, m in overall_class_metrics.items()
+                        },
                         'class_areas': overall_areas,
                         'cm': overall_cm_dict
                     },
@@ -418,6 +541,7 @@ def main():
         row = {
             'region': item['region'],
             'year': item['year'],
+            'product': item['product'],
             'overall_oa': item['overall_oa'],
             'overall_kappa': item['overall_kappa'],
             'total_samples': item['total_samples'],
@@ -440,6 +564,13 @@ def main():
     df_overall = df_overall.drop_duplicates(subset=['region', 'year'])
     df_overall.to_csv(out_dir / "compiled_evaluation_overall.csv", index=False)
     print(f"Saved compiled overall validation results to {out_dir / 'compiled_evaluation_overall.csv'}")
+
+    # Valid pixel ratio (one row per region / year) and class distribution (one row per region / year / class)
+    sort_keys = ['region', 'year']
+    pd.DataFrame(valid_ratio_rows).sort_values(sort_keys).to_csv(out_dir / "compiled_evaluation_valid_ratio.csv", index=False)
+    pd.DataFrame(class_distribution_rows).sort_values(sort_keys, kind='stable').to_csv(
+        out_dir / "compiled_evaluation_class_distribution.csv", index=False)
+    print(f"Saved valid ratio and class distribution to {out_dir}")
     
     # ------------------ GENERATE CHARTS ------------------
     print("Generating statistical analysis charts...")
@@ -491,89 +622,11 @@ def main():
         plt.savefig(plot_dir / "class_f1_vs_class_ratio.png", dpi=300)
         plt.close()
 
-    # 3. Overall Temporal Trends per Region and Class
-    if len(df_overall['year'].unique()) > 1:
-        class_colors = {
-            'Forest': '#10b981',
-            'Grassland': '#f59e0b',
-            'Cropland': '#eab308',
-            'Shrubland': '#8b5cf6',
-            'Wetland': '#06b6d4',
-            'Built-up': '#ef4444',
-            'Water': '#3b82f6',
-            'Bareland': '#6b7280',
-            'Permanent ice and snow': '#cbd5e1',
-            'Lichens and mosses': '#0e7490'
-        }
-        
-        ratio_cols = [c for c in df_overall.columns if c.startswith('ratio_')]
-        
-        for r_name in df_overall['region'].unique():
-            df_r = df_overall[df_overall['region'] == r_name].sort_values('year')
-            
-            for col in ratio_cols:
-                cls_name = col.replace('ratio_', '')
-                # Skip if all ratios are NaN or zero for this region
-                if df_r[col].isna().all() or (df_r[col] == 0).all():
-                    continue
-                    
-                fig, ax1 = plt.subplots(figsize=(10, 6))
-                
-                # Left axis: Point validation OA & Kappa
-                color = '#2563eb'
-                ax1.set_xlabel('Year', fontweight='bold')
-                ax1.set_ylabel('Validation Score', color=color, fontweight='bold')
-                ax1.plot(df_r['year'], df_r['overall_oa'], marker='o', color='#2563eb', linewidth=3, label='Overall Accuracy (OA)')
-                if 'overall_kappa' in df_r.columns:
-                    ax1.plot(df_r['year'], df_r['overall_kappa'], marker='s', color='#06b6d4', linewidth=2, linestyle='--', label='Kappa')
-                ax1.tick_params(axis='y', labelcolor=color)
-                ax1.set_ylim(0, 1.05)
-                ax1.legend(loc='upper left')
-                
-                # Right axis: Area Ratio for the specific class
-                ax2 = ax1.twinx()
-                cls_color = class_colors.get(cls_name, '#6b7280')
-                ax2.set_ylabel(f'{cls_name} Area Ratio', color=cls_color, fontweight='bold')
-                ax2.plot(df_r['year'], df_r[col], marker='^', color=cls_color, linewidth=2.5, linestyle=':', label=f'{cls_name} Ratio')
-                ax2.tick_params(axis='y', labelcolor=cls_color)
-                ax2.set_ylim(0, 1.05)
-                ax2.legend(loc='upper right')
-                
-                plt.title(f"Accuracy and {cls_name} Area Trend over Time ({r_name})", fontsize=14, fontweight='bold', pad=15)
-                fig.tight_layout()
-                plt.savefig(plot_dir / f"temporal_trend_{r_name}_{cls_name}.png", dpi=300)
-                plt.close()
-
-            # Plot temporal trend against overall valid ratio if present
-            if 'overall_valid_ratio' in df_r.columns and not df_r['overall_valid_ratio'].isna().all():
-                fig, ax1 = plt.subplots(figsize=(10, 6))
-                
-                # Left axis: Point validation OA & Kappa
-                color = '#2563eb'
-                ax1.set_xlabel('Year', fontweight='bold')
-                ax1.set_ylabel('Validation Score', color=color, fontweight='bold')
-                ax1.plot(df_r['year'], df_r['overall_oa'], marker='o', color='#2563eb', linewidth=3, label='Overall Accuracy (OA)')
-                if 'overall_kappa' in df_r.columns:
-                    ax1.plot(df_r['year'], df_r['overall_kappa'], marker='s', color='#06b6d4', linewidth=2, linestyle='--', label='Kappa')
-                ax1.tick_params(axis='y', labelcolor=color)
-                ax1.set_ylim(0, 1.05)
-                ax1.legend(loc='upper left')
-                
-                # Right axis: Valid Ratio
-                ax2 = ax1.twinx()
-                valid_color = '#4f46e5'
-                ax2.set_ylabel('Overall Valid Ratio', color=valid_color, fontweight='bold')
-                ax2.plot(df_r['year'], df_r['overall_valid_ratio'], marker='d', color=valid_color, linewidth=2.5, linestyle=':', label='Valid Ratio')
-                ax2.tick_params(axis='y', labelcolor=valid_color)
-                ax2.set_ylim(0, 1.05)
-                ax2.legend(loc='upper right')
-                
-                plt.title(f"Accuracy and Valid Data Ratio Trend over Time ({r_name})", fontsize=14, fontweight='bold', pad=15)
-                fig.tight_layout()
-                plt.savefig(plot_dir / f"temporal_trend_{r_name}_Valid_Ratio.png", dpi=300)
-                plt.close()
-
-
+    # 3. Accuracy by year, class accuracy / samples and class composition (PNG + SVG) in <out_dir>/figures.
+    # Replaces the former temporal_trend_* plots, which drew accuracy and area ratio on two y-axes.
+    plot_accuracy_figures(out_dir, out_dir / "figures")
+    # Valid pixel ratio and class distribution figures; every figure family also writes its values to figures/data
+    plot_valid_ratio_figures(out_dir, out_dir / "figures")
 
     # ------------------ GENERATE HTML DASHBOARD ------------------
     print("Generating interactive leaflet dashboard...")
@@ -1453,9 +1506,9 @@ def generate_dashboard(data, output_path):
                 const tr = document.createElement('tr');
                 tr.innerHTML = `
                     <td class="p-2.5 text-gray-900 font-medium">${cls}</td>
-                    <td class="p-2.5 text-right text-gray-600">${(info.PA * 100).toFixed(1)}%</td>
-                    <td class="p-2.5 text-right text-gray-600">${(info.UA * 100).toFixed(1)}%</td>
-                    <td class="p-2.5 text-right text-emerald-600 font-bold">${info.F1.toFixed(3)}</td>
+                    <td class="p-2.5 text-right text-gray-600">${info.PA !== null ? (info.PA * 100).toFixed(1) + '%' : '--'}</td>
+                    <td class="p-2.5 text-right text-gray-600">${info.UA !== null ? (info.UA * 100).toFixed(1) + '%' : '--'}</td>
+                    <td class="p-2.5 text-right text-emerald-600 font-bold">${info.F1 !== null ? info.F1.toFixed(3) : '--'}</td>
                 `;
                 tbody.appendChild(tr);
             });

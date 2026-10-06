@@ -238,13 +238,22 @@ This pipeline compiles raw point-wise validation records, MGRS grid cell vector 
 
 #### Core Tool: `aggregate_molca_results.py`
 Processes inputs recursively, joining point validation metrics (OA, Kappa, F1) with vector shapes (`tile_stats.gpkg`) and raster statistics (SHDI, valid ratios).
+- **Inputs**: pass folders that hold each region / year once (e.g. `Historic_products_processing/MOLCA` and `Static_products_processing/MOLCA`). The script stops if the same `<Region>_<Year>_UTM` is found twice, e.g. when `Cycle1_processing` is scanned too.
+- **Class names**: names in the inputs are matched to the legend labels (`config/MOLCA_legend.csv`) ignoring case, underscores and hyphens (`Lichens_and_Mosses` → `Lichens and mosses`); an unknown name stops the script.
 - **Databases**:
-  - `compiled_evaluation_tiles.csv`: Consolidates stats and geometry details for all parsed tiles.
-  - `compiled_evaluation_overall.csv`: Master file for regional temporal trends and total area coverage.
-- **Static Plots**:
-  - `temporal_trend_{region}_{class}.png`: Compares OA/Kappa over time against individual land cover class ratios.
-  - `temporal_trend_{region}_Valid_Ratio.png`: Displays validation metrics alongside the overall valid data ratio (e.g., cloud-free density) per region.
-  - `class_f1_vs_class_ratio.png`: Dynamic scatter comparing classification accuracy with land cover presence.
+  - `compiled_evaluation_tiles.csv`: one row per tile: OA, Kappa, samples, SHDI / SIDI / SHEI, valid / nodata ratio and per class PA, UA, F1, samples and `ratio_<Class>` (class pixels / all tile pixels; 0 for classes absent from the dataset).
+  - `compiled_evaluation_overall.csv`: one row per region / year: `product` (from the processing folder, e.g. `Historic`, `Static`), OA, Kappa, total samples, `overall_valid_ratio` (mean tile valid ratio), per class PA, UA, F1, samples, `area_ha_<Class>` and `ratio_<Class>` (class pixels / valid pixels).
+  - `compiled_evaluation_valid_ratio.csv`: one row per region / year: `pixel_size_m` (30 m historic, 10 m static), number of tiles, total / valid / nodata pixels, `valid_ratio` (valid / all pixels; tiles have the same size, so this equals the tile mean), the tile valid ratio quantiles `tile_valid_ratio_{min,p10,p25,p50,p75,p90,max}` and `tiles_valid_ratio_below_10pct`.
+  - `compiled_evaluation_class_distribution.csv`: one row per region / year / class plus a `NoData` row: `pixels`, `area_ha`, `ratio_of_total` (class pixels / all pixels; with NoData sums to 1) and `ratio_of_valid` (class pixels / valid pixels; empty for NoData).
+  - Undefined metrics are empty, not 0: PA and F1 without reference samples of the class, UA without pixels mapped as the class, Kappa when reference and map are both a single class (tiles with 1–2 samples).
+- **Figures (`figures/`, PNG + SVG)**, generated at the end of every run by `plot_molca_accuracy.py` (from `compiled_evaluation_overall.csv`) and `plot_molca_valid_ratio.py` (from the valid ratio, class distribution and tile CSVs), with the MOLCOPA figure style. The plotted values of every figure family are saved in `figures/data/` (named below):
+  - `accuracy_by_year_<Region>` / `_all_regions`: OA and kappa per year with 95% intervals; per region on one 0–1 axis (OA solid, kappa dashed, labelled on the lines), for all regions in two panels (colour = region). Years of the main (historic) product are joined; the static 2019 product is a hollow marker, not joined, since resolution and validation samples differ. Data: `accuracy_by_year.csv` (value, interval, samples).
+  - `class_pa_ua_heatmap_<Region>` / `_all_regions`: PA and UA per class × year; cells on fewer than 30 samples are greyed. Data: `class_pa_ua.csv` (value, samples it rests on, greyed flag).
+  - `class_samples_heatmap_<Region>` / `_all_regions`: reference samples per class × year. Data: `class_samples.csv`.
+  - `valid_ratio_by_year_<Region>` / `_all_regions`: valid pixel ratio per year: every tile (dots), the tile spread (box p25–p75, whiskers p10–p90, line median) and the overall ratio (diamond). Data: `valid_ratio_by_year.csv` (overall and box statistics), `valid_ratio_tiles.csv` (the dots).
+  - `class_distribution_total_<Region>` / `_all_regions`: class share of all pixels per year, with NoData; `class_distribution_valid_<Region>` / `_all_regions`: class share of the valid pixels. Data: `class_distribution.csv`.
+  - Standalone: `python3 evaluation_aggregator/plot_molca_accuracy.py --in_dir "/path/to/evaluation_summary/MOLCA" [--out_dir ...]`, same for `plot_molca_valid_ratio.py`.
+- **Tile plots (`plots/`)**: `accuracy_vs_landscape_diversity.png` (tile OA vs SHDI) and `class_f1_vs_class_ratio.png` (tile class F1 vs class ratio).
 - **Interactive Web Dashboard (`evaluation_dashboard.html`)**:
   - Fully responsive layout featuring a **draggable vertical splitter divider** between Leaflet map and Sidebar.
   - Built-in **z-index isolated widescreen modal zoom views** for statistical charts.
@@ -252,21 +261,23 @@ Processes inputs recursively, joining point validation metrics (OA, Kappa, F1) w
 - **Usage**:
   ```bash
   python3 evaluation_aggregator/aggregate_molca_results.py \
-    --input_dirs "/path/to/processing_results" \
+    --input_dirs "/path/to/Historic_products_processing/MOLCA" "/path/to/Static_products_processing/MOLCA" \
     --out_dir "/path/to/evaluation_summary/MOLCA"
   ```
 
-#### Automated Test Suite: `verify_molca_data_integrity.py`
-Provides unit and integration verification testing to guarantee compiled outputs mirror raw input tables 100%.
-- **Smart Defaults**: Dynamically checks if the external Volume `/Volumes/CCI HRLC/.../evaluation_summary/MOLCA` is mounted and uses it as the default folder.
-- **Verification Coverage**:
-  - Matches regional summaries against raw confusion files (gracefully handling years without validation records).
-  - Performs direct mathematical matrix checks on a random subset of tiles.
-  - Validates overall grid cell geometry coverage and counts.
-- **Usage**:
+#### Integrity Check: `verify_molca_data_integrity.py`
+Independent check of the compiled outputs against the raw `Validation` / `Stats` files. It does not import the aggregator: every number is recomputed from the raw files, with its own class-name matching.
+- **Datasets**: every raw `<Region>_<Year>_UTM` folder appears once in the compiled CSV and nothing else does; a region / year found in two input folders fails.
+- **Per region / year**: OA and Kappa recomputed from `total_confusion_matrix.csv` = `total_all_metrics_summary.csv` = compiled; the tile matrices sum to the total matrix; class PA / UA / F1 / samples, class area and ratio, and the valid ratio = raw; all class columns use legend labels.
+- **Per tile (all tiles)**: tile ids = `tile_stats.gpkg`; every tile with a confusion matrix is compiled; N, OA, Kappa and class PA / UA / F1 / samples recomputed from the tile matrix; SHDI / SIDI / SHEI, valid / nodata ratio and class ratios = raw; class ratios sum to the valid ratio.
+- **Valid ratio and class distribution**: pixel totals, valid ratio, tile quantiles and pixel size = `tile_stats.gpkg`; class pixels, area and share of the valid pixels = `overall_pixel_counts_per_class.csv` (a second raw source besides the gpkg tile counts); NoData = gpkg; the shares of all pixels sum to 1.
+- **Dashboard** (`--dashboard_html`, default `<summary>/evaluation_dashboard.html`, skipped if missing): the embedded data is strict JSON and its overall and tile values equal the compiled CSVs (to 4 decimals).
+- **Output**: PASS/FAIL per check with example keys for failures. Exit code 1 if anything fails.
+- **Usage** (defaults to the CSVs in `/Volumes/CCI HRLC/.../evaluation_summary/MOLCA` when the volume is mounted):
   ```bash
   python3 evaluation_aggregator/verify_molca_data_integrity.py \
-    --input_dirs "/path/to/processing_results"
+    --input_dirs "/path/to/Historic_products_processing/MOLCA" "/path/to/Static_products_processing/MOLCA" \
+    [--compiled_tiles ... --compiled_overall ... --compiled_valid_ratio ... --compiled_class_distribution ... --dashboard_html ...]
   ```
 
 ---

@@ -1,5 +1,6 @@
 
 import os
+import sys
 import glob
 import pandas as pd
 import geopandas as gpd
@@ -13,6 +14,9 @@ from shapely.geometry import box, Point
 from typing import Tuple, Dict
 
 from pathlib import Path
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from utils.str_ops import normalize_label_name
 
 #TOTEST
 def OA_PA_UA(error_matrix, ds_name):
@@ -315,11 +319,6 @@ def assign_predictions_v2(gdf: gpd.GeoDataFrame, tile_index: dict, nodata, pred_
     return gdf
  
 assign_predictions = assign_predictions_v2  # use v2 as default
-
-def normalize_label_name(name) -> str:
-    """Canonical form for matching class names: 'Lichens_and_Mosses', 'lichens and  mosses' -> 'lichens and mosses'."""
-    return " ".join(str(name).replace("_", " ").replace("-", " ").split()).casefold()
-
 
 def map_labels_to_codes(labels: pd.Series, label_map: dict) -> pd.Series:
     """

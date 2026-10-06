@@ -24,3 +24,7 @@ def get_class_count_col(cls_name: str) -> str:
      elif cls_name == "Built-up":
           return "class_Built-up_count"
      return f"class_{cls_name.replace(' ', '_')}_count"
+
+def normalize_label_name(name) -> str:
+     """Canonical form for matching class names: 'Lichens_and_Mosses', 'lichens and  mosses' -> 'lichens and mosses'."""
+     return " ".join(str(name).replace("_", " ").replace("-", " ").split()).casefold()
