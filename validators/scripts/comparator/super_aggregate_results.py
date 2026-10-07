@@ -36,11 +36,15 @@ def parse_region_year(path):
 def derive_strategy(comparison_group):
     """
     Extracts a human-readable strategy name from a Comparison_Group folder name
-    like 'compare_molcx_Majority_3_05_esa_cci_ph2' -> 'Majority_3_05'.
-    Falls back to the raw group name when the pattern doesn't match (e.g. plain MOLCA runs).
+    like 'compare_molcx_Majority_3_05_esa_cci_ph2' -> 'Majority_3_05'; the single MOLCA run
+    'compare_molca_esa_cci_ph2' -> 'MOLCA'. Falls back to the raw group name otherwise.
     """
     match = re.match(r'^compare_molcx_(.+)_esa_cci_ph2$', str(comparison_group))
-    return match.group(1) if match else str(comparison_group)
+    if match:
+        return match.group(1)
+    if str(comparison_group) == 'compare_molca_esa_cci_ph2':
+        return 'MOLCA'
+    return str(comparison_group)
 
 def compute_coverage(df_counts):
     """

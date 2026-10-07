@@ -1,9 +1,11 @@
 import os
+import argparse
 import subprocess as sp
 import sys
 import logging
 from pathlib import Path
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # --- Log Configuration ---
 # Use timestamped filenames to avoid overwriting previous runs
@@ -25,7 +27,8 @@ logger = logging.getLogger(__name__)
 # Use environment variables or local defaults for base paths to improve portability
 CCI_DATA_DIR = Path(os.getenv("CCI_DATA_DIR", r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/CCI_products"))
 MOLCA_DATA_DIR = Path(os.getenv("MOLCA_DATA_DIR", r"/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions"))
-IS_BENCHMARKING = os.getenv("IS_BENCHMARKING", False)
+# os.getenv returns a string: "False" would be truthy, so parse it explicitly
+IS_BENCHMARKING = os.getenv("IS_BENCHMARKING", "").strip().lower() in ("1", "true", "yes")
 
 CCI_PRODUCTS_BASE = CCI_DATA_DIR / "products_ph2_cycle1_v1"
 
@@ -44,8 +47,12 @@ cci_hrlc_reclassify_rule_path = CCI_DATA_DIR / "reclassify_rules" / "CCI_phase2_
 # Global settings
 cci_hrlc_nodata = 0
 cci_hrlc_file_pattern = "ESACCI-HRLC-L4-MAP-*{tid}*.tif"
-skip_years = []
-skip_regions = []
+molca_file_pattern = "MOLCA_{tid}_F.tif"
+COMPARISON_DIR_NAME = "compare_molca_esa_cci_ph2"
+
+# Number of (region, year) comparisons run concurrently. Each one shells out to a separate comparator.py
+# subprocess, so this is bound by disk I/O and CPU cores.
+MAX_WORKERS = int(os.getenv("MOLCA_COMPARE_WORKERS", "1"))
 
 # --- Data Structure ---
 infos = {
@@ -84,63 +91,88 @@ infos = {
     }
 }
 
-def main():
+def benchmark_tids(tids, cci_dir, molca_dir, aoi, year):
+    """Benchmark tiles that have both a CCI HRLC tile folder and a MOLCA raster; the others are logged."""
+    cci_tids = {td.name.strip() for td in cci_dir.iterdir() if td.is_dir()}
+    molca_tids = {t for t in tids if (molca_dir / "Tiffs" / molca_file_pattern.format(tid=t)).exists()}
+    cur_tids = sorted(set(tids) & cci_tids & molca_tids)
+    if set(tids) - cci_tids:
+        logger.warning(f"  --> [{aoi} {year}] no CCI HRLC tile for {sorted(set(tids) - cci_tids)}")
+    if set(tids) - molca_tids:
+        logger.warning(f"  --> [{aoi} {year}] no MOLCA raster for {sorted(set(tids) - molca_tids)}")
+    if cci_tids - set(tids):
+        logger.info(f"  --> [{aoi} {year}] CCI tiles not in the benchmark list (not compared): {sorted(cci_tids - set(tids))}")
+    return cur_tids
+
+
+def run_one(working_dir, comparator_script, aoi, year, paths, tids):
+    cci_dir, molca_dir = paths['cci'], paths['molca']
+    try:
+        out_dir = molca_dir / "Comparison" / "benchmark_tiles" / COMPARISON_DIR_NAME
+        cur_tids = benchmark_tids(tids, cci_dir, molca_dir, aoi, year)
+        if not cur_tids:
+            logger.error(f"  --> [{aoi} {year}] no tile to compare")
+            return
+        logger.info(f"  --> [{aoi} {year}] comparing {len(cur_tids)} tiles: CCI {cci_dir} vs MOLCA {molca_dir}")
+        cmd = [
+            sys.executable, "-u", str(comparator_script),
+            '--compare_molca_esa_cci',
+            '--tids'
+        ] + cur_tids + [
+            '--compared_raster_dir', str(cci_dir),
+            '--molca_ph2_raster_dir', str(molca_dir / "Tiffs"),
+            '--legend', str(legend_path),
+            '--out', str(out_dir),
+            '--compared_raster_nodata', str(cci_hrlc_nodata),
+            '--compared_raster_recrule', str(cci_hrlc_reclassify_rule_path),
+            '--compared_raster_file_pattern', cci_hrlc_file_pattern,
+            '--molca_ph2_raster_file_pattern', molca_file_pattern,
+            '--molca_name', "MOLCA",
+        ]
+        # stdout stays inherited so progress prints are visible live; stderr is captured for the log
+        sp.run(cmd, check=True, cwd=working_dir, stderr=sp.PIPE, text=True)
+        logger.info(f"  --> [{aoi} {year}] Successfully completed")
+    except sp.CalledProcessError as e:
+        logger.error(f"  --> [{aoi} {year}] Subprocess failed with return code {e.returncode}: {e.stderr}")
+    except Exception as e:
+        logger.error(f"  --> [{aoi} {year}] Unexpected error: {e}")
+
+
+def main(skip_regions=(), skip_years=()):
     # Base directory for the script (3 levels up from current file)
     working_dir = Path(__file__).resolve().parent.parent.parent
     comparator_script = working_dir / "comparator.py"
-
     if not comparator_script.exists():
         logger.error(f"Comparator script not found at: {comparator_script}")
         return
+    logger.info(f"MOLCA source: {'Cycle1_processing (benchmarking)' if IS_BENCHMARKING else 'Historic / Static products'}")
 
+    jobs = []
     for aoi, ainfo in infos.items():
         if aoi in skip_regions:
             logger.info(f"Skipping region: {aoi}")
             continue
-        tids = ainfo.get('tids', [])
-        logger.info(f"Processing AOI: {aoi} (Tiles: {len(tids)})")
-
         for year, paths in ainfo['dir_info'].items():
             if year in skip_years:
-                logger.info(f"  --> Skipping year {year}")
+                logger.info(f"  --> Skipping {aoi} {year}")
                 continue
+            jobs.append((aoi, year, paths, ainfo.get('tids', [])))
 
-            logger.info(f"  --> Comparing for {aoi} in {year}...")
-            
-            try:
-                cci_dir = paths['cci']
-                molca_dir = paths['molca']
-                out_dir = molca_dir / "Comparison/benchmark_tiles/compare_molca_esa_cci_ph2"
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        futures = [executor.submit(run_one, working_dir, comparator_script, aoi, year, paths, tids)
+                   for aoi, year, paths, tids in jobs]
+        for future in as_completed(futures):
+            future.result()  # re-raise any unexpected exception not already caught in run_one
 
-                # search the tids in the cci directory to check if they exist before running the subprocess
-                cur_tids = set(tids.copy())
-                for td in cci_dir.iterdir():
-                    if td.is_dir(): cur_tids.add(td.name.strip())
-                
-                logger.info(f"  --> Found {len(cur_tids)} tiles in CCI directory {cci_dir} and the molca directory is {molca_dir}. Aligned with input tids? {cur_tids == set(tids)}")
-                # Construct command
-                cmd = [
-                    sys.executable, str(comparator_script),
-                    '--compare_molca_esa_cci',
-                    '--tids'
-                ] + list(cur_tids) + [
-                    '--compared_raster_dir', str(cci_dir),
-                    '--molca_ph2_raster_dir', str(molca_dir/"Tiffs"),
-                    '--legend', str(legend_path),
-                    '--out', str(out_dir),
-                    '--compared_raster_nodata', str(cci_hrlc_nodata),
-                    '--compared_raster_recrule', str(cci_hrlc_reclassify_rule_path),
-                    '--compared_raster_file_pattern', cci_hrlc_file_pattern
-                ]
-
-                # Run subprocess
-                sp.run(cmd, check=True, cwd=working_dir)
-                logger.info(f"  --> Successfully completed {aoi} {year}")
-
-            except sp.CalledProcessError as e:
-                logger.error(f"  --> Subprocess failed for {aoi} in {year} with return code {e.returncode}")
-            except Exception as e:
-                logger.error(f"  --> Unexpected error for {aoi} in {year}: {e}")
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Batch compare MOLCA ph2 products against ESA CCI HRLC ph2 on the benchmark tiles.")
+    parser.add_argument("--skip-regions", nargs="*", default=[], metavar="REGION",
+                        help=f"AOI region names to skip. Choices: {list(infos.keys())}.")
+    parser.add_argument("--skip-years", nargs="*", type=int, default=[], metavar="YEAR", help="Years to skip.")
+    args = parser.parse_args()
+
+    unknown_regions = set(args.skip_regions) - set(infos.keys())
+    if unknown_regions:
+        logger.warning(f"--skip-regions contains unknown region(s) {sorted(unknown_regions)}; known regions are {list(infos.keys())}")
+    main(skip_regions=args.skip_regions, skip_years=args.skip_years)

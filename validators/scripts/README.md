@@ -32,13 +32,15 @@ The base engine for comparing two sets of rasters.
 - Supports legend reclassification via rule files.
 
 #### 🌻 Batch Tool: `batch_compare_molca_ph2_esa_cci_benchmarking.py`
-> Use `batch_compare_molca_ph1_esa_cci_benchmarking.py` if you want to benchmark the phase 1 ESA CCI
-Automates the comparison process across multiple regions (Amazon, Siberia, Africa) and years.
-- **Environment Toggle**: Use `export IS_BENCHMARKING=True` to switch the source data to `Cycle1_processing`.
-- **Filtering**: Supports skipping specific regions or years via script variables.
+> `batch_compare_molca_ph1_esa_cci_benchmarking.py` benchmarks the phase 1 ESA CCI and only works on `Cycle1_processing`.
+Compares the MOLCA products (`Historic_products_processing/MOLCA`, `Static_products_processing/MOLCA`) with ESA CCI HRLC ph2 (`products_ph2_cycle1_v1`) on the benchmark tiles, for every region and year (HRLC10 vs static MOLCA for 2019, HRLC30 vs historic MOLCA otherwise).
+- **Output**: `<Region>_<Year>_UTM/Comparison/benchmark_tiles/compare_molca_esa_cci_ph2/`, next to the MOLCA products.
+- **Tiles**: the benchmark tiles that have both a CCI HRLC tile folder and a MOLCA raster; missing ones are logged (e.g. Amazon 20NQJ / 22NEG / 23MLU have no CCI tile, 20KPF / 20KQF no MOLCA raster in 1990, 1995 and 2005).
+- **Environment**: `IS_BENCHMARKING=true` switches the MOLCA source to `Cycle1_processing`; `MOLCA_COMPARE_WORKERS=4` runs 4 region / years in parallel (default 1). One tile takes about 20 s.
+- **Log**: `comparator/logs/batch_compare_<timestamp>.log`.
 - **Usage**:
   ```bash
-  python3 comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py
+  python3 comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py [--skip-regions Amazon] [--skip-years 1990 1995]
   ```
 
 ---
@@ -86,7 +88,8 @@ Plots the `Strategy_Ranking` / `Strategy_Ranking_By_Region` sheets of `summary_g
   ```
 
 #### CCI HRLC Benchmarking Data Pack: `build_cci_benchmark_pack.py`
-Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile `*_confusion_matrix.csv` files written by `comparator.py` (rows = MOLCOPA reference, columns = CCI HRLC, pixel counts).
+Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile `*_confusion_matrix.csv` files written by `comparator.py` (rows = reference map, columns = CCI HRLC, pixel counts).
+- **Reference map** (`--map_name`, default `MOLCOPA`): MOLCOPA (one comparison folder per strategy) or MOLCA (one folder, `compare_molca_esa_cci_ph2`, strategy `MOLCA`). It names the reference columns below: `MOLCOPA_*` for MOLCOPA, `MOLCA_*` for MOLCA. `--reference_strategy` defaults to the only strategy when there is one (MOLCA), else `Majority_3_09`.
 - **Pooled metrics**: scope-level metrics are computed on the pixel-summed confusion matrix of all tiles in the scope (Region-Year / Region / Year / All), not by averaging per-tile values. The unweighted tile mean is kept as `OA_TileMean` for comparison.
 - **CSV outputs** (all strategies, long format for filtering/pivoting):
   - `tile_confusion_long.csv`: atomic data, one row per strategy × region × year × tile × MOLCOPA class × CCI class.
@@ -101,6 +104,7 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
     --legend "/path/to/MOLCA_legend.csv" \
     --reference_strategy Majority_3_09 \
     --out_dir "/path/to/cci_benchmark_pack"
+  # MOLCA: --base_dirs .../Historic_products_processing/MOLCA .../Static_products_processing/MOLCA --map_name MOLCA
   ```
 
 #### Pack Integrity Check: `verify_cci_benchmark_pack.py`
@@ -112,11 +116,11 @@ Independent check of the pack against the raw `comparator.py` outputs. It does n
 - **Per tile confusion**: every non-zero cell of the raw matrices equals `tile_confusion_long.csv` (used by the tile figures).
 - **Optional (`--summary_dir`)**: every row of `summary_region_*.xlsx` from `super_aggregate_results.py` has the raw OA and Kappa.
 - **Output**: prints PASS/FAIL per check with example keys for failures. Exit code 1 if anything fails.
-- **Usage**:
+- **Usage** (`--map_name MOLCA` for a MOLCA pack):
   ```bash
   python3 comparator/verify_cci_benchmark_pack.py \
     --base_dirs "/path/to/Historic_products_processing/MOLCOPA" "/path/to/Static_products_processing/MOLCOPA" \
-    --pack_dir "/path/to/cci_benchmark_pack" [--summary_dir "/path/to/super_aggregated_results/summary_by_region"]
+    --pack_dir "/path/to/cci_benchmark_pack" [--map_name MOLCA] [--summary_dir "/path/to/super_aggregated_results/summary_by_region"]
   ```
 
 #### CCI HRLC Benchmarking Figures: `plot_cci_benchmark.py`
@@ -138,6 +142,18 @@ Figures (PNG + SVG, in `<pack_dir>/figures`) for benchmarking CCI HRLC with MOLC
     - `tile_<TID>_<Region>_<Year>`: one 2×2 figure per selected tile: the tile's OA, kappa and class F1 per strategy against the region's pooled values; the class composition (MOLCOPA and CCI bars per strategy); the class share difference; and the tile's main confusions.
 - **Usage**: `python3 comparator/plot_cci_benchmark.py --pack_dir "/path/to/cci_benchmark_pack" [--out_dir ...]`
 
+#### MOLCA vs CCI HRLC Figures: `plot_molca_cci_benchmark.py`
+Figures (PNG + SVG, in `<pack_dir>/figures`) for a pack built with `--map_name MOLCA`. MOLCA is one map with many years, so the years are on one axis (instead of the strategies). Values are agreement with MOLCA on pixels labelled in both maps, pooled over the benchmark tiles. 2019 (CCI HRLC10 vs static MOLCA, 10 m) is drawn apart from the other years (HRLC30 vs historic MOLCA, 30 m). The plotted values of every figure are saved in `<pack_dir>/figures/data/`:
+- `agreement_by_year_<Region>` / `_all_regions`: OA and kappa per year (top; per region on one 0–1 axis, OA solid / kappa dashed) and the MOLCA valid ratio of the benchmark tiles (bottom). Data: `agreement_by_year.csv` (also Pontius disagreement, tile-mean OA, pixel counts).
+- `cci_class_ua_pa_heatmap_<Region>` / `_all_regions`: CCI UA and PA per class × year. Data: `cci_class_ua_pa.csv` (also F1, IoU, pixels).
+- `cci_class_share_diff_heatmap_<Region>` / `_all_regions`: CCI share − MOLCA share of the common area per class × year, percentage points. Data: `cci_class_share_diff.csv`.
+- `cci_main_confusions_<Region>`: the 8 largest disagreement pairs (summed over the years) × year, as a share of the MOLCA class. Data: `cci_main_confusions.csv` (with pixel counts).
+- `tile_agreement_by_year_<Region>` / `_all_regions`: OA of every benchmark tile per year and the median. Data: `tile_agreement.csv` (per TID, with the path of the `comparator.py` map figure).
+- `tile_agreement_heatmap_<Region>`: per tile (rows, best mean OA of the historic years at the top) and year: OA, kappa and the common valid ratio; OA / kappa cells with less than 5% of the tile labelled in both maps are greyed. Data: `tile_agreement.csv`.
+- `tile_dominant_class_<Region>`: dominant class (largest share of the pixels labelled in both maps) per year (rows) and tile (columns), MOLCA on top and CCI below; cells in the MOLCA legend colours with the class abbreviation and share (%); CCI cells whose dominant class differs from MOLCA are outlined; tiles in TID order. Data: `tile_dominant_class_<MOLCA|CCI>_<Region>.csv` (rows = year, columns = TID, value = class) and `tile_dominant_class.csv` (long, with the share).
+- `tiles/tile_<TID>_<Region>`: one figure per tile across the years: OA and kappa (with the region's pooled OA as reference), MOLCA valid ratio and common valid ratio, MOLCA and CCI class composition of the common pixels (map legend colours, as in the `comparator.py` maps) and the tile's 6 main confusions. Data: `tile_agreement.csv`, `tile_class_composition.csv`, `tile_main_confusions.csv`.
+- **Usage**: `python3 comparator/plot_molca_cci_benchmark.py --pack_dir "/path/to/cci_benchmark_pack" [--out_dir ...]`
+
 #### Land Cover Correlation Analysis: `plot_lc_metric_correlations.py`
 Analyzes the relationship between Land Cover class occupancy (how much of a tile is covered by a class) and the resulting accuracy metrics (OA, Kappa, etc.).
 - **Visuals**: Generates multi-panel scatter plots (PNG) and interactive matrices (HTML) showing correlations across regions and years.
@@ -147,16 +163,16 @@ Analyzes the relationship between Land Cover class occupancy (how much of a tile
   ```
 
 #### 🌻 Batch Script: `batch_aggregate_all.sh`
-Scans every directory in `BASE_SCAN_DIRS` for `*_UTM/Comparison` folders and runs, in order:
+Runs the whole aggregation for one product, MOLCOPA (default) or MOLCA. Scans `Historic_products_processing/<PRODUCT>` and `Static_products_processing/<PRODUCT>` for `*_UTM/Comparison` folders and runs, in order:
 1. `aggregate_benchmark_results.py` for each region/year (output stays in place: `<Region>_<Year>_UTM/Comparison/benchmark_tiles/aggregated_results/`);
 2. `super_aggregate_results.py`;
-3. `plot_strategy_ranking.py`;
-4. `build_cci_benchmark_pack.py` (reference strategy set by `REFERENCE_STRATEGY`, classes ordered by `LEGEND_CSV`);
-5. `verify_cci_benchmark_pack.py` on the new pack (also checks `summary_by_region/`); only if it passes:
-6. `plot_cci_benchmark.py` on the new pack;
+3. `plot_strategy_ranking.py` (MOLCOPA only: it ranks strategies);
+4. `build_cci_benchmark_pack.py --map_name <PRODUCT>` (reference strategy: `N` for MOLCOPA, `MOLCA` for MOLCA; classes ordered by `LEGEND_CSV`);
+5. `verify_cci_benchmark_pack.py --map_name <PRODUCT>` on the new pack (also checks `summary_by_region/`); only if it passes:
+6. `plot_cci_benchmark.py` (MOLCOPA) or `plot_molca_cci_benchmark.py` (MOLCA) on the new pack;
 7. `plot_lc_metric_correlations.py`, once per scan directory.
 
-- **Configuration** (top of the script): `BASE_SCAN_DIRS`, `OUTPUT_ROOT`, `LEGEND_CSV`, `REFERENCE_STRATEGY`. The script exits immediately if `OUTPUT_ROOT` is empty.
+- **Configuration**: the product is the first argument; `PYTHON` (a python with pandas, default `python3`) and `PROCESSING_ROOT` (default: `MOLCX_processing` on the CCI HRLC volume) can be set in the environment. Output goes to `$PROCESSING_ROOT/comparison_summary/<PRODUCT>/benchmark_tiles`.
 - **Output location**: all cross-region results (steps 2–7) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
   ```
   $OUTPUT_ROOT/super_aggregated_results/
@@ -169,7 +185,9 @@ Scans every directory in `BASE_SCAN_DIRS` for `*_UTM/Comparison` folders and run
   The correlation results get one subfolder per scan directory because `plot_lc_metric_correlations.py` writes its CSV one level above `--output_dir`; a shared folder would let the scan directories overwrite each other.
 - **Usage**:
   ```bash
-  ./comparator/batch_aggregate_all.sh
+  ./comparator/batch_aggregate_all.sh            # MOLCOPA
+  ./comparator/batch_aggregate_all.sh MOLCA
+  PYTHON=~/miniconda3/bin/python ./comparator/batch_aggregate_all.sh MOLCA
   ```
 
 ---

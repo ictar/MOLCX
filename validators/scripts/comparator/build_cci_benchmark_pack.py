@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Builds a report-ready ESA CCI HRLC benchmarking data pack from the per-tile confusion
-matrices written by comparator.py (rows = MOLCOPA reference, columns = CCI HRLC, pixel counts).
+matrices written by comparator.py (rows = reference map, columns = CCI HRLC, pixel counts).
+The reference map is MOLCOPA (several strategies) or MOLCA (one map), set by --map_name; it names
+the <map>_* columns below (MOLCOPA_Class, MOLCA_Class, ...).
 
 All pooled metrics are computed on pixel-summed confusion matrices, so large tiles and
 large classes weigh proportionally, and classes absent from a tile never enter as zeros.
 
 Outputs (in --out_dir):
-  tile_confusion_long.csv      atomic data: one row per (Strategy, Region, Year, TID, MOLCOPA class, CCI class)
+  tile_confusion_long.csv      atomic data: one row per (Strategy, Region, Year, TID, <map> class, CCI class)
   tile_metrics.csv             OA / Kappa / Pontius disagreement per tile, tile coverage and the path of
                                comparator.py's per-tile comparison figure
   pooled_confusion_long.csv    pooled confusion matrices for every scope, in long form
@@ -46,16 +48,16 @@ def load_class_order(legend_csv):
 
 
 def tile_coverage(count_csv):
-    """(all MOLCOPA pixels of the tile, non-NoData MOLCOPA pixels) from comparator.py's count_comparison_*.csv."""
+    """(all reference-map pixels of the tile, non-NoData ones) from comparator.py's count_comparison_*.csv."""
     if not count_csv.exists():
         return np.nan, np.nan
     counts = pd.read_csv(count_csv)
-    molcopa = pd.to_numeric(counts.iloc[:, 2], errors='coerce').fillna(0)  # 3rd column = MOLCOPA (map 1) counts
+    ref_counts = pd.to_numeric(counts.iloc[:, 2], errors='coerce').fillna(0)  # 3rd column = reference (map 1) counts
     nodata = counts['Class Label'].astype(str).str.lower().str.startswith('no data')
-    return float(molcopa.sum()), float(molcopa[~nodata].sum())
+    return float(ref_counts.sum()), float(ref_counts[~nodata].sum())
 
 
-def load_tile_confusion_long(base_dirs):
+def load_tile_confusion_long(base_dirs, ref):
     """Returns (tile confusion cells in long form, per-tile coverage and comparison-figure path)."""
     frames, infos = [], []
     for base_dir in base_dirs:
@@ -68,8 +70,8 @@ def load_tile_confusion_long(base_dirs):
             tid = tid_match.group(1) if tid_match else "UNKNOWN"
             strategy = derive_strategy(f.parent.name)
             cm = pd.read_csv(f, index_col=0)
-            cm.index.name = 'MOLCOPA_Class'
-            long = cm.reset_index().melt(id_vars='MOLCOPA_Class', var_name='CCI_Class', value_name='Pixels')
+            cm.index.name = f'{ref}_Class'
+            long = cm.reset_index().melt(id_vars=f'{ref}_Class', var_name='CCI_Class', value_name='Pixels')
             long = long[long['Pixels'] > 0]
             long.insert(0, 'Strategy', strategy)
             long.insert(1, 'Region', region)
@@ -84,7 +86,7 @@ def load_tile_confusion_long(base_dirs):
             tile_pixels, valid_pixels = tile_coverage(f.parent / f"count_comparison_{stem}.csv")
             figure = f.parent / f"comparison_{tid}_{map1}_{map2}.png"
             infos.append({'Strategy': strategy, 'Region': region, 'Year': year, 'TID': tid,
-                          'Tile_Pixels': tile_pixels, 'MOLCOPA_Valid_Pixels': valid_pixels,
+                          'Tile_Pixels': tile_pixels, f'{ref}_Valid_Pixels': valid_pixels,
                           'Comparison_Figure': str(figure) if figure.exists() else ""})
         print(f"Scanned {base_dir}")
     if not frames:
@@ -94,8 +96,8 @@ def load_tile_confusion_long(base_dirs):
     return df, pd.DataFrame(infos)
 
 
-def to_matrix(df_long, class_order):
-    cm = df_long.pivot_table(index='MOLCOPA_Class', columns='CCI_Class', values='Pixels',
+def to_matrix(df_long, class_order, ref):
+    cm = df_long.pivot_table(index=f'{ref}_Class', columns='CCI_Class', values='Pixels',
                              aggfunc='sum', fill_value=0)
     present = set(cm.index) | set(cm.columns)
     classes = [c for c in class_order if c in present]
@@ -122,7 +124,7 @@ def cm_summary(cm):
     }
 
 
-def cm_class_table(cm):
+def cm_class_table(cm, ref):
     m = cm.to_numpy(dtype=float)
     n = m.sum()
     diag, rows, cols = np.diag(m), m.sum(axis=1), m.sum(axis=0)
@@ -135,10 +137,10 @@ def cm_class_table(cm):
         'F1': safe_div(2 * ua * pa, ua + pa),
         'IoU': safe_div(diag, rows + cols - diag),
         'CCI_Pixels': cols.astype('int64'),
-        'MOLCOPA_Pixels': rows.astype('int64'),
+        f'{ref}_Pixels': rows.astype('int64'),
         'CCI_Share': cols / n,
-        'MOLCOPA_Share': rows / n,
-        'Share_Diff_CCI_minus_MOLCOPA': (cols - rows) / n,
+        f'{ref}_Share': rows / n,
+        f'Share_Diff_CCI_minus_{ref}': (cols - rows) / n,
     })
 
 
@@ -161,25 +163,25 @@ def sort_by_scope(df):
     return df.sort_values([c for c in KEYS if c in df.columns], kind='stable').reset_index(drop=True)
 
 
-def build_tables(tile_long, tile_info, class_order):
+def build_tables(tile_long, tile_info, class_order, ref):
     tile_keys = ['Strategy', 'Region', 'Year', 'TID']
     tile_rows = []
     for (strategy, region, year, tid), g in tile_long.groupby(tile_keys):
         tile_rows.append({'Strategy': strategy, 'Region': region, 'Year': year, 'TID': tid,
-                          **cm_summary(to_matrix(g, class_order))})
+                          **cm_summary(to_matrix(g, class_order, ref))})
     tile_metrics = pd.DataFrame(tile_rows).merge(tile_info, on=tile_keys, how='left')
     tile_metrics['Common_Valid_Ratio'] = tile_metrics['Valid_Pixels'] / tile_metrics['Tile_Pixels']
 
     pooled_long = (expand_scopes(tile_long)
-                   .groupby(KEYS + ['MOLCOPA_Class', 'CCI_Class'], observed=True)['Pixels']
+                   .groupby(KEYS + [f'{ref}_Class', 'CCI_Class'], observed=True)['Pixels']
                    .sum().reset_index())
 
     metric_rows, class_frames, matrices = [], [], {}
     for key, g in pooled_long.groupby(KEYS, observed=True):
-        cm = to_matrix(g, class_order)
+        cm = to_matrix(g, class_order, ref)
         matrices[key] = cm
         metric_rows.append({**dict(zip(KEYS, key)), **cm_summary(cm)})
-        ct = cm_class_table(cm)
+        ct = cm_class_table(cm, ref)
         for k, v in zip(KEYS, key):
             ct.insert(KEYS.index(k), k, v)
         class_frames.append(ct)
@@ -187,11 +189,11 @@ def build_tables(tile_long, tile_info, class_order):
     tile_stats = (expand_scopes(tile_metrics)
                   .groupby(KEYS, observed=True)
                   .agg(N_Tiles=('TID', 'size'), OA_TileMean=('OA', 'mean'),
-                       Tile_Pixels=('Tile_Pixels', 'sum'), MOLCOPA_Valid_Pixels=('MOLCOPA_Valid_Pixels', 'sum'))
+                       Tile_Pixels=('Tile_Pixels', 'sum'), **{f'{ref}_Valid_Pixels': (f'{ref}_Valid_Pixels', 'sum')})
                   .reset_index())
     pooled_metrics = pd.DataFrame(metric_rows).merge(tile_stats, on=KEYS, how='left')
-    # MOLCOPA coverage of the benchmark tiles, and the share where both maps have a label
-    pooled_metrics['MOLCOPA_Valid_Ratio'] = pooled_metrics['MOLCOPA_Valid_Pixels'] / pooled_metrics['Tile_Pixels']
+    # Reference-map coverage of the benchmark tiles, and the share where both maps have a label
+    pooled_metrics[f'{ref}_Valid_Ratio'] = pooled_metrics[f'{ref}_Valid_Pixels'] / pooled_metrics['Tile_Pixels']
     pooled_metrics['Common_Valid_Ratio'] = pooled_metrics['Valid_Pixels'] / pooled_metrics['Tile_Pixels']
 
     return (tile_metrics, sort_by_scope(pooled_long), sort_by_scope(pooled_metrics),
@@ -205,19 +207,24 @@ def write_sheet(writer, df, name):
     ws.auto_filter.ref = ws.dimensions
 
 
-def readme_table(reference_strategy):
+def readme_table(reference_strategy, ref, n_strategies):
+    reference = (f"{ref} strategy '{reference_strategy}' is treated as the reference" if n_strategies > 1
+                 else f"{ref} is treated as the reference")
+    coverage = ("Only pixels labelled by the reference strategy are assessed; stricter strategies cover less of each tile "
+                "(see Strategy_Sensitivity and summary_global_performance.xlsx)." if n_strategies > 1
+                else f"Only pixels labelled by {ref} (not NoData) are assessed; see {ref}_Valid_Ratio in Overview.")
     return pd.DataFrame([
-        ('Reference', f"MOLCOPA strategy '{reference_strategy}' is treated as the reference; ESA CCI HRLC is the map being assessed."),
-        ('Confusion matrices', 'Rows = MOLCOPA class, columns = CCI HRLC class, values = pixel counts on pixels valid in both maps (MOLCOPA grid).'),
+        ('Reference', f"{reference}; ESA CCI HRLC is the map being assessed."),
+        ('Confusion matrices', f'Rows = {ref} class, columns = CCI HRLC class, values = pixel counts on pixels valid in both maps ({ref} grid).'),
         ('Pooling', 'Scope metrics are computed on the pixel-summed confusion matrix of all tiles in the scope, not averaged over tiles.'),
         ('Scope', "Region-Year / Region / Year / All; 'All' in Region or Year means pooled over that dimension."),
         ('OA_TileMean', 'Unweighted mean of per-tile OA, shown only for comparison with the pooled OA.'),
         ('N_Tiles', 'Number of tile x year combinations pooled.'),
-        ('CCI_UA', "User's accuracy of CCI HRLC: share of pixels CCI labels as the class that MOLCOPA also labels as that class."),
-        ('CCI_PA', "Producer's accuracy of CCI HRLC: share of MOLCOPA pixels of the class that CCI labels correctly."),
-        ('CCI_Share / MOLCOPA_Share', 'Class share of the common valid area in each map; Share_Diff > 0 means CCI maps more of the class.'),
+        ('CCI_UA', f"User's accuracy of CCI HRLC: share of pixels CCI labels as the class that {ref} also labels as that class."),
+        ('CCI_PA', f"Producer's accuracy of CCI HRLC: share of {ref} pixels of the class that CCI labels correctly."),
+        (f'CCI_Share / {ref}_Share', 'Class share of the common valid area in each map; Share_Diff > 0 means CCI maps more of the class.'),
         ('Quantity / Allocation Disagreement', 'Pontius decomposition of 1 - OA.'),
-        ('Coverage caveat', 'Only pixels labelled by the reference strategy are assessed; stricter strategies cover less of each tile (see Strategy_Sensitivity and summary_global_performance.xlsx).'),
+        ('Coverage caveat', coverage),
     ], columns=['Item', 'Description'])
 
 
@@ -226,7 +233,7 @@ def matrix_sheet_name(region, year):
     return ("CM_" + "_".join(parts) if parts else "CM_All")[:31]
 
 
-def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, matrices):
+def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, matrices, ref):
     ref_metrics = pooled_metrics[pooled_metrics['Strategy'] == reference_strategy].drop(columns='Strategy')
     ref_class = pooled_class[pooled_class['Strategy'] == reference_strategy].drop(columns='Strategy')
 
@@ -237,7 +244,7 @@ def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, mat
     sensitivity = sensitivity.loc[overall_oa.sort_values(ascending=False).index]
 
     with pd.ExcelWriter(out_path, engine='openpyxl') as writer:
-        write_sheet(writer, readme_table(reference_strategy), 'README')
+        write_sheet(writer, readme_table(reference_strategy, ref, pooled_metrics['Strategy'].nunique()), 'README')
         write_sheet(writer, ref_metrics.round(4), 'Overview')
         write_sheet(writer, ref_class.round(4), 'Class_Accuracy')
         sensitivity.round(4).to_excel(writer, sheet_name='Strategy_Sensitivity')
@@ -246,9 +253,9 @@ def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, mat
             if strategy != reference_strategy:
                 continue
             table = cm.copy()
-            table['Total_MOLCOPA'] = table.sum(axis=1)
+            table[f'Total_{ref}'] = table.sum(axis=1)
             table.loc['Total_CCI'] = table.sum(axis=0)
-            table.index.name = 'MOLCOPA (rows) \\ CCI HRLC (cols)'
+            table.index.name = f'{ref} (rows) \\ CCI HRLC (cols)'
             table.to_excel(writer, sheet_name=matrix_sheet_name(region, year))
     print(f"-> Saved: {out_path}")
 
@@ -261,29 +268,35 @@ def main():
                         help="Output directory. Defaults to <first base_dir>/super_aggregated_results/cci_benchmark_pack.")
     parser.add_argument("--legend", type=Path, default=None,
                         help="MOLCA legend CSV (columns 'Class code', 'Label') used to order classes.")
-    parser.add_argument("--reference_strategy", type=str, default="Majority_3_09",
-                        help="MOLCOPA strategy used as reference in the Excel report (CSV outputs include all strategies).")
+    parser.add_argument("--map_name", type=str, default="MOLCOPA", choices=["MOLCOPA", "MOLCA"],
+                        help="Reference map compared with CCI HRLC; names the <map>_* columns. Default: MOLCOPA.")
+    parser.add_argument("--reference_strategy", type=str, default=None,
+                        help="Strategy used as reference in the Excel report (CSV outputs include all strategies). "
+                             "Default: the only strategy if there is one (MOLCA), else Majority_3_09.")
     args = parser.parse_args()
 
     out_dir = args.out_dir or (args.base_dirs[0] / "super_aggregated_results" / "cci_benchmark_pack")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    tile_long, tile_info = load_tile_confusion_long(args.base_dirs)
+    ref = args.map_name
+    tile_long, tile_info = load_tile_confusion_long(args.base_dirs, ref)
     if tile_long.empty:
         print("No confusion matrix files found.")
         return
 
     class_order = load_class_order(args.legend)
-    class_order += [c for c in pd.unique(tile_long[['MOLCOPA_Class', 'CCI_Class']].values.ravel())
+    class_order += [c for c in pd.unique(tile_long[[f'{ref}_Class', 'CCI_Class']].values.ravel())
                     if c not in class_order]
 
     strategies = sorted(tile_long['Strategy'].unique())
+    if args.reference_strategy is None:
+        args.reference_strategy = strategies[0] if len(strategies) == 1 else "Majority_3_09"
     if args.reference_strategy not in strategies:
         print(f"Reference strategy '{args.reference_strategy}' not found. Available: {strategies}")
         return
     print(f"Loaded {len(tile_long)} confusion cells, {tile_long.groupby(['Strategy', 'Region', 'Year', 'TID']).ngroups} tile matrices.")
 
-    tile_metrics, pooled_long, pooled_metrics, pooled_class, matrices = build_tables(tile_long, tile_info, class_order)
+    tile_metrics, pooled_long, pooled_metrics, pooled_class, matrices = build_tables(tile_long, tile_info, class_order, ref)
 
     tile_long.to_csv(out_dir / "tile_confusion_long.csv", index=False)
     tile_metrics.to_csv(out_dir / "tile_metrics.csv", index=False)
@@ -293,7 +306,7 @@ def main():
     print(f"-> Saved CSV tables to {out_dir}")
 
     write_report(out_dir / f"cci_benchmark_report_{args.reference_strategy}.xlsx",
-                 args.reference_strategy, pooled_metrics, pooled_class, matrices)
+                 args.reference_strategy, pooled_metrics, pooled_class, matrices, ref)
 
 
 if __name__ == "__main__":

@@ -7,9 +7,9 @@ builder: every number is recomputed from the raw files.
 Checks:
   1. per tile: OA / Kappa from comparator.py's *_all_metrics_summary.csv (sklearn, pixel level)
      == OA / Kappa recomputed from the raw *_confusion_matrix.csv == tile_metrics.csv;
-     common valid pixels, tile pixels and MOLCOPA valid pixels == raw matrix / count_comparison_*.csv;
+     common valid pixels, tile pixels and reference-map (MOLCOPA / MOLCA, --map_name) valid pixels == raw matrix / count_comparison_*.csv;
   2. per region / year / strategy: the raw matrices re-summed here give the same pooled OA, Kappa,
-     valid pixels, MOLCOPA coverage, tile count, tile-mean OA and per-class CCI UA / PA / share
+     valid pixels, reference-map coverage, tile count, tile-mean OA and per-class CCI UA / PA / share
      difference as pooled_metrics.csv and pooled_class_metrics.csv;
   3. tile_confusion_long.csv (used by the tile figures) == every non-zero cell of the raw matrices;
   4. optional: every row of summary_region_*.xlsx (super_aggregate_results.py) has the raw OA / Kappa.
@@ -28,6 +28,7 @@ import pandas as pd
 TOL = 1e-6
 UTM_DIR_RE = re.compile(r'^(.*)_(\d{4})_UTM$')
 STRATEGY_DIR_RE = re.compile(r'^compare_molcx_(.+)_esa_cci_ph2$')
+MOLCA_DIR = 'compare_molca_esa_cci_ph2'
 TID_RE = re.compile(r'_([0-9]{2}[A-Z]{3})_')
 
 
@@ -83,7 +84,8 @@ def read_raw_tiles(base_dirs):
                 continue
             region, year = UTM_DIR_RE.match(utm).groups()
             match = STRATEGY_DIR_RE.match(f.parent.name)
-            strategy = match.group(1) if match else f.parent.name
+            # MOLCOPA: one folder per strategy; MOLCA: a single comparison folder
+            strategy = match.group(1) if match else ("MOLCA" if f.parent.name == MOLCA_DIR else f.parent.name)
             tid = TID_RE.search(f.name).group(1)
             key = (strategy, region, year, tid)
             if key in tiles:
@@ -100,7 +102,7 @@ def read_raw_tiles(base_dirs):
     return tiles
 
 
-def check_tiles(tiles, pack_dir, report):
+def check_tiles(tiles, pack_dir, report, ref):
     tm = pd.read_csv(pack_dir / "tile_metrics.csv", dtype={"Year": str}).set_index(["Strategy", "Region", "Year", "TID"])
     report.check_equal("tile count: raw files vs tile_metrics.csv", len(tiles), len(tm))
     report.check_equal("same tile keys in raw files and tile_metrics.csv", set(tiles) == set(tm.index), True)
@@ -109,7 +111,7 @@ def check_tiles(tiles, pack_dir, report):
         oa, kappa, n = oa_kappa(t["cm"].to_numpy())
         w.add("raw sklearn OA == OA from raw matrix", abs(oa - t["oa"]), key)
         w.add("raw sklearn Kappa == Kappa from raw matrix", abs(kappa - t["kappa"]), key)
-        w.add("common pixels <= MOLCOPA valid pixels", max(0.0, n - t["valid_px"]), key)
+        w.add("common pixels <= reference-map valid pixels", max(0.0, n - t["valid_px"]), key)
         if key not in tm.index:
             continue
         row = tm.loc[key]
@@ -117,12 +119,12 @@ def check_tiles(tiles, pack_dir, report):
         w.add("tile_metrics Kappa == raw", abs(row["Kappa"] - t["kappa"]), key)
         w.add("tile_metrics Valid_Pixels == raw matrix total", abs(row["Valid_Pixels"] - n), key)
         w.add("tile_metrics Tile_Pixels == raw count file", abs(row["Tile_Pixels"] - t["tile_px"]), key)
-        w.add("tile_metrics MOLCOPA_Valid_Pixels == raw count file", abs(row["MOLCOPA_Valid_Pixels"] - t["valid_px"]), key)
+        w.add(f"tile_metrics {ref}_Valid_Pixels == raw count file", abs(row[f"{ref}_Valid_Pixels"] - t["valid_px"]), key)
     for name, value in w.value.items():
         report.check(name, value, w.examples[name])
 
 
-def check_pooled(tiles, pack_dir, report):
+def check_pooled(tiles, pack_dir, report, ref):
     pooled, members = {}, defaultdict(list)
     for key, t in tiles.items():
         group = key[:3]
@@ -152,7 +154,7 @@ def check_pooled(tiles, pack_dir, report):
         w.add("pooled N_Tiles", abs(row["N_Tiles"] - len(keys)), group)
         w.add("pooled OA_TileMean", abs(row["OA_TileMean"] - np.mean([tiles[k]["oa"] for k in keys])), group)
         coverage = sum(tiles[k]["valid_px"] for k in keys) / sum(tiles[k]["tile_px"] for k in keys)
-        w.add("pooled MOLCOPA_Valid_Ratio", abs(row["MOLCOPA_Valid_Ratio"] - coverage), group)
+        w.add(f"pooled {ref}_Valid_Ratio", abs(row[f"{ref}_Valid_Ratio"] - coverage), group)
 
         diag, rows, cols = np.diag(m), m.sum(axis=1), m.sum(axis=0)
         for i, cls in enumerate(labels):
@@ -166,15 +168,15 @@ def check_pooled(tiles, pack_dir, report):
                 w.add("class CCI_UA", abs(r["CCI_UA"] - diag[i] / cols[i]), key)
             if rows[i] > 0:
                 w.add("class CCI_PA", abs(r["CCI_PA"] - diag[i] / rows[i]), key)
-            w.add("class Share_Diff_CCI_minus_MOLCOPA", abs(r["Share_Diff_CCI_minus_MOLCOPA"] - (cols[i] - rows[i]) / n), key)
+            w.add(f"class Share_Diff_CCI_minus_{ref}", abs(r[f"Share_Diff_CCI_minus_{ref}"] - (cols[i] - rows[i]) / n), key)
     for name, value in w.value.items():
         report.check(name + " (raw matrices re-summed)", value, w.examples[name])
 
 
-def check_tile_confusions(tiles, pack_dir, report):
+def check_tile_confusions(tiles, pack_dir, report, ref):
     tl = pd.read_csv(pack_dir / "tile_confusion_long.csv", dtype={"Year": str})
     tl = tl[tl["Pixels"] != 0]
-    pack = tl.groupby(["Strategy", "Region", "Year", "TID", "MOLCOPA_Class", "CCI_Class"])["Pixels"].sum()
+    pack = tl.groupby(["Strategy", "Region", "Year", "TID", f"{ref}_Class", "CCI_Class"])["Pixels"].sum()
     raw = {}
     for key, t in tiles.items():
         long = t["cm"].stack()
@@ -213,6 +215,8 @@ def main():
     parser.add_argument("--base_dirs", type=Path, nargs='+', required=True,
                         help="Directories scanned by build_cci_benchmark_pack.py.")
     parser.add_argument("--pack_dir", type=Path, required=True, help="Output directory of build_cci_benchmark_pack.py.")
+    parser.add_argument("--map_name", type=str, default="MOLCOPA", choices=["MOLCOPA", "MOLCA"],
+                        help="Reference map of the pack (the --map_name of build_cci_benchmark_pack.py).")
     parser.add_argument("--summary_dir", type=Path, default=None,
                         help="Optional summary_by_region/ of super_aggregate_results.py, to check its per-tile rows.")
     args = parser.parse_args()
@@ -220,9 +224,9 @@ def main():
     report = Report()
     tiles = read_raw_tiles(args.base_dirs)
     print(f"Raw tiles read: {len(tiles)}")
-    check_tiles(tiles, args.pack_dir, report)
-    check_pooled(tiles, args.pack_dir, report)
-    check_tile_confusions(tiles, args.pack_dir, report)
+    check_tiles(tiles, args.pack_dir, report, args.map_name)
+    check_pooled(tiles, args.pack_dir, report, args.map_name)
+    check_tile_confusions(tiles, args.pack_dir, report, args.map_name)
     if args.summary_dir:
         check_region_summaries(tiles, args.summary_dir, report)
 
