@@ -2,6 +2,8 @@
 """
 Plot Accuracy vs. Coverage curves for MOLCOPA evaluation results.
 Supports multiple regions (Africa, Amazon Extension, Siberia) and validation datasets (SRSVal, Trento).
+Results evaluated elsewhere (e.g. Philippines) can be added with --extra_metrics: tab-separated tables with the
+columns of the summary table (see load_extra_metrics).
 Features:
 1. Intelligent point jitter / anti-collision offset so coincident markers (e.g., Maj 0.67 vs 0.7, N vs Maj 0.9) remain distinctly visible.
 2. Distinct marker shapes and dual legends for publication-quality static figures.
@@ -78,13 +80,15 @@ THRESHOLD_ORDER = [
 REGION_COLORS = {
     'Africa_2019_UTM': '#D95F02',           # Vibrant Vermillion
     'Amazon_Extension_2019_UTM': '#1B9E77', # Emerald Green
-    'Siberia_2019_UTM': '#7570B3'           # Deep Violet
+    'Siberia_2019_UTM': '#7570B3',          # Deep Violet
+    'Philippines_2019_UTM': '#E7298A'       # Magenta
 }
 
 REGION_NAMES = {
     'Africa_2019_UTM': 'Africa (2019)',
     'Amazon_Extension_2019_UTM': 'Amazon Extension (2019)',
-    'Siberia_2019_UTM': 'Siberia (2019)'
+    'Siberia_2019_UTM': 'Siberia (2019)',
+    'Philippines_2019_UTM': 'Philippines (2019)'
 }
 
 VALSET_LINESTYLES = {
@@ -173,6 +177,44 @@ def load_all_metrics(results_dir):
 
     all_df = pd.concat(records, ignore_index=True)
     return all_df
+
+
+def load_extra_metrics(paths):
+    """
+    Load evaluation results computed outside results_dir, as tab-separated tables with the columns
+      Regions & Datasets | Threshold rule | Raster spatial coverage (%) | Overall accuracy (%) | Kappa | Samples used
+    e.g. "Philippines (2019) (SRSVal)", "Maj(T=0.67)", "60,17%", "91,70%", "0,7600", 253.
+    Decimal commas and % signs are accepted. Returns rows with the columns of load_all_metrics.
+    """
+    label_to_threshold = {v: k for k, v in THRESHOLD_LABELS.items()}
+
+    def number(v):
+        return float(str(v).strip().rstrip('%').replace(',', '.'))
+
+    records = []
+    for path in paths:
+        df = pd.read_csv(path, sep='\t')
+        for _, row in df.iterrows():
+            m = re.match(r'^\s*(.+?)\s*\((\d{4})\)\s*\(([^)]+)\)\s*$', str(row['Regions & Datasets']))
+            if not m:
+                raise ValueError(f"{path}: cannot parse region/year/dataset from '{row['Regions & Datasets']}'")
+            name, year, val_dataset = m.groups()
+            rule = str(row['Threshold rule']).strip()
+            if rule not in label_to_threshold:
+                raise ValueError(f"{path}: unknown threshold rule '{rule}', expected one of {list(label_to_threshold)}")
+            records.append({
+                'region': f"{name.replace(' ', '_')}_{year}_UTM",
+                'val_dataset': val_dataset,
+                'threshold': label_to_threshold[rule],
+                'coverage': number(row['Raster spatial coverage (%)']) / 100,
+                'sample_coverage': np.nan,
+                'overall_acc': number(row['Overall accuracy (%)']) / 100,
+                'Kappa': number(row['Kappa']),
+                'supports': int(row['Samples used']),
+                'file_path': path,
+            })
+    print(f"Loaded {len(records)} extra evaluation records from {len(paths)} file(s)")
+    return pd.DataFrame(records)
 
 
 def compute_anti_collision_offsets(sub_df, dist_thresh_x=1.2, dist_thresh_y=1.0):
@@ -609,11 +651,15 @@ def main():
     parser = argparse.ArgumentParser(description="Generate Accuracy vs. Coverage plots from MOLCOPA results.")
     parser.add_argument("--results_dir", type=str, default="results/MOLCOPA", help="Path to MOLCOPA results directory")
     parser.add_argument("--output_dir", type=str, default="results/MOLCOPA/Accuracy_vs_Coverage", help="Output directory for generated plots")
+    parser.add_argument("--extra_metrics", type=str, nargs='*', default=[],
+                        help="Tab-separated tables of results evaluated elsewhere (e.g. results/MOLCOPA/extra_metrics/*.tsv)")
     args = parser.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
     
     df = load_all_metrics(args.results_dir)
+    if args.extra_metrics:
+        df = pd.concat([df, load_extra_metrics(args.extra_metrics)], ignore_index=True)
     print(f"Loaded {len(df)} evaluation records across {df['region'].nunique()} regions.")
 
     # 1. All-in-one plot
