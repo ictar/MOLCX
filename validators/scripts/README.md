@@ -367,6 +367,73 @@ Guarantees compiled MOLCOPA databases and HTML points coordinate lists are free 
     --input_dirs "/path/to/molcopa_processing_results"
   ```
 
+#### Reference Strategy Selection, main method: `select_molcopa_strategy_mcda.py`
+Pareto front + multi-criteria decision analysis (MCDA) on the two criteria **raster coverage** and **accuracy**, for choosing the MOLCOPA strategy that complements N; N is always kept.
+- **Accuracy**: OA; macro-F1 as a cross-check.
+- **Inputs**: the evaluation must be run with `--test-size 1`. The script reproduces the default 70 / 30 split of `evaluate_molcopa_threshold.py` on `samples_full_with_pred.geojson` (see `case_table` below) and needs these samples for the same-map test and the bootstrap.
+- **Principle**: agreement with CCI is never used.
+- **Candidates**: N is always kept, so it cannot be chosen. The candidates to complement it are the strategies that are on the Pareto front, are not N (nor the same map as N), and have more raster coverage than N. N still takes part in the Pareto screening and sets the range of the normalisation. The script stops with an error if a case has no candidate.
+- **Workflow**: the standard MCDA steps (Belton & Stewart 2002; Malczewski & Rinner 2015). Open-access reference: Dodgson et al. (2009), *Multi-criteria analysis: a manual*, DCLG, Figure 5.1 ([PDF](https://assets.publishing.service.gov.uk/government/uploads/system/uploads/attachment_data/file/7612/1132618.pdf)).
+- **Outputs**: every step writes a numbered CSV and a figure (PNG + SVG) in `<out_dir>/mcda/`. Steps that depend on the accuracy metric write the OA version without a suffix and the macro-F1 version with `_f1`. A case is one region × one validation set. `00_case_table_<case>.csv` and `00_case_samples_<case>.csv` hold the inputs of each case. Every strategy has the same colour in every figure (MixOAMajor (0.67) blue, Majority (0) orange, Majority (0.8) green, N dark grey).
+
+| Step | What it does (reference) | Outputs in `mcda/` |
+|---|---|---|
+| 1 Decision matrix | strategies × criteria per case; strategies giving the same map are merged (same raster coverage within 0.1 pp **and** identical predictions on every validation sample) and inherit the results of the strategy they are merged into | `01_decision_matrix` |
+| 2 Pareto screening | non-dominated strategies, and who dominates the others (Miettinen 1999) | `02_pareto` |
+| 3 Normalisation | min–max over each case's front: 0 = worst, 1 = best on the front (Jahan & Edwards 2015); the front is taken from step 2 | `03_normalised` |
+| 4 Weighting | the weight w on coverage is swept over [0, 1] in steps of 0.01 (accuracy weight 1 − w); the bootstrap uses steps of 0.05 | `04_weights.csv` |
+| 5 Aggregation | SAW utility (Triantaphyllou 2000; Marler & Arora 2010; only the convex part of the front can win, Das & Dennis 1997) and TOPSIS (Hwang & Yoon 1981) per w and case; the winner at each w is the candidate with the highest utility | `05_utilities` (SAW), `05_utilities_topsis`, `05_iso_utility` (SAW iso-utility lines for w = 0.25 / 0.5 / 0.75 in the normalised plane) |
+| 6 Ranking | ranks of the candidates at equal weights (w = 0.5), per case and for all regions; every region weighted equally, its weight shared by its validation sets; equal utilities share a rank. The figure is a rank table, SAW and TOPSIS | `06_ranking` |
+| 7 Sensitivity | weight stability intervals (Mareschal 1988) and rank acceptability, the share of w at each rank, for all regions (SMAA, Lahdelma et al. 1998) | `07_weight_intervals.csv`, `07_rank_acceptability.csv`, `07_sensitivity` |
+| 8 Robustness | global utility per w, leave-one-region-out (Roberts et al. 2017), bootstrap of the validation samples (Efron & Tibshirani 1993). The bootstrap resamples the validation points, recomputes accuracy, front and utilities (all regions, SAW), and keeps coverage fixed | `08_global_utility.csv`, `08_bootstrap.csv`, `08_robustness` |
+| 9 Recommendation | winner of each decision rule (below), side by side, for all regions and each leave-one-region-out run | `09_rules` (all methods and accuracy metrics), `09_rules_saw`, `09_rules_saw_f1`, `09_rules_topsis`, `09_rules_topsis_f1` (one method and one accuracy metric each) |
+
+- **Decision rules** (step 9):
+  - **primary**: equal weights (w = 0.5), with the stability interval of the winner and, for SAW and all regions, the share of bootstrap replicates it wins;
+  - widest weight range (SMAA rank-1): the candidate that wins the most weights;
+  - widest weight range, except the two ends: the same without the winners at w = 0 and w = 1 ("no compromise" if no other candidate wins);
+  - most often in the top 3 (SMAA): the candidate ranked in the top 3 at the most weights.
+
+  The two ends of the front win the extreme weights by construction (w = 0: the most accurate candidate; w = 1: the most coverage), so the plain "widest range" rule favours them. Read it together with the other rules.
+- **Consistency**:
+  - the front of every case is computed by one function (`pareto_front`, shared with the knee script) and the winners once, in step 5; the later steps reuse them;
+  - ties go to N first, then the order of the strategies (`ordered_thresholds`); ranks share ties;
+  - the bootstrap recomputes the front and the normalisation in each replicate, because they depend on the accuracies.
+- **Usage**: `python evaluation_aggregator/select_molcopa_strategy_mcda.py --input_dirs ... --out_dir ... [--label_col ...] [--n_bootstrap 1000]`
+
+#### Reference Strategy Selection, knee rule (separate method): `select_molcopa_strategy.py`
+Chooses the MOLCOPA strategy that complements N with the knee rule, as a separate method. The MCDA script above does not use the knee; it only reuses this script's input functions (`find_cases`, `case_table`, `pareto_front`, `resample_metric`). N is always kept: it is the most accurate strategy, but its coverage is too small.
+- **Principles**:
+  - The choice uses **only MOLCOPA's own accuracy against the point samples, its raster coverage and its class composition**. It never uses the agreement with CCI, which would be circular.
+  - The strategy is chosen on the **validation** split; MOLCOPA accuracy is reported on the **test** split.
+  - Where the evaluation was run without a split (`--test-size 1`: only `test` rows in `threshold_metrics.csv`), the script reproduces the default split of `evaluate_molcopa_threshold.py` on `samples_full_with_pred.geojson`: stratified 70 / 30, `random_state` 42. A class with a single sample makes the split random.
+  - Before the split, the OA over all samples must equal the `test` rows. This check also finds the reference label column, e.g. `molca_code` for SRSVal and `molca_class` for Trento.
+- **Rule** (no accuracy threshold needed), per case (region × validation set, `--year`, default 2019):
+  1. Strategies giving the same map are merged: same raster coverage within 0.1 pp, same validation OA and sample count. Examples: Majority (0.67) = Majority (0.7); Majority (0.9) = N.
+  2. Dominated strategies are dropped: another one has at least the same coverage and OA, and is better in one of them.
+  3. The **knee** is the **non-dominated strategy farthest above the line from N to Majority (0) in the coverage–OA plane**: the maximum distance to the chord between the two extreme strategies (Das 1999), the core of Kneedle (Satopää et al. 2011). Cases where no strategy lies above the line have no knee. The script warns when N or Majority (0) is not at an end of the front: N uses M=2 and the Majority family M=3, so N can fall off the front.
+  4. M\* is the strategy that is the knee in most cases. A tie goes to the larger mean coverage.
+  5. Robustness: the validation samples (`val_with_pred_thr_*.geojson`) are bootstrapped and steps 2–4 are redone, giving the share of replicates that choose each strategy. Before resampling, the sample files must reproduce the OA in `threshold_metrics.csv`. Cases whose files do not reproduce it, or that have no files, keep their knee.
+- **Cross-check with macro-F1** (columns and figures with the suffix `_f1`): steps 2–5 are repeated with macro-F1 instead of OA. Macro-F1 is the mean F1 over the case's classes that have at least 20 validation samples under Majority (0), each class weighted equally; for a given strategy, a class counts only while it still has reference samples. This tests whether the OA choice is carried by the dominant classes.
+- **Diagnostics** (they do not decide):
+  - `class_tvd_to_base`: how far the class shares of the mapped area are from those of Majority (0);
+  - the lowest MOLCOPA UA among the main classes (≥ 5% of the Majority (0) area). It is flagged when the class has fewer than 20 reference samples.
+- **External results**: `--extra_metrics` adds cases from tables such as `results/MOLCOPA/extra_metrics/Philippines_2019.tsv`. They are flagged with `*` because their sample split is unknown, and `knee_wins_internal_cases` leaves them out.
+- **Outputs**:
+  - `strategy_selection_cases.csv`: one row per case × strategy;
+  - `strategy_selection_summary.csv`: knee wins, bootstrap share and the chosen strategy;
+  - `strategy_selection_curves`: accuracy–coverage per case, with the knee circled;
+  - `strategy_selection_votes`;
+  - `strategy_selection_curves_f1` and `strategy_selection_votes_f1`: the macro-F1 cross-check.
+  - Figures are written as PNG + SVG.
+- **Usage**:
+  ```bash
+  python evaluation_aggregator/select_molcopa_strategy.py \
+    --input_dirs "/path/to/Static_products_processing/MOLCOPA" \
+    --out_dir "/path/to/evaluation_summary/MOLCOPA/strategy_selection" \
+    [--extra_metrics results/MOLCOPA/extra_metrics/*.tsv] [--label_col <sample label column>] [--n_bootstrap 1000]
+  ```
+
 ---
 
 ### C. Unified Entrypoint Dashboard (`index.html`)
