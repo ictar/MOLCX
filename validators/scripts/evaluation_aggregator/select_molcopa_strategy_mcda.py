@@ -29,7 +29,9 @@ validation set.
      1997) and rank acceptability, the share of w at each rank (SMAA, Lahdelma et al. 1998).
                                                                               07_weight_intervals, 07_rank_acceptability, 07_sensitivity
   8. Across regions and robustness: global utility per w, leave-one-region-out (Roberts et al. 2017)
-     and a bootstrap of the validation samples (Efron & Tibshirani 1993).    08_global_utility, 08_bootstrap, 08_robustness
+     and a bootstrap of the validation samples (Efron & Tibshirani 1993), with 95 % percentile confidence
+     intervals of the validation accuracy.                                   08_global_utility, 08_bootstrap,
+                                                                              08_accuracy_ci, 08_robustness
   9. Recommendation: the winner under each decision rule, side by side: equal weights (primary), widest
      weight range, widest weight range except the two ends, most often in the top 3.    09_rules
 
@@ -38,6 +40,7 @@ The weight w is the price of coverage relative to accuracy (maximising accuracy 
 import argparse
 import sys
 import textwrap
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +48,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -208,20 +212,45 @@ def decision_rules(util, winnable, win, order, coverage_mean):
 
 # ---------------------------------------------------------------- bootstrap ----
 
+CI = (2.5, 97.5)   # percentile bootstrap, 95 % confidence intervals
+
+
 def bootstrap_mcda(tables, samples, keys, metric, n_boot, order):
-    """Share of replicates in which each strategy is the global SAW winner, per weight (coarse grid)."""
+    """
+    Bootstrap of the validation samples (global SAW, coarse weight grid BOOT_WEIGHTS). In every replicate the
+    validation points of each case are drawn at random with replacement (n of n, the same draw for all strategies,
+    seed SEED); accuracy, front, normalisation, candidates and utilities are recomputed, coverage is fixed. Returns
+      - share: strategies x weights, the share of replicates in which each strategy is the global winner;
+      - accuracy: per case, the resampled accuracies (replicates x rows of the case table), for the confidence
+        intervals of step 8.
+    """
     rng = np.random.default_rng(SEED)
     tally = pd.DataFrame(0, index=order, columns=BOOT_WEIGHTS, dtype=float)
+    accuracy = {k: [] for k in keys}
     for _ in range(n_boot):
-        case_utils = {
-            k: case_utilities(tables[k], metric, 'SAW', BOOT_WEIGHTS,
-                                        resample_metric(tables[k], samples.get(k), rng, metric)
-                ) for k in keys # for each case, compute the utilities and winnable strategies using the resampled metric values
-        }
+        # for each case, resample and recompute the accuracies, then the utilities and candidates with them
+        values = {k: resample_metric(tables[k], samples.get(k), rng, metric) for k in keys}
+        case_utils = {k: case_utilities(tables[k], metric, 'SAW', BOOT_WEIGHTS, values[k]) for k in keys}
         total, winnable = global_utilities(case_utils, keys) # aggregate the utilities and winnable strategies across all cases
         for w, thr in winners(total, winnable, order).items():
             tally.at[thr, w] += 1 # increment the count for the winning strategy at each weight
-    return tally / n_boot # return the share of replicates in which each strategy is the global SAW winner, per weight
+        for k in keys:
+            accuracy[k].append(values[k])
+    return tally / n_boot, {k: np.vstack(v) for k, v in accuracy.items()}
+
+
+def accuracy_ci(boot_accuracy, tables, samples, keys, metric):
+    """Validation accuracy of every strategy in every case with its 95 % percentile bootstrap interval."""
+    rows = []
+    for k in keys:
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', RuntimeWarning)   # a strategy without any label: all NaN
+            lo, hi = np.nanpercentile(boot_accuracy[k], CI, axis=0)   # columns = rows of the case table
+        for i, (_, r) in enumerate(tables[k].iterrows()):
+            rows.append({'case': case_name(k), 'region': k[0], 'validation_set': k[1], 'threshold': r['threshold'],
+                         'duplicate_of': r['duplicate_of'], 'n_validation': len(samples[k][0]),
+                         'estimate': r[metric], 'ci_low': lo[i], 'ci_high': hi[i]})
+    return pd.DataFrame(rows)
 
 
 # ------------------------------------------------------------------ helpers ----
@@ -356,60 +385,136 @@ def step1_decision_matrix(tables, keys, out_dir):
     return df
 
 
+def pareto_rows(t, k, metric):
+    """Step 2 for one case: on_front, position on the front and dominators of every strategy (merged ones inherit)."""
+    cov, acc = t['coverage'].to_numpy(dtype=float), t[metric].to_numpy(dtype=float) # two criteria: coverage and accuracy. accuracy is either OA or macro-F1 depending on the metric argument
+    reps = [i for i in t.index if t.at[i, 'duplicate_of'] == ""] # indices of strategies that are not duplicates
+    front = pareto_front(cov, acc, reps) # indices of strategies that are on the Pareto front (not dominated by any other strategy)
+    dom = dominated_by(cov, acc, reps) # dictionary: for each strategy index, the list of indices that dominate it
+    position = {i: p for p, i in enumerate(sorted(front, key=lambda i: cov[i]), start=1)}
+    index_of = {thr: i for i, thr in zip(t.index, t['threshold'])}
+    rows = []
+    for i in t.index: # for each strategy index in the case table
+        dup = t.at[i, 'duplicate_of']
+        r = index_of[dup] if dup else i  # a merged strategy is the same map as its representative: same results
+        rows.append({
+            'case': case_name(k), 'threshold': t.at[i, 'threshold'],
+            'coverage': cov[i], 'accuracy': acc[i], # criteria values
+            'duplicate_of': dup, # if dup is not empty, this strategy is a duplicate of another strategy
+            'on_front': r in position, # whether the strategy (or the map it repeats) is on the Pareto front
+            'front_position_by_coverage': position.get(r, np.nan), # position on the front, sorted by coverage
+            'dominated_by': ", ".join(t.at[j, 'threshold'] for j in dom.get(r, [])) # the strategies that dominate it (empty if on the front)
+        })
+    return rows, (cov, acc, reps, front, dom, position)
+
+
+def draw_pareto_panel(ax, t, k, name, colors, screening, fontsize=6.5, point=1.0):
+    """One case of step 2: the front joined and filled, dominated strategies hollow with a dotted line to the
+    nearest strategy dominating them. `point` scales the markers (larger in the single-case figures)."""
+    cov, acc, reps, front, dom, position = screening
+    f_sorted = sorted(front, key=lambda i: cov[i])
+    ax.plot(cov[f_sorted] * 100, acc[f_sorted] * 100, color=INK_2, linewidth=1.2 * point, zorder=2) # the Pareto front line
+    labels = []
+    for i in reps: # for each strategy index that is not a duplicate
+        thr = t.at[i, 'threshold']
+        if i in position: # if the strategy is on the Pareto front
+            ax.scatter(cov[i] * 100, acc[i] * 100, s=46 * point ** 2, color=colors[thr], edgecolor=SURFACE,
+                       linewidth=1, zorder=4) # plot the strategy as a filled circle
+        else:
+            j = min(dom[i], key=lambda j: np.hypot(cov[j] - cov[i], acc[j] - acc[i])) # find the nearest strategy that dominates this strategy
+            ax.plot([cov[i] * 100, cov[j] * 100], [acc[i] * 100, acc[j] * 100], color=MUTED, linestyle=':',
+                    linewidth=1, zorder=1) # plot a dotted line from the dominated strategy to the nearest dominating strategy
+            ax.scatter(cov[i] * 100, acc[i] * 100, s=34 * point ** 2, facecolor=SURFACE, edgecolor=MUTED,
+                       linewidth=1, zorder=3) # plot the dominated strategy as a hollow circle
+        labels.append(ax.annotate(rep_label(t, thr), (cov[i] * 100, acc[i] * 100), xytext=(6 * point, 0),
+                                  textcoords='offset points', fontsize=fontsize, va='center',
+                                  color=INK_2 if i in position else MUTED, zorder=5,
+                                  bbox=dict(facecolor=SURFACE, edgecolor='none', pad=0.6, alpha=0.85)))  # lines do not cross the text
+    repel_labels(ax, labels)
+    ax.set_xlabel("Raster coverage (%)")
+    ax.set_ylabel(f"Validation {name} (%)")
+    style_panel(ax)
+
+
 def step2_pareto(tables, keys, metric, name, suffix, colors, out_dir):
-    """2. Dominance screening: on_front, and who dominates the others.
+    """2. Dominance screening: on_front, and who dominates the others. Writes one figure with a panel per case and
+    one with all fronts on a single plot (02_pareto_overlay<suffix>), large enough for a slide.
     Reference: (Dodgson et al. 2009, §5.5.2.1 Dominance)
     """
-    rows = []
+    note = (f"Filled, joined: the Pareto front (no other strategy has at least the same coverage and {name}, and "
+            "more of one). Hollow: dominated; the dotted line goes to the nearest strategy dominating it. "
+            "'A = B': same map.")
+    rows, screening = [], {}
     fig, axes = case_grid(len(keys))
     for ax, k in zip(axes, keys): # k is (region, validation_set)
-        t = tables[k]
-        cov, acc = t['coverage'].to_numpy(dtype=float), t[metric].to_numpy(dtype=float) # two criteria: coverage and accuracy. accuracy is either OA or macro-F1 depending on the metric argument
-        reps = [i for i in t.index if t.at[i, 'duplicate_of'] == ""] # indices of strategies that are not duplicates
-        front = pareto_front(cov, acc, reps) # indices of strategies that are on the Pareto front (not dominated by any other strategy)
-        dom = dominated_by(cov, acc, reps) # dictionary: for each strategy index, the list of indices that dominate it
-        position = {i: p for p, i in enumerate(sorted(front, key=lambda i: cov[i]), start=1)}
-        index_of = {thr: i for i, thr in zip(t.index, t['threshold'])}
-        for i in t.index: # for each strategy index in the case table
-            dup = t.at[i, 'duplicate_of']
-            r = index_of[dup] if dup else i  # a merged strategy is the same map as its representative: same results
-            rows.append({
-                'case': case_name(k), 'threshold': t.at[i, 'threshold'],
-                'coverage': cov[i], 'accuracy': acc[i], # criteria values
-                'duplicate_of': dup, # if dup is not empty, this strategy is a duplicate of another strategy
-                'on_front': r in position, # whether the strategy (or the map it repeats) is on the Pareto front
-                'front_position_by_coverage': position.get(r, np.nan), # position on the front, sorted by coverage
-                'dominated_by': ", ".join(t.at[j, 'threshold'] for j in dom.get(r, [])) # the strategies that dominate it (empty if on the front)
-            })
-
-        # sort the front by coverage and plot the Pareto front line
-        f_sorted = sorted(front, key=lambda i: cov[i])
-        ax.plot(cov[f_sorted] * 100, acc[f_sorted] * 100, color=INK_2, linewidth=1.2, zorder=2) # plot the Pareto front line in the scatter plot
-        labels = []
-        for i in reps: # for each strategy index that is not a duplicate
-            thr = t.at[i, 'threshold']
-            if i in position: # if the strategy is on the Pareto front
-                ax.scatter(cov[i] * 100, acc[i] * 100, s=46, color=colors[thr], edgecolor=SURFACE, linewidth=1, zorder=4) # plot the strategy as a filled circle
-            else:
-                j = min(dom[i], key=lambda j: np.hypot(cov[j] - cov[i], acc[j] - acc[i])) # find the nearest strategy that dominates this strategy
-                ax.plot([cov[i] * 100, cov[j] * 100], [acc[i] * 100, acc[j] * 100], color=MUTED, linestyle=':', linewidth=1, zorder=1) # plot a dotted line from the dominated strategy to the nearest dominating strategy
-                ax.scatter(cov[i] * 100, acc[i] * 100, s=34, facecolor=SURFACE, edgecolor=MUTED, linewidth=1, zorder=3) # plot the dominated strategy as a hollow circle
-            labels.append(ax.annotate(rep_label(t, thr), (cov[i] * 100, acc[i] * 100), xytext=(6, 0),
-                                      textcoords='offset points', fontsize=6.5, va='center',
-                                      color=INK_2 if i in position else MUTED))
-        repel_labels(ax, labels)
+        case_rows, screening[k] = pareto_rows(tables[k], k, metric)
+        rows += case_rows
+        draw_pareto_panel(ax, tables[k], k, name, colors, screening[k])
         ax.set_title(case_name(k), loc='left', fontsize=10)
-        ax.set_xlabel("Raster coverage (%)")
-        ax.set_ylabel(f"Validation {name} (%)")
-        style_panel(ax)
-
     fig.suptitle(f"Step 2 · Pareto screening: coverage vs {name}", x=0.01, ha='left', fontsize=12)
-    add_note(fig, f"Filled, joined: the Pareto front (no other strategy has at least the same coverage and {name}, and "
-                  "more of one). Hollow: dominated; the dotted line goes to the nearest strategy dominating it. "
-                  "'A = B': same map.")
+    add_note(fig, note)
     df = pd.DataFrame(rows)
     write_step(out_dir, f"02_pareto{suffix}", df, fig)
+
+    plot_pareto_overlay(tables, keys, name, suffix, colors, screening, out_dir)
     return df
+
+
+def plot_pareto_overlay(tables, keys, name, suffix, colors, screening, out_dir):
+    """Second figure of step 2, for slides: the fronts of all cases on one plot. Points coloured by strategy
+    (filled: on the front, hollow: dominated), one front line per case (solid: SRSVal, dashed: other sets),
+    labelled with the case at its coverage end."""
+    fig, ax = plt.subplots(figsize=(10, 6.5), layout="constrained")
+    labels, used = [], set()
+    for k in keys:
+        t = tables[k]
+        cov, acc, reps, front, dom, position = screening[k]
+        f_sorted = sorted(front, key=lambda i: cov[i])
+        ax.plot(cov[f_sorted] * 100, acc[f_sorted] * 100, color=INK_2, linewidth=1.2, alpha=0.8, zorder=2,
+                linestyle='-' if k[1] == 'SRSVal' else '--')
+        for i in reps:
+            thr = t.at[i, 'threshold']
+            used.add(thr)
+            if i in position:
+                ax.scatter(cov[i] * 100, acc[i] * 100, s=50, color=colors[thr], edgecolor=SURFACE, linewidth=1, zorder=4)
+            else:
+                ax.scatter(cov[i] * 100, acc[i] * 100, s=40, facecolor=SURFACE, edgecolor=colors[thr], linewidth=1.2,
+                           zorder=3)
+        end = f_sorted[-1]  # the coverage end of the front carries the case name
+        labels.append(ax.annotate(case_name(k), (cov[end] * 100, acc[end] * 100), xytext=(7, 0),
+                                  textcoords='offset points', fontsize=8.5, va='center', color=INK_2, zorder=5,
+                                  bbox=dict(facecolor=SURFACE, edgecolor='none', pad=0.6, alpha=0.85)))
+    repel_labels(ax, labels)
+    ax.set_xlabel("Raster coverage (%)")
+    ax.set_ylabel(f"Validation {name} (%)")
+    style_panel(ax)
+    handles = ([plt.Line2D([], [], marker='o', ls='', color=colors[t], label=threshold_display_name(t))
+                for t in ordered_thresholds(list(used))]
+               + [plt.Line2D([], [], marker='o', ls='', color=MUTED, label="on the front"),  # not INK_2: that is N
+                  plt.Line2D([], [], marker='o', ls='', mfc=SURFACE, mec=MUTED, label="dominated"),
+                  plt.Line2D([], [], color=INK_2, ls='-', label="front, SRSVal"),
+                  plt.Line2D([], [], color=INK_2, ls='--', label="front, Trento")])
+    # strategies giving the same map are drawn once, under the first name: list them, per case, under the legend
+    same = []
+    for k in keys:
+        t = tables[k]
+        groups = [rep_label(t, t.at[i, 'threshold']) for i in screening[k][2]
+                  if (t['duplicate_of'] == t.at[i, 'threshold']).any()]
+        if groups:
+            same.append(f"{case_name(k)}:\n" + "\n".join(f"  {g}" for g in groups))
+    if same:
+        blank = plt.Line2D([], [], ls='')
+        handles += [blank, blank] + [blank] * len(same)
+        labels = [h.get_label() for h in handles[:-(len(same) + 2)]] + ["", "Same map, drawn once:"] + same
+    else:
+        labels = [h.get_label() for h in handles]
+    fig.legend(handles=handles, labels=labels, loc='outside right upper', frameon=False, fontsize=9)
+    fig.suptitle(f"Step 2 · Pareto fronts of all cases: coverage vs {name}", x=0.01, ha='left', fontsize=12)
+    add_note(fig, textwrap.fill(f"One line per case (region × validation set), joining its Pareto front; the case name "
+                                f"is at the coverage end of its front. Filled: on the front; hollow: dominated (no "
+                                f"other strategy of that case has at least the same coverage and {name}, and more of "
+                                f"one). Strategies giving the same map are shown once.", 160))
+    save(fig, out_dir, f"02_pareto_overlay{suffix}")
 
 
 def step3_normalised(tables, keys, metric, name, suffix, colors, pareto, out_dir):
@@ -643,6 +748,56 @@ def step6_ranking(results, keys, name, suffix, colors, order, out_dir):
     return df
 
 
+def draw_weight_stability(ax, results, scopes, colors):
+    """Left panel of step 7: the SAW winner at each weight, one row per scope (cases, then all regions)."""
+    for y, scope in enumerate(scopes):
+        win = results['SAW'][scope][2]
+        for _, seg in win.groupby((win != win.shift()).cumsum()):
+            w0, w1 = seg.index.min(), seg.index.max() + 0.01
+            ax.broken_barh([(w0, w1 - w0)], (y - 0.38, 0.76), color=colors[seg.iat[0]], edgecolor='none')
+    ax.axvline(EQUAL, color=INK_2, linestyle='--', linewidth=1)
+    ax.axhline(len(scopes) - 1.5, color=AXIS, linewidth=1)
+    ax.set_yticks(range(len(scopes)), scopes, fontsize=8.5)
+    ax.get_yticklabels()[-1].set_fontweight('bold')
+    ax.set_ylim(len(scopes) - 0.5, -0.5)
+    ax.set_xlim(0, 1.01)
+    ax.set_xlabel("Weight on coverage, w")
+    ax.set_title("Weight stability: winner per weight (SAW)", loc='left', fontsize=11)
+    style_axes(ax)
+
+
+def draw_rank_acceptability(axr, acceptability, order):
+    """Right panel of step 7: share of the weights at each rank (all regions, SAW), with the winning frequency
+    (rank 1) and the top-3 acceptability written out per candidate."""
+    ra = acceptability[acceptability['method'] == 'SAW'].pivot(index='threshold', columns='rank', values='share_of_weights')
+    ra = ra.reindex([t for t in order if t in ra.index])
+    # ranks 1-3 in dark to light greys (not blue: MixOAMajor (0.67) is blue), all lower ranks together in the
+    # lightest grey (every rank is in the CSV)
+    groups = [("rank 1", [1], INK_2), ("rank 2", [2], MUTED), ("rank 3", [3], "#b9b7b0"),
+              ("rank 4+", [r for r in ra.columns if r >= 4], GRID)]
+    left = np.zeros(len(ra))
+    for label, ranks, color in groups:
+        vals = ra[[r for r in ranks if r in ra.columns]].sum(axis=1).to_numpy() * 100
+        axr.barh(range(len(ra)), vals, left=left, height=0.62, label=label, color=color, edgecolor=SURFACE,
+                 linewidth=0.8)
+        left += vals
+    # the two numbers that answer different questions, written out per candidate: how often it is the best
+    # (winning frequency, rank 1) and how often it is among the best three (top-3 acceptability)
+    rank1, top3 = ra.get(1, 0) * 100, ra[[r for r in (1, 2, 3) if r in ra.columns]].sum(axis=1) * 100
+    for x, header, values in ((106, "rank 1", rank1), (122, "top 3", top3)):
+        axr.text(x, -0.85, header, ha='center', va='bottom', fontsize=8.5, color=INK_2, fontweight='bold')
+        for y, v in enumerate(values):
+            axr.text(x, y, f"{v:.0f}%", ha='center', va='center', fontsize=8.5, color=INK_2)
+    axr.set_yticks(range(len(ra)), [threshold_display_name(t) for t in ra.index], fontsize=8.5)
+    axr.set_ylim(len(ra) - 0.5, -1.0)
+    axr.set_xlim(0, 130)
+    axr.set_xticks(range(0, 101, 20))
+    axr.set_xlabel("Share of the weights w = 0, 0.01, …, 1 (%)")
+    axr.set_title(f"Rank acceptability: {ALL.lower()}, {len(ra)} candidates (SAW)", loc='left', fontsize=11)
+    axr.legend(loc='upper center', bbox_to_anchor=(0.5, -0.12), fontsize=8, frameon=False, ncol=4)
+    style_axes(axr)
+
+
 def step7_sensitivity(results, keys, name, suffix, colors, order, tables, out_dir):
     """7. Weight stability intervals (cases, all regions) and rank acceptability (all regions).
     
@@ -667,63 +822,90 @@ def step7_sensitivity(results, keys, name, suffix, colors, order, tables, out_di
                 acc_rows.append({'scope': ALL, 'method': m, 'threshold': thr, 'rank': rank, 'share_of_weights': share})
     acceptability = pd.DataFrame(acc_rows)
 
-    fig, (ax, axr) = plt.subplots(1, 2, figsize=(14, 0.42 * len(scopes) + 2.8), layout="constrained",
-                                  gridspec_kw={'width_ratios': [1.35, 1]})
-    for y, scope in enumerate(scopes):
-        win = results['SAW'][scope][2]
-        for _, seg in win.groupby((win != win.shift()).cumsum()):
-            w0, w1 = seg.index.min(), seg.index.max() + 0.01
-            ax.broken_barh([(w0, w1 - w0)], (y - 0.38, 0.76), color=colors[seg.iat[0]], edgecolor='none')
-    ax.axvline(EQUAL, color=INK_2, linestyle='--', linewidth=1)
-    ax.axhline(len(scopes) - 1.5, color=AXIS, linewidth=1)
-    ax.set_yticks(range(len(scopes)), scopes, fontsize=8.5)
-    ax.get_yticklabels()[-1].set_fontweight('bold')
-    ax.set_ylim(len(scopes) - 0.5, -0.5)
-    ax.set_xlim(0, 1.01)
-    ax.set_xlabel("Weight on coverage, w")
-    ax.set_title("Weight stability: winner per weight (SAW)", loc='left', fontsize=11)
-    style_axes(ax)
-
-    ra = acceptability[acceptability['method'] == 'SAW'].pivot(index='threshold', columns='rank', values='share_of_weights')
-    ra = ra.reindex([t for t in order if t in ra.index])
-    # ranks 1-3 in dark to light greys (not blue: MixOAMajor (0.67) is blue), all lower ranks together in the
-    # lightest grey (every rank is in the CSV)
-    groups = [("rank 1", [1], INK_2), ("rank 2", [2], MUTED), ("rank 3", [3], "#b9b7b0"),
-              ("rank 4+", [r for r in ra.columns if r >= 4], GRID)]
-    left = np.zeros(len(ra))
-    for label, ranks, color in groups:
-        vals = ra[[r for r in ranks if r in ra.columns]].sum(axis=1).to_numpy() * 100
-        axr.barh(range(len(ra)), vals, left=left, height=0.62, label=label, color=color, edgecolor=SURFACE,
-                 linewidth=0.8)
-        left += vals
-    axr.set_yticks(range(len(ra)), [threshold_display_name(t) for t in ra.index], fontsize=8.5)
-    axr.set_ylim(len(ra) - 0.5, -0.5)
-    axr.set_xlim(0, 100)
-    axr.set_xlabel("Share of weights (%)")
-    axr.set_title(f"Rank acceptability, {ALL.lower()} (SAW)", loc='left', fontsize=11)
-    axr.legend(loc='upper center', bbox_to_anchor=(0.5, -0.12), fontsize=8, frameon=False, ncol=4)
-    style_axes(axr)
     used = [t for t in order if any((results['SAW'][s][2] == t).any() for s in scopes)]
-    strategy_legend(fig, colors, used, title="Winner")
     same = []
     for k in keys:
         for thr in results['SAW'][case_name(k)][2].unique():
             if (tables[k]['duplicate_of'] == thr).any():
                 same.append(f"{case_name(k)}: {rep_label(tables[k], thr)}")
+    stability_note = ("Weight stability intervals: the strategy that wins at each weight w on coverage (SAW), per case "
+                      "and for all regions (every region weighted equally). Dashed vertical line: equal weights "
+                      "(w = 0.5). A straight front jumps from one end to the other at a single weight."
+                      + (f" Same map, shown under the first name: {'; '.join(same)}." if same else ""))
+    acceptability_note = ("Rank acceptability (Lahdelma et al. 1998): share of the weights at which a candidate has each "
+                          "rank, on the utility over all regions (every region weighted equally), not per case. "
+                          "Candidates: strategies on the Pareto front with more coverage than N in at least one case; "
+                          "N, always kept, is not ranked. Rank 1 = winning frequency; top 3 = ranks 1 to 3 "
+                          "(competitive, not necessarily the best). Ties share a rank.")
+
+    # both panels side by side, then each panel on its own (for slides)
+    fig, (ax, axr) = plt.subplots(1, 2, figsize=(14, 0.42 * len(scopes) + 2.8), layout="constrained",
+                                  gridspec_kw={'width_ratios': [1.35, 1]})
+    draw_weight_stability(ax, results, scopes, colors)
+    draw_rank_acceptability(axr, acceptability, order)
+    strategy_legend(fig, colors, used, title="Winner")
     fig.suptitle(f"Step 7 · Sensitivity to the weights (coverage, {name})", x=0.01, ha='left', fontsize=12)
-    add_note(fig, "Left: which strategy wins at each weight (weight stability intervals). Right: share of all weights at "
-                  "which a strategy has each rank (rank acceptability, uniform weights), all regions only; the share per case "
-                  "is not shown.\nDashed vertical line: equal "
-                  "weights (w = 0.5). A straight front jumps from one end to the other at a single weight."
-                  + (f"\nSame map, shown under the first name: {'; '.join(same)}." if same else ""))
+    add_note(fig, textwrap.fill("Left: " + stability_note, 230) + "\n" + textwrap.fill("Right: " + acceptability_note, 230))
+    save(fig, out_dir, f"07_sensitivity{suffix}")
+
+    fig, ax = plt.subplots(figsize=(9, 0.42 * len(scopes) + 2.4), layout="constrained")
+    draw_weight_stability(ax, results, scopes, colors)
+    ax.set_title("")  # the figure title says it
+    strategy_legend(fig, colors, used, title="Winner")
+    fig.suptitle(f"Step 7 · Weight stability: winner per weight (SAW, coverage vs {name})", x=0.01, ha='left',
+                 fontsize=12)
+    add_note(fig, textwrap.fill(stability_note, 140))
+    save(fig, out_dir, f"07_weight_stability{suffix}")
+
+    fig, axr = plt.subplots(figsize=(8, 0.5 * len(used) + 3.2), layout="constrained")
+    draw_rank_acceptability(axr, acceptability, order)
+    n_candidates = acceptability.loc[acceptability['method'] == 'SAW', 'threshold'].nunique()
+    axr.set_title("")  # the figure title says it
+    fig.suptitle(f"Step 7 · Rank acceptability: {ALL.lower()}, {n_candidates} candidates (SAW, coverage vs {name})",
+                 x=0.01, ha='left', fontsize=12)
+    add_note(fig, textwrap.fill(acceptability_note, 125))
+    save(fig, out_dir, f"07_rank_acceptability{suffix}")
+
     write_step(out_dir, f"07_weight_intervals{suffix}", intervals)
     write_step(out_dir, f"07_rank_acceptability{suffix}", acceptability)
-    save(fig, out_dir, f"07_sensitivity{suffix}")
     return intervals, acceptability
 
 
-def step8_robustness(results, boot, regions, name, suffix, colors, order, out_dir):
-    """8. Global utility per weight (all regions, leave-one-region-out) and the bootstrap of the winner."""
+def draw_accuracy_ci(axes, acc_ci, colors, order):
+    """
+    Validation accuracy of every strategy with its 95 % bootstrap interval, one small panel per case (axes sharing
+    x and y, one per case in the order of acc_ci; axis labels are left to the caller).
+    """
+    cases = list(dict.fromkeys(acc_ci['case']))
+    strategies = [t for t in order if t in set(acc_ci['threshold'])]   # every bootstrapped strategy
+    n_of = acc_ci.groupby('case', sort=False)['n_validation'].first()
+    for ax, case in zip(axes, cases):
+        g = acc_ci[acc_ci['case'] == case].set_index('threshold').reindex(strategies)
+        for y, (thr, r) in enumerate(g.iterrows()):
+            ax.errorbar(r['estimate'] * 100, y, xerr=[[(r['estimate'] - r['ci_low']) * 100],
+                                                      [(r['ci_high'] - r['estimate']) * 100]],
+                        fmt='o', color=colors[thr], markersize=3.5, capsize=2, linewidth=1.2)
+        ax.set_title(f"{case} (n = {n_of[case]})", loc='left', fontsize=9)
+        style_panel(ax)
+        ax.yaxis.grid(False)
+        ax.tick_params(labelsize=8)   # the same size in every panel (shared axes do not copy it)
+    # shared x axis from a round value below the lowest interval to 100 %, ticks every 10 or 20 points, 100 included
+    low = np.floor(np.nanmin(acc_ci['ci_low']) * 10) * 10
+    step = 10 if 100 - low <= 30 else 20
+    axes[0].set_xticks(np.arange(100, low - 1e-9, -step)[::-1])
+    axes[0].set_xlim(low - 2, 102)
+    axes[0].set_yticks(range(len(strategies)), [threshold_display_name(t) for t in strategies])
+    axes[0].set_ylim(len(strategies) - 0.5, -0.5)
+
+
+def step8_robustness(results, boot, acc_ci, regions, name, suffix, colors, order, out_dir):
+    """
+    8. Two figures:
+      - 08_robustness: global utility per weight (all regions) and the winner per weight, all regions and
+        leave-one-region-out;
+      - 08_bootstrap: the bootstrap of the validation samples, i.e. the share of replicates won per weight and the
+        validation accuracy of every strategy in every case with its 95 % bootstrap interval (08_accuracy_ci.csv).
+    """
     scopes = [ALL] + [f"Without {region_name(r)}" for r in regions]
     rows = []
     for m in METHODS:
@@ -737,10 +919,11 @@ def step8_robustness(results, boot, regions, name, suffix, colors, order, out_di
     boot_df = (boot.rename_axis('threshold').reset_index().melt(id_vars='threshold', var_name='w',
                                                                   value_name='share_of_replicates')
                if boot is not None else pd.DataFrame(columns=['threshold', 'w', 'share_of_replicates']))
+    write_step(out_dir, f"08_global_utility{suffix}", global_df)
 
-    fig = plt.figure(figsize=(14, 7.5), layout="constrained")
-    grid = fig.add_gridspec(2, 2, height_ratios=[1.4, 1], width_ratios=[1.35, 1])
-    ax_u, ax_w, ax_b = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[1, 0]), fig.add_subplot(grid[:, 1])
+    # 08_robustness: utility per weight | winner per weight (all regions and leave-one-region-out)
+    fig, (ax_u, ax_w) = plt.subplots(1, 2, figsize=(13, 5), layout="constrained",
+                                     gridspec_kw={'width_ratios': [1, 1.15]})
     util, winnable, _ = results['SAW'][ALL]
     envelope = util.where(winnable, -np.inf, axis=0).max(axis=0)
     ax_u.plot(WEIGHTS, envelope, color=INK_2, linewidth=5, alpha=0.25, zorder=1, solid_capstyle='butt')
@@ -748,6 +931,7 @@ def step8_robustness(results, boot, regions, name, suffix, colors, order, out_di
         ax_u.plot(WEIGHTS, util.loc[thr], color=colors[thr], linewidth=1.4, zorder=2)
     ax_u.axvline(EQUAL, color=INK_2, linestyle='--', linewidth=1)
     ax_u.set_ylabel("Global SAW utility")
+    ax_u.set_xlabel("Weight on coverage, w")
     ax_u.set_title(f"{ALL}: utility per weight", loc='left', fontsize=11)
     style_panel(ax_u)
     for y, scope in enumerate(scopes):
@@ -762,31 +946,71 @@ def step8_robustness(results, boot, regions, name, suffix, colors, order, out_di
     ax_w.set_xlabel("Weight on coverage, w")
     ax_w.set_title("Winner per weight: all regions and leave-one-region-out", loc='left', fontsize=11)
     style_axes(ax_w)
-    if boot is not None:
-        shares = boot.loc[boot.max(axis=1) > 0]
-        # steps, not lines: each grid weight holds its share up to half-way to the next (no interpolation between them)
-        ax_b.stackplot(shares.columns, shares.to_numpy() * 100, colors=[colors[t] for t in shares.index], alpha=0.9,
-                       step='mid')
+    used = [t for t in order if winnable.get(t, False) or any((results['SAW'][s][2] == t).any() for s in scopes)]
+    strategy_legend(fig, colors, used)
+    fig.suptitle(f"Step 8 · Across regions (SAW, coverage vs {name})", x=0.01, ha='left', fontsize=12)
+    add_note(fig, "Every region has the same weight, shared by its validation sets. Leave-one-region-out repeats the "
+                  "aggregation without each region.\nGrey band: the winner's utility. Dashed vertical lines: equal "
+                  "weights (w = 0.5).")
+    save(fig, out_dir, f"08_robustness{suffix}")
+
+    # 08_bootstrap: share of replicates won per weight | accuracy with its 95 % interval, one small panel per case
+    write_step(out_dir, f"08_bootstrap{suffix}", boot_df)
+    if boot is None:
+        return global_df
+    cases = list(dict.fromkeys(acc_ci['case']))
+    ncols = min(4, len(cases))
+    nrows = int(np.ceil(len(cases) / ncols))
+    fig = plt.figure(figsize=(14, max(6.5, 3.0 * nrows + 1.2)), layout="constrained")
+    grid = fig.add_gridspec(1, 2, width_ratios=[1, 2.3])
+    ax_b = fig.add_subplot(grid[0, 0])
+    cells = grid[0, 1].subgridspec(nrows, ncols)
+    ax_a = [fig.add_subplot(cells[0, 0])]
+    ax_a += [fig.add_subplot(cells[i // ncols, i % ncols], sharex=ax_a[0], sharey=ax_a[0])
+             for i in range(1, len(cases))]
+    shares = boot.loc[boot.max(axis=1) > 0]
+    # steps, not lines: each grid weight holds its share up to half-way to the next (no interpolation between them)
+    ax_b.stackplot(shares.columns, shares.to_numpy() * 100, colors=[colors[t] for t in shares.index], alpha=0.9,
+                   step='mid')
     ax_b.axvline(EQUAL, color=INK_2, linestyle='--', linewidth=1)
     ax_b.set_xlim(0, 1)
     ax_b.set_ylim(0, 100)
     ax_b.set_xlabel("Weight on coverage, w")
     ax_b.set_ylabel("Bootstrap replicates (%)")
-    ax_b.set_title(f"{ALL}: winner in bootstrap replicates", loc='left', fontsize=11)
+    ax_b.set_title("Winner in the bootstrap replicates\n(all regions, every region weighted equally)", loc='left',
+                   fontsize=10)
     ax_b.yaxis.grid(True, color=GRID, linewidth=0.8)
     style_axes(ax_b)
-    used = [t for t in order if winnable.get(t, False) or any((results['SAW'][s][2] == t).any() for s in scopes)
-            or (boot is not None and boot.loc[t].max() > 0)]
-    strategy_legend(fig, colors, used)
-    fig.suptitle(f"Step 8 · Across regions and robustness (coverage, {name})", x=0.01, ha='left', fontsize=12)
-    add_note(fig, "Every region has the same weight, shared by its validation sets. Leave-one-region-out repeats the "
-                  "aggregation without each region.\nThe bootstrap resamples the validation points and recomputes the "
-                  f"accuracy, front and utilities ({ALL.lower()}, SAW, weight step {BOOT_WEIGHTS[1]:g}); coverage is "
-                  "fixed, so it shows the uncertainty from the finite validation sample only."
-                  "\nDashed vertical lines: equal weights (w = 0.5).")
-    write_step(out_dir, f"08_global_utility{suffix}", global_df)
-    write_step(out_dir, f"08_bootstrap{suffix}", boot_df)
-    save(fig, out_dir, f"08_robustness{suffix}")
+    draw_accuracy_ci(ax_a, acc_ci, colors, order)
+    for i, ax in enumerate(ax_a):
+        ax.tick_params(labelleft=i % ncols == 0)
+        last_in_column = i + ncols >= len(cases)   # nothing below it
+        ax.tick_params(labelbottom=last_in_column)
+        if last_in_column:
+            ax.set_xlabel(f"Validation {name} (%)", fontsize=9)
+    strategies = [t for t in order if t in set(acc_ci['threshold'])]
+    handles = [plt.Rectangle((0, 0), 1, 1, color=colors[t]) for t in strategies]
+    labels = [threshold_display_name(t) for t in strategies]
+    if len(cases) < nrows * ncols:   # the legend goes into the first empty cell
+        ax_leg = fig.add_subplot(cells[len(cases) // ncols, len(cases) % ncols])
+        ax_leg.axis('off')
+        ax_leg.legend(handles, labels, loc='center', frameon=False, fontsize=8.5, title="Strategy",
+                      title_fontsize=9)
+    else:
+        fig.legend(handles, labels, loc='outside right upper', frameon=False, fontsize=8.5, title="Strategy",
+                   title_fontsize=9)
+    fig.suptitle(f"Step 8 · Bootstrap of the validation samples (coverage vs {name})", x=0.01, ha='left',
+                 fontsize=12)
+    add_note(fig, textwrap.fill(
+        "Bootstrap: in every replicate the n validation points of each case are drawn at "
+        "random with replacement (the same draw for every strategy, fixed seed). Left: the accuracy, front and "
+        f"utilities are recomputed ({ALL.lower()}, SAW, weight step {BOOT_WEIGHTS[1]:g}) with coverage fixed; share "
+        "of the replicates won by each strategy. Right: validation accuracy per case (dot) and its 95 % percentile "
+        "interval over the replicates (bar); strategies giving the same map have the same values. Coverage is fixed, "
+        "so this is the uncertainty from the finite validation sample only. Dashed line: equal weights (w = 0.5).",
+        200))
+    write_step(out_dir, f"08_accuracy_ci{suffix}", acc_ci)
+    save(fig, out_dir, f"08_bootstrap{suffix}")
     return global_df
 
 
@@ -946,8 +1170,10 @@ def main():
             results = {m: sweep(case_utils[m], keys, regions, ordered_strategies) for m in METHODS}  # winners per scope and w
             step6_ranking(results, keys, name, suffix, colors, ordered_strategies, out_dir)
             step7_sensitivity(results, keys, name, suffix, colors, ordered_strategies, tables, out_dir)
-            boot = bootstrap_mcda(tables, samples, keys, metric, args.n_bootstrap, ordered_strategies) if samples else None
-            step8_robustness(results, boot, regions, name, suffix, colors, ordered_strategies, out_dir)
+            boot, boot_accuracy = (bootstrap_mcda(tables, samples, keys, metric, args.n_bootstrap, ordered_strategies)
+                                   if samples else (None, None))
+            acc_ci = accuracy_ci(boot_accuracy, tables, samples, keys, metric) if samples else None
+            step8_robustness(results, boot, acc_ci, regions, name, suffix, colors, ordered_strategies, out_dir)
             rule_rows += step9_rules(results, boot, regions, name, ordered_strategies, coverage_mean)
         rules = pd.DataFrame(rule_rows)
         write_step(out_dir, "09_rules", rules)

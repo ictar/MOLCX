@@ -379,13 +379,13 @@ Pareto front + multi-criteria decision analysis (MCDA) on the two criteria **ras
 | Step | What it does (reference) | Outputs in `mcda/` |
 |---|---|---|
 | 1 Decision matrix | strategies × criteria per case; strategies giving the same map are merged (same raster coverage within 0.1 pp **and** identical predictions on every validation sample) and inherit the results of the strategy they are merged into | `01_decision_matrix` |
-| 2 Pareto screening | non-dominated strategies, and who dominates the others (Miettinen 1999) | `02_pareto` |
+| 2 Pareto screening | non-dominated strategies, and who dominates the others (Miettinen 1999) | `02_pareto` (one panel per case), `02_pareto_overlay` (all fronts on one plot, for slides) |
 | 3 Normalisation | min–max over each case's front: 0 = worst, 1 = best on the front (Jahan & Edwards 2015); the front is taken from step 2 | `03_normalised` |
 | 4 Weighting | the weight w on coverage is swept over [0, 1] in steps of 0.01 (accuracy weight 1 − w); the bootstrap uses steps of 0.05 | `04_weights.csv` |
 | 5 Aggregation | SAW utility (Triantaphyllou 2000; Marler & Arora 2010; only the convex part of the front can win, Das & Dennis 1997) and TOPSIS (Hwang & Yoon 1981) per w and case; the winner at each w is the candidate with the highest utility | `05_utilities` (SAW), `05_utilities_topsis`, `05_iso_utility` (SAW iso-utility lines for w = 0.25 / 0.5 / 0.75 in the normalised plane) |
 | 6 Ranking | ranks of the candidates at equal weights (w = 0.5), per case and for all regions; every region weighted equally, its weight shared by its validation sets; equal utilities share a rank. The figure is a rank table, SAW and TOPSIS | `06_ranking` |
-| 7 Sensitivity | weight stability intervals (Mareschal 1988) and rank acceptability, the share of w at each rank, for all regions (SMAA, Lahdelma et al. 1998) | `07_weight_intervals.csv`, `07_rank_acceptability.csv`, `07_sensitivity` |
-| 8 Robustness | global utility per w, leave-one-region-out (Roberts et al. 2017), bootstrap of the validation samples (Efron & Tibshirani 1993). The bootstrap resamples the validation points, recomputes accuracy, front and utilities (all regions, SAW), and keeps coverage fixed | `08_global_utility.csv`, `08_bootstrap.csv`, `08_robustness` |
+| 7 Sensitivity | weight stability intervals (Mareschal 1988) and rank acceptability, the share of w at each rank, for all regions (SMAA, Lahdelma et al. 1998); the rank acceptability figure writes out the winning frequency (rank 1) and the top-3 acceptability | `07_weight_intervals.csv`, `07_rank_acceptability.csv`, `07_sensitivity` (both panels), `07_weight_stability`, `07_rank_acceptability` (one panel each, for slides) |
+| 8 Robustness | global utility per w, leave-one-region-out (Roberts et al. 2017), bootstrap of the validation samples (Efron & Tibshirani 1993). The bootstrap draws the validation points of every case at random with replacement (n of n, not stratified, the same draw for all strategies, fixed seed), recomputes accuracy, front and utilities (all regions, SAW), and keeps coverage fixed; it also gives the 95 % percentile confidence interval of the validation accuracy of every strategy per case. Two figures: `08_robustness` (utility per w, winner per w for all regions and leave-one-region-out) and `08_bootstrap` (share of bootstrap replicates won per w, and the accuracy with its CI of every strategy, one small panel per case) | `08_global_utility.csv`, `08_robustness`, `08_bootstrap` (CSV + figure), `08_accuracy_ci.csv` |
 | 9 Recommendation | winner of each decision rule (below), side by side, for all regions and each leave-one-region-out run | `09_rules` (all methods and accuracy metrics), `09_rules_saw`, `09_rules_saw_f1`, `09_rules_topsis`, `09_rules_topsis_f1` (one method and one accuracy metric each) |
 
 - **Decision rules** (step 9):
@@ -444,3 +444,51 @@ A master index page serving as the unified entrance portal for both grid-based a
 - **Features**:
   - **Dual-Portal Gateways**: Direct launcher links for `MOLCA/evaluation_dashboard.html` and `MOLCOPA/molcopa_dashboard.html`.
   - **Direct Dataset Downloads**: One-click download endpoints for all compiled CSV databases across both pipelines.
+
+---
+
+### D. MOLCOPA / MOLCA Input Analysis (no Sentinel-2): `analyze_molcx_inputs.py`
+Consistency checks, labels and NoData, and votes of the MOLCOPA and MOLCA rasters. These are sections 1–3 of the MRF input analysis; the spectral sections need Sentinel-2 and are not included. Results are per product × region × year and per product × all regions × year: regions are pooled within a year, and years are never pooled.
+- **Inputs** (`--input_dirs`): `{Static,Historic}_products_processing/{MOLCOPA,MOLCA}`, scanned for `<Region>_<Year>_UTM/Tiffs`. The product and the processing are read from the path.
+  - MOLCOPA: `MOLCOPA_<tid>.tif` (v_ik), `MOLCOPA_<tid>_mcm_count.tif` (m_i), `MOLCOPA_<tid>_label_<strategy>.tif`.
+  - MOLCA: `MOLCA_<tid>_F.tif` (label only).
+- **Stages** (`--stage`, default `all`):
+  - `tiles`: one npz of statistics per tile in `<out_dir>/tiles/<product>/<Region>_<Year>/<tid>.npz`. Tiles run in parallel (`--workers`), and the rasters are read in row blocks. A tile whose npz exists is skipped, so an interrupted run can be resubmitted. `--regions`, `--years`, `--tiles` and `--max_tiles_per_dataset` restrict the run (for local tests).
+  - `aggregate`: sums the npz files and writes the CSVs and figures.
+- **Definitions**:
+  - Anchors are the pixels where `label_N` has a value.
+  - NoData types are mutually exclusive, and anchors plus the types make up all pixels:
+    - `no_map`: m = 0;
+    - `all_removed`: m > 0 and S = 0;
+    - `single_map`: m = 1;
+    - `one_class_left`: m ≥ 2, votes for one class, S < 1;
+    - `disagree`: votes for two or more classes.
+  - MOLCA has a single `nodata` type.
+- **Rule checks** (MOLCOPA; all rates should be 1):
+  - c = m·v is an integer;
+  - each label band has a value exactly where its strategy rule holds. The rule is that of `get_label_class` in integer votes, with M and T parsed from the strategy name;
+  - each label is the most voted class, with ties broken by band order;
+  - `label_N` equals the static MOLCA tile of the same region and year.
+- **CSV outputs**: `tile_summary.csv` (one row per tile), `rule_checks.csv`, `nodata_composition.csv`, `class_counts.csv`, `votes_hist.csv`, `margin_hist.csv` (top − second votes on NoData with votes), `margin_by_votes.csv`, `vote_patterns.csv` (top 50 vote vectors on NoData), `patch_size_hist.csv` (4-connected NoData patches, pixel-weighted, cut at tile borders), `distance_hist.csv`, `distance_summary.csv` (distance of NoData pixels to the nearest anchor in metres, per NoData type).
+- **Figures** (`figures/`, PNG + SVG, plotted values in `figures/data/`). Each is `<name>_<Product>_<Region>_<Year>` and `<name>_<Product>_all_regions_<Year>` (one panel per region plus the pooled one):
+  - `nodata_composition`: per region, the pooled bar and then one bar per tile;
+  - `class_anchor_vs_majority_on_nodata`;
+  - `total_votes`, `vote_margin`, `margin_by_votes`, `vote_patterns`: MOLCOPA only;
+  - `nodata_patch_size`, `distance_to_anchor`;
+  - `example_tiles`: thumbnails of the tile with the median NoData ratio and the tile with the most NoData;
+  - `rule_checks_MOLCOPA_all_regions_<Year>`.
+  - Across the years: `nodata_composition_overview_<Product>` and `nodata_ratio_tiles_<Product>`.
+- **Notebook**: [`validators/notebooks/molcx_input_analysis.ipynb`](../notebooks/molcx_input_analysis.ipynb) reads these outputs. Set `OUT_DIR`, `PRODUCT` and `YEAR` in the parameter cell. It has Chinese explanations; for each section it shows all regions first, then each region.
+- **Self test**: `python3 evaluation_aggregator/analyze_molcx_inputs.py --self_test` builds synthetic tiles with `get_label_class` from `molcx/molcopa.py` and checks the following against brute-force counts:
+  - all rule checks are 1;
+  - anchors plus the NoData types equal the pixels;
+  - the vote patterns and the histogram totals match;
+  - the regions sum to all regions.
+- **CINECA**: `sbatch evaluation_aggregator/analyze_molcx_inputs.slurm` (`WORKERS=16` by default; a 10 m tile needs about 6 GB per worker).
+- **Usage**:
+  ```bash
+  python3 evaluation_aggregator/analyze_molcx_inputs.py \
+    --input_dirs "/path/to/Static_products_processing/MOLCOPA" "/path/to/Historic_products_processing/MOLCOPA" \
+                 "/path/to/Static_products_processing/MOLCA" "/path/to/Historic_products_processing/MOLCA" \
+    --out_dir "/path/to/evaluation_summary/molcx_input_analysis" --workers 16 [--max_tiles_per_dataset 2]
+  ```
