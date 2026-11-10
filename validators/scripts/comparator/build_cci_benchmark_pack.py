@@ -57,18 +57,21 @@ def tile_coverage(count_csv):
     return float(ref_counts.sum()), float(ref_counts[~nodata].sum())
 
 
-def load_tile_confusion_long(base_dirs, ref):
-    """Returns (tile confusion cells in long form, per-tile coverage and comparison-figure path)."""
+def load_tile_confusion_long(base_dirs, ref, strategies=None):
+    """Returns (tile confusion cells in long form, per-tile coverage and comparison-figure path).
+    strategies: keep only these strategies (e.g. MOLCA and one MOLCOPA strategy); None = all."""
     frames, infos = [], []
     for base_dir in base_dirs:
         pattern = "**/Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv"
         for f in sorted(Path(base_dir).glob(pattern)):
             if f.name.startswith("._"):
                 continue
+            strategy = derive_strategy(f.parent.name)
+            if strategies and strategy not in strategies:
+                continue
             region, year = find_region_year(f)
             tid_match = TID_RE.search(f.name)
             tid = tid_match.group(1) if tid_match else "UNKNOWN"
-            strategy = derive_strategy(f.parent.name)
             cm = pd.read_csv(f, index_col=0)
             cm.index.name = f'{ref}_Class'
             long = cm.reset_index().melt(id_vars=f'{ref}_Class', var_name='CCI_Class', value_name='Pixels')
@@ -273,13 +276,16 @@ def main():
     parser.add_argument("--reference_strategy", type=str, default=None,
                         help="Strategy used as reference in the Excel report (CSV outputs include all strategies). "
                              "Default: the only strategy if there is one (MOLCA), else Majority_3_09.")
+    parser.add_argument("--strategies", nargs="+", default=None, metavar="STRATEGY",
+                        help="Only these strategies, e.g. 'MOLCA MixOAMajor_3_067' to put MOLCA and the MOLCOPA mix "
+                             "map in one pack (pass the MOLCA and MOLCOPA dirs in --base_dirs). Default: all.")
     args = parser.parse_args()
 
     out_dir = args.out_dir or (args.base_dirs[0] / "super_aggregated_results" / "cci_benchmark_pack")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     ref = args.map_name
-    tile_long, tile_info = load_tile_confusion_long(args.base_dirs, ref)
+    tile_long, tile_info = load_tile_confusion_long(args.base_dirs, ref, args.strategies)
     if tile_long.empty:
         print("No confusion matrix files found.")
         return

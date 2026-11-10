@@ -2,8 +2,11 @@
 # Usage: ./batch_aggregate_all.sh [MOLCOPA|MOLCA]   (default: MOLCOPA)
 #        PYTHON=/path/to/python ./batch_aggregate_all.sh MOLCA   (python with pandas; default: python3)
 #        PROCESSING_ROOT=/other/MOLCX_processing ./batch_aggregate_all.sh MOLCA   (default: the CCI HRLC volume)
+#        LEGEND_CSV=/path/to/MOLCA_legend.csv ./batch_aggregate_all.sh MOLCA   (default: on the CCI HRLC volume)
 
 # Configuration
+# folder of this script (works from any working directory, also on CINECA)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRODUCT="${1:-MOLCOPA}"
 PYTHON="${PYTHON:-python3}"
 PROCESSING_ROOT="${PROCESSING_ROOT:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing}"
@@ -22,18 +25,18 @@ BASE_SCAN_DIRS=(
 OUTPUT_ROOT="$PROCESSING_ROOT/comparison_summary/$PRODUCT/benchmark_tiles"
 SUPER_OUT_DIR="$OUTPUT_ROOT/super_aggregated_results"
 
-PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/aggregate_benchmark_results.py"
-SUPER_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/super_aggregate_results.py"
-RANK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_strategy_ranking.py"
-PACK_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/build_cci_benchmark_pack.py"
-BENCH_PLOT_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_cci_benchmark.py"
+PYTHON_SCRIPT="$SCRIPT_DIR/aggregate_benchmark_results.py"
+SUPER_PYTHON_SCRIPT="$SCRIPT_DIR/super_aggregate_results.py"
+RANK_PYTHON_SCRIPT="$SCRIPT_DIR/plot_strategy_ranking.py"
+PACK_PYTHON_SCRIPT="$SCRIPT_DIR/build_cci_benchmark_pack.py"
+BENCH_PLOT_SCRIPT="$SCRIPT_DIR/plot_cci_benchmark.py"
 if [ "$PRODUCT" = "MOLCA" ]; then
     # years on the axis instead of strategies
-    BENCH_PLOT_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_molca_cci_benchmark.py"
+    BENCH_PLOT_SCRIPT="$SCRIPT_DIR/plot_molca_cci_benchmark.py"
 fi
-VERIFY_PACK_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/verify_cci_benchmark_pack.py"
-LEGEND_CSV="/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCA_legend.csv"
-CORR_PYTHON_SCRIPT="/Users/qiong/Library/CloudStorage/OneDrive-PolitecnicodiMilano/CCI HRLC/Phase2/MOLCX/validators/scripts/comparator/plot_lc_metric_correlations.py"
+VERIFY_PACK_SCRIPT="$SCRIPT_DIR/verify_cci_benchmark_pack.py"
+LEGEND_CSV="${LEGEND_CSV:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCA_legend.csv}"
+CORR_PYTHON_SCRIPT="$SCRIPT_DIR/plot_lc_metric_correlations.py"
 
 
 echo "=========================================================="

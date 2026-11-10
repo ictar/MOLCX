@@ -42,6 +42,29 @@ Compares the MOLCA products (`Historic_products_processing/MOLCA`, `Static_produ
   ```bash
   python3 comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py [--skip-regions Amazon] [--skip-years 1990 1995]
   ```
+- **Paths** (both batch compare scripts): `CCI_DATA_DIR` (CCI products and `reclassify_rules/`), `MOLCA_DATA_DIR`, `MOLCX_PROCESSING_ROOT` (folder holding `Historic_` / `Static_` / `Cycle1_processing`; default `$MOLCA_DATA_DIR/MOLCX_processing`; on CINECA there is no `MOLCX_processing` level) and `LEGEND_CSV` (default `$MOLCA_DATA_DIR/MOLCA_legend.csv`). Defaults: the CCI HRLC volume.
+- **CCI product version** (both scripts): `CCI_PRODUCTS_DIR` (default `$CCI_DATA_DIR/products_ph2_cycle1_v1`), `CCI_DIR_TEMPLATE` (folder of one region/year, placeholders `{products}` `{res}` `{area}` `{year}`; default `{products}/{res}/{area}/{year}`; cycle 2 static: `{products}/{area}/static/v2.1/geotiff/{res}/tiles/{year}`) and `CCI_RECLASS_RULE` (default `$CCI_DATA_DIR/reclassify_rules/CCI_phase2_to_molca.csv`). A tile is compared when a CCI raster of it is found at any depth below that folder.
+
+#### 🌻 Batch Tool: `batch_compare_molcopa_ph2_esa_cci_benchmarking.py`
+Same comparison for the MOLCOPA strategies; one output folder per strategy, `compare_molcx_<strategy>_esa_cci_ph2/`.
+- **Options**: `--strategies` (default: all 9, e.g. `--strategies MixOAMajor_3_067`), `--skip-years` (default: every year except 2019; the flag without a value runs every year), `--skip-regions` (default: Amazon Siberia; the flag without a value runs every region). `MOLCOPA_COMPARE_WORKERS` runs strategies in parallel (default 1); `IS_BENCHMARKING` and the path variables as above.
+- **Usage**:
+  ```bash
+  python3 comparator/batch_compare_molcopa_ph2_esa_cci_benchmarking.py --skip-regions --skip-years 1990 1995 --strategies MixOAMajor_3_067
+  ```
+
+#### 🌻 CINECA job: `benchmark_cci_molca_mix.slurm`
+Benchmarks CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo. Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all three):
+1. `compare`: the two batch compare scripts above (MOLCOPA with `--strategies $MOLCOPA_STRATEGY`);
+2. `molca`: `batch_aggregate_all.sh MOLCA` (multi-year MOLCA figures in `comparison_summary/MOLCA/benchmark_tiles/`);
+3. `combined`: one benchmark pack with **MOLCA and Mix as two strategies** (`build_cci_benchmark_pack.py --strategies MOLCA MixOAMajor_3_067 --map_name MOLCOPA`), then `verify_cci_benchmark_pack.py` and `plot_cci_benchmark.py`, in `comparison_summary/MOLCA_vs_MixOAMajor_3_067/benchmark_tiles/cci_benchmark_pack/`. Columns and figure labels say "MOLCOPA" for the reference map; the strategy axis shows `MOLCA` and `MixOAMajor (0.67)`. In years without MOLCOPA only MOLCA is shown.
+- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
+- **Usage** (from `validators/scripts/`):
+  ```bash
+  sbatch comparator/benchmark_cci_molca_mix.slurm                                          # Siberia 2019
+  sbatch --export=ALL,SKIP_REGIONS=,SKIP_YEARS= comparator/benchmark_cci_molca_mix.slurm   # all regions and years
+  sbatch --export=ALL,STEPS="combined" comparator/benchmark_cci_molca_mix.slurm  # only rebuild the pack and figures
+  ```
 
 ---
 
@@ -105,7 +128,10 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
     --reference_strategy Majority_3_09 \
     --out_dir "/path/to/cci_benchmark_pack"
   # MOLCA: --base_dirs .../Historic_products_processing/MOLCA .../Static_products_processing/MOLCA --map_name MOLCA
+  # MOLCA + MOLCOPA mix as two strategies: --base_dirs <the MOLCA and MOLCOPA dirs> --map_name MOLCOPA \
+  #     --strategies MOLCA MixOAMajor_3_067 --reference_strategy MixOAMajor_3_067
   ```
+- `--strategies` keeps only the listed strategies (default: all); `verify_cci_benchmark_pack.py` takes the same flag.
 
 #### Pack Integrity Check: `verify_cci_benchmark_pack.py`
 Independent check of the pack against the raw `comparator.py` outputs. It does not use the pack builder's code; every number is recomputed from the raw files.
@@ -172,7 +198,7 @@ Runs the whole aggregation for one product, MOLCOPA (default) or MOLCA. Scans `H
 6. `plot_cci_benchmark.py` (MOLCOPA) or `plot_molca_cci_benchmark.py` (MOLCA) on the new pack;
 7. `plot_lc_metric_correlations.py`, once per scan directory.
 
-- **Configuration**: the product is the first argument; `PYTHON` (a python with pandas, default `python3`) and `PROCESSING_ROOT` (default: `MOLCX_processing` on the CCI HRLC volume) can be set in the environment. Output goes to `$PROCESSING_ROOT/comparison_summary/<PRODUCT>/benchmark_tiles`.
+- **Configuration**: the product is the first argument; `PYTHON` (a python with pandas, default `python3`) `PROCESSING_ROOT` (default: `MOLCX_processing` on the CCI HRLC volume) and `LEGEND_CSV` (default: on the CCI HRLC volume) can be set in the environment; the Python scripts are found next to the shell script. Output goes to `$PROCESSING_ROOT/comparison_summary/<PRODUCT>/benchmark_tiles`.
 - **Output location**: all cross-region results (steps 2–7) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
   ```
   $OUTPUT_ROOT/super_aggregated_results/

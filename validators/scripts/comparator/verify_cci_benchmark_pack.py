@@ -73,7 +73,8 @@ def oa_kappa(matrix):
     return oa, (oa - pe) / (1 - pe), n
 
 
-def read_raw_tiles(base_dirs):
+def read_raw_tiles(base_dirs, strategies=None):
+    """strategies: keep only these (the --strategies of build_cci_benchmark_pack.py); None = all."""
     tiles = {}
     for base_dir in base_dirs:
         for f in sorted(Path(base_dir).glob("**/Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv")):
@@ -86,6 +87,8 @@ def read_raw_tiles(base_dirs):
             match = STRATEGY_DIR_RE.match(f.parent.name)
             # MOLCOPA: one folder per strategy; MOLCA: a single comparison folder
             strategy = match.group(1) if match else ("MOLCA" if f.parent.name == MOLCA_DIR else f.parent.name)
+            if strategies and strategy not in strategies:
+                continue
             tid = TID_RE.search(f.name).group(1)
             key = (strategy, region, year, tid)
             if key in tiles:
@@ -219,10 +222,12 @@ def main():
                         help="Reference map of the pack (the --map_name of build_cci_benchmark_pack.py).")
     parser.add_argument("--summary_dir", type=Path, default=None,
                         help="Optional summary_by_region/ of super_aggregate_results.py, to check its per-tile rows.")
+    parser.add_argument("--strategies", nargs="+", default=None, metavar="STRATEGY",
+                        help="Only these strategies (the --strategies of build_cci_benchmark_pack.py). Default: all.")
     args = parser.parse_args()
 
     report = Report()
-    tiles = read_raw_tiles(args.base_dirs)
+    tiles = read_raw_tiles(args.base_dirs, args.strategies)
     print(f"Raw tiles read: {len(tiles)}")
     check_tiles(tiles, args.pack_dir, report, args.map_name)
     check_pooled(tiles, args.pack_dir, report, args.map_name)

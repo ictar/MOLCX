@@ -30,19 +30,30 @@ MOLCA_DATA_DIR = Path(os.getenv("MOLCA_DATA_DIR", r"/Volumes/CCI HRLC/CCI_HRLC/P
 # os.getenv returns a string: "False" would be truthy, so parse it explicitly
 IS_BENCHMARKING = os.getenv("IS_BENCHMARKING", "").strip().lower() in ("1", "true", "yes")
 
-CCI_PRODUCTS_BASE = CCI_DATA_DIR / "products_ph2_cycle1_v1"
+# CCI HRLC product folder and the layout of one region/year below it. Placeholders: {products}, {res} (HRLC10 /
+# HRLC30), {area} (A01_Africa, A02_Amazonia, A03_Siberia) and {year}. Default: the cycle 1 layout; cycle 2 static, e.g.
+#   CCI_PRODUCTS_DIR=.../CCI_products/products_ph2_cycle2_v1 CCI_DIR_TEMPLATE='{products}/{area}/static/v2.1/geotiff/{res}/tiles/{year}'
+CCI_PRODUCTS_BASE = Path(os.getenv("CCI_PRODUCTS_DIR", str(CCI_DATA_DIR / "products_ph2_cycle1_v1")))
+CCI_DIR_TEMPLATE = os.getenv("CCI_DIR_TEMPLATE", "{products}/{res}/{area}/{year}")
 
-MOLCA_HISTORIC_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Historic_products_processing" / "MOLCA"
-MOLCA_STATIC_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Static_products_processing" / "MOLCA"
 
-MOLCA_CYCLE1_BASE = MOLCA_DATA_DIR / "MOLCX_processing" / "Cycle1_processing" / "MOLCA"
+def cci_dir(res, area, year):
+    return Path(CCI_DIR_TEMPLATE.format(products=CCI_PRODUCTS_BASE, res=res, area=area, year=year))
+
+# Folder that holds Historic_ / Static_ / Cycle1_processing (on CINECA there is no MOLCX_processing level)
+PROCESSING_ROOT = Path(os.getenv("MOLCX_PROCESSING_ROOT", str(MOLCA_DATA_DIR / "MOLCX_processing")))
+
+MOLCA_HISTORIC_BASE = PROCESSING_ROOT / "Historic_products_processing" / "MOLCA"
+MOLCA_STATIC_BASE = PROCESSING_ROOT / "Static_products_processing" / "MOLCA"
+
+MOLCA_CYCLE1_BASE = PROCESSING_ROOT / "Cycle1_processing" / "MOLCA"
 if IS_BENCHMARKING:
     MOLCA_HISTORIC_BASE = MOLCA_CYCLE1_BASE
     MOLCA_STATIC_BASE = MOLCA_CYCLE1_BASE
 
 
-legend_path = MOLCA_DATA_DIR / "MOLCA_legend.csv"
-cci_hrlc_reclassify_rule_path = CCI_DATA_DIR / "reclassify_rules" / "CCI_phase2_to_molca.csv"
+legend_path = Path(os.getenv("LEGEND_CSV", str(MOLCA_DATA_DIR / "MOLCA_legend.csv")))
+cci_hrlc_reclassify_rule_path = Path(os.getenv("CCI_RECLASS_RULE", str(CCI_DATA_DIR / "reclassify_rules" / "CCI_phase2_to_molca.csv")))
 
 # Global settings
 cci_hrlc_nodata = 0
@@ -59,49 +70,54 @@ infos = {
     'Amazon': {
         'tids': '24KUE 22KCB 18MYS 19LEL 20KPF 20KQF 20LRP 20MQB 20MRB 20NQG 20NQJ 21KWB 21LTJ 21LZE 21MWV 22LBK 22LGJ 22MCT 22MHB 22MHT 22NEG 23KPQ 23LNE 23LRF 23MKN 23MKS 23MLU 24MVV'.split(),
         'dir_info': {
-            1990: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/1990", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1990_UTM"},
-            1995: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/1995", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1995_UTM"},
-            2000: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/2000", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2000_UTM"},
-            2005: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/2005", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2005_UTM"},
-            2010: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/2010", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2010_UTM"},
-            2015: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/2015", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2015_UTM"},
-            2024: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A02_Amazonia/2024", 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2024_UTM"},
-            2019: {'cci': CCI_PRODUCTS_BASE / "HRLC10/A02_Amazonia/2019",      'molca': MOLCA_STATIC_BASE / "Amazon_Extension_2019_UTM"},
+            1990: {'cci': cci_dir("HRLC30", "A02_Amazonia", 1990), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1990_UTM"},
+            1995: {'cci': cci_dir("HRLC30", "A02_Amazonia", 1995), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1995_UTM"},
+            2000: {'cci': cci_dir("HRLC30", "A02_Amazonia", 2000), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2000_UTM"},
+            2005: {'cci': cci_dir("HRLC30", "A02_Amazonia", 2005), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2005_UTM"},
+            2010: {'cci': cci_dir("HRLC30", "A02_Amazonia", 2010), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2010_UTM"},
+            2015: {'cci': cci_dir("HRLC30", "A02_Amazonia", 2015), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2015_UTM"},
+            2024: {'cci': cci_dir("HRLC30", "A02_Amazonia", 2024), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_2024_UTM"},
+            2019: {'cci': cci_dir("HRLC10", "A02_Amazonia", 2019),      'molca': MOLCA_STATIC_BASE / "Amazon_Extension_2019_UTM"},
         }
     },
     'Siberia': {
         'tids': '42VXN 42WWD 42WXS 42WXU 42WXT 41WPR 45WVR 45WVS 44WPA 44VNN 44VNQ 43VCH 45XVB'.split(),
         'dir_info': {
-            2000: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2000", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2000_UTM"},
-            2010: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2010", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2010_UTM"},
-            2015: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2015", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2015_UTM"},
-            2024: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A03_Siberia/2024", 'molca': MOLCA_HISTORIC_BASE / "Siberia_2024_UTM"},
-            2019: {'cci': CCI_PRODUCTS_BASE / "HRLC10/A03_Siberia/2019",    'molca': MOLCA_STATIC_BASE / "Siberia_2019_UTM"},
+            2000: {'cci': cci_dir("HRLC30", "A03_Siberia", 2000), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2000_UTM"},
+            2010: {'cci': cci_dir("HRLC30", "A03_Siberia", 2010), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2010_UTM"},
+            2015: {'cci': cci_dir("HRLC30", "A03_Siberia", 2015), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2015_UTM"},
+            2024: {'cci': cci_dir("HRLC30", "A03_Siberia", 2024), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2024_UTM"},
+            2019: {'cci': cci_dir("HRLC10", "A03_Siberia", 2019),    'molca': MOLCA_STATIC_BASE / "Siberia_2019_UTM"},
         }
     },
     'Africa': {
         'tids': '35PRS 36NXP 36NYP 36NZL 36PTQ 36PVB 37PES 37PGN 37PHL'.split(),
         'dir_info': {
-            2000: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A01_Africa/2000", 'molca': MOLCA_HISTORIC_BASE / "Africa_2000_UTM"},
-            2010: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A01_Africa/2010", 'molca': MOLCA_HISTORIC_BASE / "Africa_2010_UTM"},
-            2015: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A01_Africa/2015", 'molca': MOLCA_HISTORIC_BASE / "Africa_2015_UTM"},
-            2024: {'cci': CCI_PRODUCTS_BASE / "HRLC30/A01_Africa/2024", 'molca': MOLCA_HISTORIC_BASE / "Africa_2024_UTM"},
-            2019: {'cci': CCI_PRODUCTS_BASE / "HRLC10/A01_Africa/2019",      'molca': MOLCA_STATIC_BASE / "Africa_2019_UTM"},
+            2000: {'cci': cci_dir("HRLC30", "A01_Africa", 2000), 'molca': MOLCA_HISTORIC_BASE / "Africa_2000_UTM"},
+            2010: {'cci': cci_dir("HRLC30", "A01_Africa", 2010), 'molca': MOLCA_HISTORIC_BASE / "Africa_2010_UTM"},
+            2015: {'cci': cci_dir("HRLC30", "A01_Africa", 2015), 'molca': MOLCA_HISTORIC_BASE / "Africa_2015_UTM"},
+            2024: {'cci': cci_dir("HRLC30", "A01_Africa", 2024), 'molca': MOLCA_HISTORIC_BASE / "Africa_2024_UTM"},
+            2019: {'cci': cci_dir("HRLC10", "A01_Africa", 2019),      'molca': MOLCA_STATIC_BASE / "Africa_2019_UTM"},
         }
     }
 }
 
+def cci_tile_ids(tids, cci_dir):
+    """Tiles of `tids` with a CCI HRLC raster anywhere below cci_dir (cycle 1: one folder per tile; cycle 2: tiles/<year>/...)."""
+    if not cci_dir.is_dir():
+        return set()
+    return {t for t in tids if any(f for f in cci_dir.rglob(cci_hrlc_file_pattern.format(tid=t)) if not f.name.startswith(('.', '_')))}
+
+
 def benchmark_tids(tids, cci_dir, molca_dir, aoi, year):
-    """Benchmark tiles that have both a CCI HRLC tile folder and a MOLCA raster; the others are logged."""
-    cci_tids = {td.name.strip() for td in cci_dir.iterdir() if td.is_dir()}
+    """Benchmark tiles that have both a CCI HRLC raster (at any depth below cci_dir) and a MOLCA raster; the others are logged."""
+    cci_tids = cci_tile_ids(tids, cci_dir)
     molca_tids = {t for t in tids if (molca_dir / "Tiffs" / molca_file_pattern.format(tid=t)).exists()}
     cur_tids = sorted(set(tids) & cci_tids & molca_tids)
     if set(tids) - cci_tids:
         logger.warning(f"  --> [{aoi} {year}] no CCI HRLC tile for {sorted(set(tids) - cci_tids)}")
     if set(tids) - molca_tids:
         logger.warning(f"  --> [{aoi} {year}] no MOLCA raster for {sorted(set(tids) - molca_tids)}")
-    if cci_tids - set(tids):
-        logger.info(f"  --> [{aoi} {year}] CCI tiles not in the benchmark list (not compared): {sorted(cci_tids - set(tids))}")
     return cur_tids
 
 
@@ -111,7 +127,7 @@ def run_one(working_dir, comparator_script, aoi, year, paths, tids):
         out_dir = molca_dir / "Comparison" / "benchmark_tiles" / COMPARISON_DIR_NAME
         cur_tids = benchmark_tids(tids, cci_dir, molca_dir, aoi, year)
         if not cur_tids:
-            logger.error(f"  --> [{aoi} {year}] no tile to compare")
+            logger.error(f"  --> [{aoi} {year}] no tile to compare (CCI dir: {cci_dir})")
             return
         logger.info(f"  --> [{aoi} {year}] comparing {len(cur_tids)} tiles: CCI {cci_dir} vs MOLCA {molca_dir}")
         cmd = [
