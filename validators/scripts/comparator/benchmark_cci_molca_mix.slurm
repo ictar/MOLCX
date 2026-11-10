@@ -11,13 +11,14 @@
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 
-# Benchmark ESA CCI HRLC ph2 with MOLCA (= MOLCOPA N) and the MOLCOPA mix map (MixOAMajor_3_067) on the
-# benchmark tiles of all regions and years.
-#   compare   comparator.py per tile: MOLCA (all years) and MOLCOPA $MOLCOPA_STRATEGY, next to the products
-#             in <Region>_<Year>_UTM/Comparison/benchmark_tiles/
-#   molca     batch_aggregate_all.sh MOLCA -> $DATA_ROOT/comparison_summary/MOLCA/benchmark_tiles/
-#   combined  one CCI benchmark pack with MOLCA and $MOLCOPA_STRATEGY as two strategies, verified and plotted
-#             -> $DATA_ROOT/comparison_summary/MOLCA_vs_$MOLCOPA_STRATEGY/benchmark_tiles/cci_benchmark_pack/
+# Compare ESA CCI HRLC ph2 with MOLCA (= MOLCOPA N) and the MOLCOPA mix map (MixOAMajor_3_067), on every tile
+# that has both a CCI and a MOLCA / MOLCOPA raster (TILES=all) or on the benchmark tiles only (TILES=benchmark).
+# Outputs go to the comparison set $COMPARISON_SET (default cci_ph2_cycle2), never to benchmark_tiles unless asked:
+#   compare   comparator.py per tile: MOLCA and MOLCOPA $MOLCOPA_STRATEGY, next to the products
+#             in <Region>_<Year>_UTM/Comparison/$COMPARISON_SET/
+#   molca     batch_aggregate_all.sh MOLCA -> $DATA_ROOT/comparison_summary/MOLCA/$COMPARISON_SET/
+#   combined  one pack with MOLCA and $MOLCOPA_STRATEGY as two strategies, verified and plotted
+#             -> $DATA_ROOT/comparison_summary/MOLCA_vs_$MOLCOPA_STRATEGY/$COMPARISON_SET/cci_benchmark_pack/
 #
 # CCI HRLC: products_ph2_cycle2_v1, of which only Siberia 2019 (static, HRLC10) is available for now, so by
 # default only Siberia 2019 is compared. Set SKIP_REGIONS / SKIP_YEARS to an empty value to run everything.
@@ -26,6 +27,8 @@
 #   SKIP_YEARS="1990 1995"     years to skip (default: every year except 2019; empty = none)
 #   SKIP_REGIONS="Amazon"      regions to skip: Amazon Siberia Africa (default: "Amazon Africa"; empty = none)
 #   STEPS="combined"           steps to run (default: "compare molca combined")
+#   COMPARISON_SET=...         output sub-folder of Comparison/ and comparison_summary/ (default cci_ph2_cycle2)
+#   TILES=benchmark            compare the benchmark tiles only (default: all tiles with both rasters)
 #   WORKERS=4                  parallel comparator.py runs (default 4)
 #   MOLCOPA_STRATEGY=...       MOLCOPA map compared together with MOLCA (default MixOAMajor_3_067)
 #   CCI_PRODUCTS_DIR=...       CCI HRLC product folder (default: $DATA_ROOT/CCI_products/products_ph2_cycle2_v1)
@@ -59,6 +62,10 @@ SKIP_REGIONS=${SKIP_REGIONS-"Amazon Africa"}
 STEPS=${STEPS:-"compare molca combined"}
 WORKERS=${WORKERS:-4}
 MOLCOPA_STRATEGY=${MOLCOPA_STRATEGY:-MixOAMajor_3_067}
+export COMPARISON_SET=${COMPARISON_SET:-cci_ph2_cycle2}  # read by the compare scripts and batch_aggregate_all.sh
+TILES=${TILES:-all}
+TILE_FLAG=""
+[ "$TILES" = "all" ] && TILE_FLAG="--all-tiles"
 export MOLCA_COMPARE_WORKERS=$WORKERS
 export MOLCOPA_COMPARE_WORKERS=$WORKERS
 
@@ -69,13 +76,14 @@ BASE_DIRS=(
     "$DATA_ROOT/Historic_products_processing/MOLCOPA"
     "$DATA_ROOT/Static_products_processing/MOLCOPA"
 )
-PACK_DIR=$DATA_ROOT/comparison_summary/MOLCA_vs_${MOLCOPA_STRATEGY}/benchmark_tiles/cci_benchmark_pack
+PACK_DIR=$DATA_ROOT/comparison_summary/MOLCA_vs_${MOLCOPA_STRATEGY}/${COMPARISON_SET}/cci_benchmark_pack
 
 has_step() { [[ " $STEPS " == *" $1 "* ]]; }
 
 python --version
 echo "Steps: $STEPS | skip years: '${SKIP_YEARS}' | skip regions: '${SKIP_REGIONS}' | workers: $WORKERS | MOLCOPA strategy: $MOLCOPA_STRATEGY"
 echo "CCI: $CCI_PRODUCTS_DIR, layout $CCI_DIR_TEMPLATE"
+echo "Comparison set: $COMPARISON_SET | tiles: $TILES"
 
 # preflight: inputs the compare step needs (a missing region/year CCI folder is only logged by the compare scripts)
 missing=0
@@ -96,10 +104,10 @@ if has_step compare; then
     echo ""; echo ">> [compare] MOLCA vs CCI HRLC"
     # $SKIP_REGIONS / $SKIP_YEARS unquoted on purpose: empty -> the flag without values (= skip nothing)
     python -u comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py \
-        --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS
+        --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS $TILE_FLAG
     echo ""; echo ">> [compare] MOLCOPA $MOLCOPA_STRATEGY vs CCI HRLC"
     python -u comparator/batch_compare_molcopa_ph2_esa_cci_benchmarking.py \
-        --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS --strategies "$MOLCOPA_STRATEGY"
+        --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS --strategies "$MOLCOPA_STRATEGY" $TILE_FLAG
 fi
 
 if has_step molca; then
@@ -108,15 +116,15 @@ if has_step molca; then
 fi
 
 if has_step combined; then
-    echo ""; echo ">> [combined] CCI benchmark pack with MOLCA and $MOLCOPA_STRATEGY -> $PACK_DIR"
+    echo ""; echo ">> [combined] CCI pack with MOLCA and $MOLCOPA_STRATEGY -> $PACK_DIR"
     mkdir -p "$PACK_DIR"
     # --map_name MOLCOPA: column names expected by plot_cci_benchmark.py; MOLCA is the strategy 'MOLCA' (= N)
     python comparator/build_cci_benchmark_pack.py --base_dirs "${BASE_DIRS[@]}" \
         --legend "$LEGEND_CSV" --map_name MOLCOPA \
         --strategies MOLCA "$MOLCOPA_STRATEGY" --reference_strategy "$MOLCOPA_STRATEGY" \
-        --out_dir "$PACK_DIR"
+        --comparison_set "$COMPARISON_SET" --out_dir "$PACK_DIR"
     if python comparator/verify_cci_benchmark_pack.py --base_dirs "${BASE_DIRS[@]}" --map_name MOLCOPA \
-        --strategies MOLCA "$MOLCOPA_STRATEGY" --pack_dir "$PACK_DIR"; then
+        --strategies MOLCA "$MOLCOPA_STRATEGY" --comparison_set "$COMPARISON_SET" --pack_dir "$PACK_DIR"; then
         python comparator/plot_cci_benchmark.py --pack_dir "$PACK_DIR"
     else
         echo ">> [ERROR] pack verification failed; figures are NOT generated. See the FAIL lines above."

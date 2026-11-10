@@ -404,7 +404,7 @@ DASHBOARD_TEMPLATE = """
 def parse_metadata(path):
     """
     Extracts Region and Year from a path like:
-    .../RegionName_Year_UTM/Comparison/benchmark_tiles/aggregated_results/benchmark_map.html
+    .../RegionName_Year_UTM/Comparison/<comparison set, e.g. benchmark_tiles>/aggregated_results/benchmark_map.html
     """
     parts = path.parts
     folder_name = "Unknown"
@@ -434,6 +434,9 @@ def main():
     parser = argparse.ArgumentParser(description="Aggregate distributed Folium maps into a single dashboard.")
     parser.add_argument("--base_dirs", type=str, nargs='+', required=True, help="Base directory or directories to scan for benchmark_map.html files.")
     parser.add_argument("--output", type=str, default="aggregated_dashboard.html", help="Path to the output dashboard HTML.")
+    parser.add_argument("--comparison_set", type=str, default=None,
+                        help="Only maps of <Region>_<Year>_UTM/Comparison/<comparison_set>/aggregated_results "
+                             "(e.g. benchmark_tiles, cci_ph2_cycle2). Default: every set.")
     args = parser.parse_args()
 
     base_paths = [Path(b).resolve() for b in args.base_dirs]
@@ -447,7 +450,9 @@ def main():
         print(f"Scanning for maps in: {base_path}...")
         for root, _, files in os.walk(base_path):
             for file in files:
-                if file == "benchmark_map.html":
+                # <set>/aggregated_results/benchmark_map.html: keep one comparison set only
+                if file == "benchmark_map.html" and (not args.comparison_set
+                                                     or Path(root).parent.name == args.comparison_set):
                     map_files.append(Path(root) / file)
     
     map_files.sort()

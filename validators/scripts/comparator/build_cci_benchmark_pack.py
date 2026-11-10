@@ -15,10 +15,25 @@ Outputs (in --out_dir):
   pooled_confusion_long.csv    pooled confusion matrices for every scope, in long form
   pooled_metrics.csv           pooled OA / Kappa / disagreement per scope and strategy
   pooled_class_metrics.csv     pooled per-class CCI UA / PA / F1 / IoU and class-area shares
+  area_error_matrix_long.csv   error matrix of estimated area proportions p_ij (rows = CCI = map, columns =
+                               reference), per tile and per region-year, with standard errors
+  area_accuracy_overall.csv    OA from the area proportions with SE / 95% CI, per tile and per region-year
+  area_class_metrics.csv       UA / PA / F1, map and reference area shares, mapped area and estimated
+                               (sample-based) area per class with SE / 95% CI, per tile and per region-year
   cci_benchmark_report_<strategy>.xlsx   report tables for the chosen reference strategy
+
+Area estimation (Olofsson et al. 2014, validators/area_estimation.py): CCI HRLC is the map (strata = CCI
+classes), the reference map gives the reference class. Two standard errors:
+  SE_pixel    pixels treated as a stratified random sample (n_ij = pixel counts, W_i = CCI area share);
+              per tile and per region-year. The comparison is a census of the tiles and neighbouring pixels
+              are correlated, so this SE is formal only and close to 0.
+  SE_cluster  benchmark tiles as the sampling units (ratio estimator, linearized variance, no finite-
+              population correction); per region-year only, needs at least 2 tiles.
+CI95 columns are the half-width of the 95% interval (1.96 SE). Areas use the pixel size of every tile.
 """
 import argparse
 import re
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -26,10 +41,17 @@ import pandas as pd
 
 from super_aggregate_results import derive_strategy
 
+# validators/area_estimation.py
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from area_estimation import Z95, cluster_estimates, stratified_estimates  # noqa: E402
+
 UTM_DIR_RE = re.compile(r'^(.*)_(\d{4})_UTM$')
 TID_RE = re.compile(r'_([0-9]{2}[A-Z]{3})_')
 KEYS = ['Scope', 'Strategy', 'Region', 'Year']
 SCOPES = {'Region-Year': ['Region', 'Year'], 'Region': ['Region'], 'Year': ['Year'], 'All': []}
+S2_TILE_M = 109800  # width of a Sentinel-2 tile (m)
+AREA_KEYS = ['Level', 'Strategy', 'Region', 'Year', 'TID']
+AREA_CLASS_METRICS = ['UA', 'PA', 'F1', 'p_map', 'p_ref', 'Area_map_ha', 'Area_est_ha']
 
 
 def find_region_year(path):
@@ -57,12 +79,12 @@ def tile_coverage(count_csv):
     return float(ref_counts.sum()), float(ref_counts[~nodata].sum())
 
 
-def load_tile_confusion_long(base_dirs, ref, strategies=None):
+def load_tile_confusion_long(base_dirs, ref, strategies=None, comparison_set="benchmark_tiles"):
     """Returns (tile confusion cells in long form, per-tile coverage and comparison-figure path).
     strategies: keep only these strategies (e.g. MOLCA and one MOLCOPA strategy); None = all."""
     frames, infos = [], []
     for base_dir in base_dirs:
-        pattern = "**/Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv"
+        pattern = f"**/Comparison/{comparison_set}/compare_*/*_confusion_matrix.csv"
         for f in sorted(Path(base_dir).glob(pattern)):
             if f.name.startswith("._"):
                 continue
@@ -174,6 +196,13 @@ def build_tables(tile_long, tile_info, class_order, ref):
                           **cm_summary(to_matrix(g, class_order, ref))})
     tile_metrics = pd.DataFrame(tile_rows).merge(tile_info, on=tile_keys, how='left')
     tile_metrics['Common_Valid_Ratio'] = tile_metrics['Valid_Pixels'] / tile_metrics['Tile_Pixels']
+    sizes = [pixel_size_m(n, y) for n, y in zip(tile_metrics['Tile_Pixels'], tile_metrics['Year'])]
+    tile_metrics['Pixel_Size_m'] = [s for s, _ in sizes]
+    tile_metrics['Common_Area_ha'] = tile_metrics['Valid_Pixels'] * tile_metrics['Pixel_Size_m'] ** 2 / 1e4
+    fallback = tile_metrics.loc[[f for _, f in sizes], ['Strategy', 'Region', 'Year', 'TID', 'Tile_Pixels']]
+    if not fallback.empty:
+        print(f"[WARN] pixel size of {len(fallback)} tile(s) not derived from the tile size; set from the year "
+              f"(2019: 10 m, else 30 m), e.g.\n{fallback.head().to_string(index=False)}")
 
     pooled_long = (expand_scopes(tile_long)
                    .groupby(KEYS + [f'{ref}_Class', 'CCI_Class'], observed=True)['Pixels']
@@ -203,6 +232,117 @@ def build_tables(tile_long, tile_info, class_order, ref):
             sort_by_scope(pd.concat(class_frames, ignore_index=True)), matrices)
 
 
+# ------------------------------------------------------------------ area estimation ----
+
+def pixel_size_m(tile_pixels, year):
+    """(pixel size in m, fallback used): from the pixel count of the whole tile (a 109.8 km Sentinel-2 tile has
+    10980^2 pixels at 10 m, 3660^2 at 30 m); else from the year (2019: static 10 m, otherwise historic 30 m)."""
+    if pd.notna(tile_pixels) and tile_pixels > 0:
+        size = S2_TILE_M / np.sqrt(tile_pixels)
+        for candidate in (10, 30):
+            if abs(size - candidate) / candidate < 0.05:
+                return candidate, False
+    return (10 if str(year) == '2019' else 30), True
+
+
+def _rename_estimates(est, suffix):
+    """Estimator output -> (cells, classes, overall) with the SE columns named <metric>_SE_<suffix>."""
+    cells = est['cells'].rename(columns={'Map_Class': 'CCI_Class', 'p_ij_SE': f'p_ij_SE_{suffix}'})
+    classes = est['classes'].rename(columns={'Area_map': 'Area_map_ha', 'Area_est': 'Area_est_ha',
+                                             'Area_map_SE': 'Area_map_ha_SE', 'Area_est_SE': 'Area_est_ha_SE'})
+    classes = classes.rename(columns={f'{m}_SE': f'{m}_SE_{suffix}' for m in AREA_CLASS_METRICS})
+    overall = {'OA': est['overall']['OA'], f'OA_SE_{suffix}': est['overall']['OA_SE']}
+    return cells, classes, overall
+
+
+def build_area_tables(tile_long, tile_metrics, class_order, ref):
+    """Error matrix of estimated area proportions, OA / UA / PA / F1 and area estimates with SEs, per tile
+    (pixel SE) and per region-year (pixel SE and tile-cluster SE). CCI = map (rows), reference = columns."""
+    px = tile_metrics.set_index(['Strategy', 'Region', 'Year', 'TID'])['Pixel_Size_m']
+    cell_frames, class_frames, overall_rows = [], [], []
+
+    def add(keys, cells, classes, overall):
+        for frame, out in ((cells, cell_frames), (classes, class_frames)):
+            frame = frame.copy()
+            for i, (k, v) in enumerate(keys.items()):
+                frame.insert(i, k, v)
+            out.append(frame)
+        overall_rows.append({**keys, **overall})
+
+    tiles_by_group = {}
+    for (strategy, region, year, tid), g in tile_long.groupby(['Strategy', 'Region', 'Year', 'TID']):
+        counts = to_matrix(g, class_order, ref).T  # rows = CCI (map), columns = reference
+        px_ha = px.loc[(strategy, region, year, tid)] ** 2 / 1e4
+        est = stratified_estimates(counts, counts.sum(axis=1) * px_ha)
+        cells, classes, overall = _rename_estimates(est, 'pixel')
+        cells['Area_ha'] = cells['Pixels'] * px_ha
+        overall.update({'N_Tiles': 1, 'Pixel_Size_m': px.loc[(strategy, region, year, tid)],
+                        'Valid_Pixels': counts.to_numpy().sum(), 'Area_ha': est['overall']['Area']})
+        add({'Level': 'Tile', 'Strategy': strategy, 'Region': region, 'Year': year, 'TID': tid}, cells, classes, overall)
+        tiles_by_group.setdefault((strategy, region, year), []).append((counts, px_ha))
+
+    for (strategy, region, year), tiles in tiles_by_group.items():
+        pooled = sum(c.reindex(index=class_order, columns=class_order, fill_value=0) for c, _ in tiles)
+        keep = (pooled.sum(axis=0) + pooled.sum(axis=1)) > 0
+        pooled = pooled.loc[keep, keep]
+        map_area = sum(c.sum(axis=1).reindex(pooled.index, fill_value=0) * a for c, a in tiles)
+        p_cells, p_classes, p_overall = _rename_estimates(stratified_estimates(pooled, map_area), 'pixel')
+        cluster = cluster_estimates([c.reindex(index=pooled.index, columns=pooled.columns, fill_value=0) * a
+                                     for c, a in tiles])
+        c_cells, c_classes, c_overall = _rename_estimates(cluster, 'cluster')
+        # point estimates from the area-weighted pooled matrix (cluster form); pixel SEs from the stratified form
+        cells = c_cells.drop(columns='Area').merge(
+            p_cells[['CCI_Class', 'Reference_Class', 'Pixels', 'p_ij_SE_pixel']], on=['CCI_Class', 'Reference_Class'], how='left')
+        cells['Area_ha'] = c_cells['Area'].to_numpy()
+        classes = c_classes.merge(p_classes[['Class'] + [f'{m}_SE_pixel' for m in AREA_CLASS_METRICS]], on='Class', how='left')
+        sizes = sorted({round(np.sqrt(a * 1e4)) for _, a in tiles})
+        overall = {'OA': c_overall['OA'], 'OA_SE_pixel': p_overall['OA_SE_pixel'], 'OA_SE_cluster': c_overall['OA_SE_cluster'],
+                   'N_Tiles': len(tiles), 'Pixel_Size_m': sizes[0] if len(sizes) == 1 else "/".join(map(str, sizes)),
+                   'Valid_Pixels': pooled.to_numpy().sum(), 'Area_ha': cluster['overall']['Area']}
+        add({'Level': 'Region-Year', 'Strategy': strategy, 'Region': region, 'Year': year, 'TID': 'All'}, cells, classes, overall)
+
+    cells = pd.concat(cell_frames, ignore_index=True)
+    classes = pd.concat(class_frames, ignore_index=True)
+    overall = pd.DataFrame(overall_rows)
+    for df, metrics in ((cells, ['p_ij']), (classes, AREA_CLASS_METRICS), (overall, ['OA'])):
+        for m in metrics:
+            for kind in ('pixel', 'cluster'):
+                if f'{m}_SE_{kind}' not in df:
+                    df[f'{m}_SE_{kind}'] = np.nan
+                df[f'{m}_CI95_{kind}'] = Z95 * df[f'{m}_SE_{kind}']
+
+    cell_cols = AREA_KEYS + ['CCI_Class', 'Reference_Class', 'Pixels', 'Area_ha', 'p_ij',
+                             'p_ij_SE_pixel', 'p_ij_CI95_pixel', 'p_ij_SE_cluster', 'p_ij_CI95_cluster']
+    metric_cols = lambda m: [m, f'{m}_SE_pixel', f'{m}_CI95_pixel', f'{m}_SE_cluster', f'{m}_CI95_cluster']
+    class_cols = AREA_KEYS + ['Class'] + [c for m in AREA_CLASS_METRICS for c in metric_cols(m)]
+    overall_cols = AREA_KEYS + ['N_Tiles', 'Pixel_Size_m', 'Valid_Pixels', 'Area_ha'] + metric_cols('OA')
+    order = {'Region-Year': 0, 'Tile': 1}
+    sort = lambda df: df.sort_values(['Strategy', 'Region', 'Year', 'Level', 'TID'],
+                                     key=lambda c: c.map(order) if c.name == 'Level' else c, kind='stable')
+    return sort(cells[cell_cols]), sort(classes[class_cols]), sort(overall[overall_cols])
+
+
+def area_matrix_sheet(cells, classes, overall):
+    """Report layout of one region-year: p_ij (rows CCI, columns reference) with totals, UA by row, PA / F1 by column."""
+    p = cells.pivot(index='CCI_Class', columns='Reference_Class', values='p_ij')
+    order = list(classes['Class'])
+    p = p.reindex(index=order, columns=order)
+    c = classes.set_index('Class').reindex(order)
+    table = p.copy()
+    table['Total (p_i.)'] = c['p_map']
+    for col in ('UA', 'UA_SE_pixel', 'UA_SE_cluster'):
+        table[col] = c[col]
+    extra = {'Total (p_.j)': c['p_ref']}
+    for m in ('PA', 'F1'):
+        for col in (m, f'{m}_SE_pixel', f'{m}_SE_cluster'):
+            extra[col] = c[col]
+    table = pd.concat([table, pd.DataFrame(extra).T])
+    for name in ('OA', 'OA_SE_pixel', 'OA_SE_cluster'):
+        table.loc[name, 'Total (p_i.)'] = overall[name]
+    table.index.name = 'CCI HRLC (rows) \\ reference (cols): area proportion'
+    return table
+
+
 def write_sheet(writer, df, name):
     df.to_excel(writer, sheet_name=name, index=False)
     ws = writer.sheets[name]
@@ -228,6 +368,20 @@ def readme_table(reference_strategy, ref, n_strategies):
         (f'CCI_Share / {ref}_Share', 'Class share of the common valid area in each map; Share_Diff > 0 means CCI maps more of the class.'),
         ('Quantity / Allocation Disagreement', 'Pontius decomposition of 1 - OA.'),
         ('Coverage caveat', coverage),
+        ('EM_<Region>_<Year>', f"Error matrix of estimated area proportions (Olofsson et al. 2014): rows = CCI HRLC (map, strata), "
+                               f"columns = {ref} (reference), p_ij = share of the common valid area; UA per row, PA / F1 per "
+                               "column, OA below; all with standard errors."),
+        ('Area_<Region>_<Year>', f"Mapped area of every CCI class and sample-based area estimate (area of the {ref} class), in ha, "
+                                 "with SE and 95% CI half-width (CI95 = 1.96 SE)."),
+        ('Tile_OA_Area / Tile_Class_Area', 'The same estimates per tile (pixel SE only).'),
+        ('SE_pixel', 'Pixels treated as a stratified random sample (n_ij = pixel counts, W_i = CCI class area share). '
+                     'The comparison is a census of the benchmark tiles and neighbouring pixels are correlated, so this SE '
+                     'is formal only and close to 0.'),
+        ('SE_cluster', 'Benchmark tiles as the sampling units (ratio estimator, linearized variance, no finite-population '
+                       'correction); region-year only, needs at least 2 tiles. The tiles are not a probability sample, '
+                       'so this SE describes the variation between tiles, not a design-based uncertainty for the region.'),
+        ('Agreement, not accuracy', f"All values measure agreement of CCI HRLC with {ref} on the common valid area of the "
+                                    "benchmark tiles, not accuracy against reference data or areas of the whole region."),
     ], columns=['Item', 'Description'])
 
 
@@ -236,7 +390,7 @@ def matrix_sheet_name(region, year):
     return ("CM_" + "_".join(parts) if parts else "CM_All")[:31]
 
 
-def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, matrices, ref):
+def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, matrices, ref, area_tables=None):
     ref_metrics = pooled_metrics[pooled_metrics['Strategy'] == reference_strategy].drop(columns='Strategy')
     ref_class = pooled_class[pooled_class['Strategy'] == reference_strategy].drop(columns='Strategy')
 
@@ -260,13 +414,29 @@ def write_report(out_path, reference_strategy, pooled_metrics, pooled_class, mat
             table.loc['Total_CCI'] = table.sum(axis=0)
             table.index.name = f'{ref} (rows) \\ CCI HRLC (cols)'
             table.to_excel(writer, sheet_name=matrix_sheet_name(region, year))
+
+        if area_tables is not None:
+            cells, classes, overall = (t[t['Strategy'] == reference_strategy].drop(columns='Strategy') for t in area_tables)
+            ry = lambda df: df[df['Level'] == 'Region-Year']
+            for (region, year), o in ry(overall).groupby(['Region', 'Year']):
+                sel = lambda df: df[(df['Level'] == 'Region-Year') & (df['Region'] == region) & (df['Year'] == year)]
+                area_matrix_sheet(sel(cells), sel(classes), o.iloc[0]).to_excel(
+                    writer, sheet_name=f"EM_{region}_{year}"[:31])
+                area_cols = ['Class'] + [c for c in classes.columns if c.startswith(('Area_map_ha', 'Area_est_ha', 'p_map', 'p_ref'))]
+                write_sheet(writer, sel(classes)[area_cols], f"Area_{region}_{year}"[:31])
+            tiles = lambda df: df[df['Level'] == 'Tile'].drop(columns='Level')
+            write_sheet(writer, tiles(overall), 'Tile_OA_Area')
+            write_sheet(writer, tiles(classes), 'Tile_Class_Area')
     print(f"-> Saved: {out_path}")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Build a pooled ESA CCI HRLC benchmarking data pack from per-tile confusion matrices.")
     parser.add_argument("--base_dirs", type=Path, nargs='+', required=True,
-                        help="Directories to scan for */Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv.")
+                        help="Directories to scan for */Comparison/<comparison_set>/compare_*/*_confusion_matrix.csv.")
+    parser.add_argument("--comparison_set", type=str, default="benchmark_tiles",
+                        help="Sub-folder of <Region>_<Year>_UTM/Comparison/ to read (benchmark_tiles, cci_ph2_cycle2, ...). "
+                             "Default: benchmark_tiles.")
     parser.add_argument("--out_dir", type=Path, default=None,
                         help="Output directory. Defaults to <first base_dir>/super_aggregated_results/cci_benchmark_pack.")
     parser.add_argument("--legend", type=Path, default=None,
@@ -285,7 +455,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
 
     ref = args.map_name
-    tile_long, tile_info = load_tile_confusion_long(args.base_dirs, ref, args.strategies)
+    tile_long, tile_info = load_tile_confusion_long(args.base_dirs, ref, args.strategies, args.comparison_set)
     if tile_long.empty:
         print("No confusion matrix files found.")
         return
@@ -311,8 +481,14 @@ def main():
     pooled_class.to_csv(out_dir / "pooled_class_metrics.csv", index=False)
     print(f"-> Saved CSV tables to {out_dir}")
 
+    area_tables = build_area_tables(tile_long, tile_metrics, class_order, ref)
+    for name, table in zip(("area_error_matrix_long.csv", "area_class_metrics.csv", "area_accuracy_overall.csv"), area_tables):
+        table.to_csv(out_dir / name, index=False)
+    print(f"-> Saved area-estimation tables (error matrix of area proportions, metrics with SE) to {out_dir}")
+
     write_report(out_dir / f"cci_benchmark_report_{args.reference_strategy}.xlsx",
-                 args.reference_strategy, pooled_metrics, pooled_class, matrices, ref)
+                 args.reference_strategy, pooled_metrics, pooled_class, matrices, ref,
+                 area_tables=(area_tables[0], area_tables[1], area_tables[2]))
 
 
 if __name__ == "__main__":

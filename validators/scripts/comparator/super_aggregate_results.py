@@ -66,7 +66,7 @@ def compute_coverage(df_counts):
     cov['Coverage_Pct'] = 1 - (cov['NoData_Count'] / cov['Total_Count'].replace(0, pd.NA))
     return cov.reset_index()[group_cols + ['Coverage_Pct']]
 
-def aggregate_super(base_dirs, output_dir=None):
+def aggregate_super(base_dirs, output_dir=None, comparison_set=None):
     if output_dir is None:
         # Default output to the first base directory's super_aggregated_results
         output_dir = Path(base_dirs[0]) / "super_aggregated_results"
@@ -95,6 +95,8 @@ def aggregate_super(base_dirs, output_dir=None):
 
         for filename, lst in mapping.items():
             files = list(b_dir.glob(f"**/{filename}"))
+            if comparison_set:  # <set>/aggregated_results/<file>: keep one comparison set only
+                files = [f for f in files if f.parent.parent.name == comparison_set]
             for f in files:
                 region, year = parse_region_year(f)
                 if filename == "compiled_all_metrics.csv":
@@ -269,6 +271,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Super-aggregate benchmark results across different regions and years.")
     parser.add_argument("--base_dirs", type=str, nargs='+', required=True, help="Base directory or directories to scan for aggregated_results.")
     parser.add_argument("--output_dir", type=str, default=None, help="Directory to save super-aggregated results.")
+    parser.add_argument("--comparison_set", type=str, default=None, help="Only <Region>_<Year>_UTM/Comparison/<comparison_set>/aggregated_results (e.g. benchmark_tiles). Default: every set.")
     args = parser.parse_args()
     
-    aggregate_super(args.base_dirs, args.output_dir)
+    aggregate_super(args.base_dirs, args.output_dir, args.comparison_set)

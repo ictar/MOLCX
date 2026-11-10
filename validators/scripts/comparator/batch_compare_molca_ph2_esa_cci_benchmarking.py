@@ -1,4 +1,5 @@
 import os
+import re
 import argparse
 import subprocess as sp
 import sys
@@ -60,6 +61,9 @@ cci_hrlc_nodata = 0
 cci_hrlc_file_pattern = "ESACCI-HRLC-L4-MAP-*{tid}*.tif"
 molca_file_pattern = "MOLCA_{tid}_F.tif"
 COMPARISON_DIR_NAME = "compare_molca_esa_cci_ph2"
+# Sub-folder of <Region>_<Year>_UTM/Comparison/ for the outputs: benchmark_tiles for the benchmarking on the
+# benchmark tiles, another name (e.g. cci_ph2_cycle2) for other comparisons, so they never mix
+COMPARISON_SET = os.getenv("COMPARISON_SET", "benchmark_tiles")
 
 # Number of (region, year) comparisons run concurrently. Each one shells out to a separate comparator.py
 # subprocess, so this is bound by disk I/O and CPU cores.
@@ -121,10 +125,21 @@ def benchmark_tids(tids, cci_dir, molca_dir, aoi, year):
     return cur_tids
 
 
+def raster_tile_ids(raster_dir, file_pattern):
+    """Tile ids of the rasters in raster_dir named like file_pattern (with {tid})."""
+    if not raster_dir.is_dir():
+        return set()
+    head, tail = file_pattern.split("{tid}")
+    regex = re.compile("^" + re.escape(head) + r"([0-9]{2}[A-Z]{3})" + re.escape(tail) + "$")
+    return {m.group(1) for f in raster_dir.glob(file_pattern.format(tid="*")) if (m := regex.match(f.name))}
+
+
 def run_one(working_dir, comparator_script, aoi, year, paths, tids):
     cci_dir, molca_dir = paths['cci'], paths['molca']
     try:
-        out_dir = molca_dir / "Comparison" / "benchmark_tiles" / COMPARISON_DIR_NAME
+        out_dir = molca_dir / "Comparison" / COMPARISON_SET / COMPARISON_DIR_NAME
+        if tids is None:  # --all-tiles: every tile with a MOLCA raster (and a CCI raster, checked below)
+            tids = sorted(raster_tile_ids(molca_dir / "Tiffs", molca_file_pattern))
         cur_tids = benchmark_tids(tids, cci_dir, molca_dir, aoi, year)
         if not cur_tids:
             logger.error(f"  --> [{aoi} {year}] no tile to compare (CCI dir: {cci_dir})")
@@ -154,7 +169,7 @@ def run_one(working_dir, comparator_script, aoi, year, paths, tids):
         logger.error(f"  --> [{aoi} {year}] Unexpected error: {e}")
 
 
-def main(skip_regions=(), skip_years=()):
+def main(skip_regions=(), skip_years=(), all_tiles=False):
     # Base directory for the script (3 levels up from current file)
     working_dir = Path(__file__).resolve().parent.parent.parent
     comparator_script = working_dir / "comparator.py"
@@ -172,7 +187,7 @@ def main(skip_regions=(), skip_years=()):
             if year in skip_years:
                 logger.info(f"  --> Skipping {aoi} {year}")
                 continue
-            jobs.append((aoi, year, paths, ainfo.get('tids', [])))
+            jobs.append((aoi, year, paths, None if all_tiles else ainfo.get('tids', [])))
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
         futures = [executor.submit(run_one, working_dir, comparator_script, aoi, year, paths, tids)
@@ -186,9 +201,11 @@ if __name__ == "__main__":
     parser.add_argument("--skip-regions", nargs="*", default=[], metavar="REGION",
                         help=f"AOI region names to skip. Choices: {list(infos.keys())}.")
     parser.add_argument("--skip-years", nargs="*", type=int, default=[], metavar="YEAR", help="Years to skip.")
+    parser.add_argument("--all-tiles", action="store_true",
+                        help="Compare every tile with both a MOLCA and a CCI raster, not only the benchmark tiles.")
     args = parser.parse_args()
 
     unknown_regions = set(args.skip_regions) - set(infos.keys())
     if unknown_regions:
         logger.warning(f"--skip-regions contains unknown region(s) {sorted(unknown_regions)}; known regions are {list(infos.keys())}")
-    main(skip_regions=args.skip_regions, skip_years=args.skip_years)
+    main(skip_regions=args.skip_regions, skip_years=args.skip_years, all_tiles=args.all_tiles)

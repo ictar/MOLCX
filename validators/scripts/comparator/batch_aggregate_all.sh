@@ -9,6 +9,8 @@
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRODUCT="${1:-MOLCOPA}"
 PYTHON="${PYTHON:-python3}"
+# sub-folder of <Region>_<Year>_UTM/Comparison/ to aggregate: benchmark_tiles (default) or e.g. cci_ph2_cycle2
+COMPARISON_SET="${COMPARISON_SET:-benchmark_tiles}"
 PROCESSING_ROOT="${PROCESSING_ROOT:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing}"
 
 case "$PRODUCT" in
@@ -22,7 +24,7 @@ BASE_SCAN_DIRS=(
     "$PROCESSING_ROOT/Static_products_processing/$PRODUCT"
 )
 # Where cross-region summaries are written (per region/year aggregated_results stay in place)
-OUTPUT_ROOT="$PROCESSING_ROOT/comparison_summary/$PRODUCT/benchmark_tiles"
+OUTPUT_ROOT="$PROCESSING_ROOT/comparison_summary/$PRODUCT/$COMPARISON_SET"
 SUPER_OUT_DIR="$OUTPUT_ROOT/super_aggregated_results"
 
 PYTHON_SCRIPT="$SCRIPT_DIR/aggregate_benchmark_results.py"
@@ -58,14 +60,14 @@ for scan_dir in "${BASE_SCAN_DIRS[@]}"; do
         echo ""
         echo ">> [FOUND] $comp_dir"
         
-        # We expect results to be inside 'benchmark_tiles'
-        TARGET_INPUT="$comp_dir/benchmark_tiles"
+        # We expect results to be inside the comparison set folder (e.g. 'benchmark_tiles')
+        TARGET_INPUT="$comp_dir/$COMPARISON_SET"
         
         if [ -d "$TARGET_INPUT" ]; then
             echo ">> [RUNNING] Aggregating results for $(basename "$(dirname "$comp_dir")")..."
             "$PYTHON" "$PYTHON_SCRIPT" --input_dir "$TARGET_INPUT" --verify
         else
-            echo ">> [SKIPPED] No 'benchmark_tiles' folder found inside."
+            echo ">> [SKIPPED] No '$COMPARISON_SET' folder found inside."
         fi
     done
 done
@@ -73,7 +75,7 @@ done
 echo ""
 echo ">> [RUNNING] Super-aggregating results across all regions and years..."
 # Pass all scan directories to the super aggregator
-"$PYTHON" "$SUPER_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" --output_dir "$SUPER_OUT_DIR"
+"$PYTHON" "$SUPER_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" --output_dir "$SUPER_OUT_DIR" --comparison_set "$COMPARISON_SET"
 
 echo ""
 echo ">> [RUNNING] Plotting strategy ranking (accuracy vs. coverage) summary..."
@@ -89,12 +91,12 @@ fi
 echo ""
 echo ">> [RUNNING] Building pooled CCI HRLC benchmarking data pack..."
 "$PYTHON" "$PACK_PYTHON_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" \
-    --legend "$LEGEND_CSV" --map_name "$PRODUCT" --reference_strategy "$REFERENCE_STRATEGY" \
+    --legend "$LEGEND_CSV" --map_name "$PRODUCT" --reference_strategy "$REFERENCE_STRATEGY" --comparison_set "$COMPARISON_SET" \
     --out_dir "$SUPER_OUT_DIR/cci_benchmark_pack"
 
 echo ""
 echo ">> [RUNNING] Verifying the benchmarking pack against the raw comparator.py outputs..."
-if "$PYTHON" "$VERIFY_PACK_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" --map_name "$PRODUCT" \
+if "$PYTHON" "$VERIFY_PACK_SCRIPT" --base_dirs "${BASE_SCAN_DIRS[@]}" --map_name "$PRODUCT" --comparison_set "$COMPARISON_SET" \
     --pack_dir "$SUPER_OUT_DIR/cci_benchmark_pack" --summary_dir "$SUPER_OUT_DIR/summary_by_region"; then
     echo ""
     echo ">> [RUNNING] Plotting CCI HRLC benchmarking figures..."
@@ -111,7 +113,7 @@ for scan_dir in "${BASE_SCAN_DIRS[@]}"; do
         # writes lc_indice_correlation.csv one level above --output_dir, so they must not share it.
         label="$(basename "$(dirname "$scan_dir")")_$(basename "$scan_dir")"
         echo ">> Generating correlation plots for $scan_dir..."
-        "$PYTHON" "$CORR_PYTHON_SCRIPT" --input_dir "$scan_dir" \
+        "$PYTHON" "$CORR_PYTHON_SCRIPT" --input_dir "$scan_dir" --comparison_set "$COMPARISON_SET" \
             --output_dir "$SUPER_OUT_DIR/lc_correlation/$label/lc_indice_correlation_plots"
     fi
 done

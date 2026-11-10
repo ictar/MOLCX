@@ -552,7 +552,12 @@ def plot_tiles(tm, tl, pm, pl, out_dir, pack_dir, thresholds, thr_labels):
                             'Mean_Common_Valid_Ratio': s['Mean_Common_Valid_Ratio'],
                             **{f"Figure_{thr}": figures.get(thr, "") for thr in thresholds}})
     out = pack_dir / "selected_tiles.csv"
-    pd.DataFrame(records).sort_values(['Region', 'TID', 'Year']).to_csv(out, index=False)
+    selected = pd.DataFrame(records)
+    if selected.empty:  # no tile with enough common valid pixels (MIN_COMMON_RATIO) anywhere
+        print(f"[WARN] no tile selected: every tile has less than {MIN_COMMON_RATIO:.0%} common valid pixels")
+    else:
+        selected = selected.sort_values(['Region', 'TID', 'Year'])
+    selected.to_csv(out, index=False)
     print(f"-> Saved: {out}")
 
 

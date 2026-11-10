@@ -13,6 +13,9 @@ Checks:
      difference as pooled_metrics.csv and pooled_class_metrics.csv;
   3. tile_confusion_long.csv (used by the tile figures) == every non-zero cell of the raw matrices;
   4. optional: every row of summary_region_*.xlsx (super_aggregate_results.py) has the raw OA / Kappa.
+  5. area estimation (area_*.csv), per tile and per region-year: p_ij = raw pixel share (rows = CCI), sum p_ij = 1,
+     OA / UA / PA / F1 from the raw matrix, sum of estimated and of mapped class areas = area of the unit,
+     OA pixel SE = Olofsson et al. (2014) eq. 5, OA cluster SE = ratio estimator over the raw tiles.
 
 Exit code 0 when every check passes, 1 otherwise.
 """
@@ -73,11 +76,11 @@ def oa_kappa(matrix):
     return oa, (oa - pe) / (1 - pe), n
 
 
-def read_raw_tiles(base_dirs, strategies=None):
+def read_raw_tiles(base_dirs, strategies=None, comparison_set="benchmark_tiles"):
     """strategies: keep only these (the --strategies of build_cci_benchmark_pack.py); None = all."""
     tiles = {}
     for base_dir in base_dirs:
-        for f in sorted(Path(base_dir).glob("**/Comparison/benchmark_tiles/compare_*/*_confusion_matrix.csv")):
+        for f in sorted(Path(base_dir).glob(f"**/Comparison/{comparison_set}/compare_*/*_confusion_matrix.csv")):
             if f.name.startswith("._"):
                 continue
             utm = next((p.name for p in f.parents if UTM_DIR_RE.match(p.name)), None)
@@ -176,6 +179,71 @@ def check_pooled(tiles, pack_dir, report, ref):
         report.check(name + " (raw matrices re-summed)", value, w.examples[name])
 
 
+def check_area_estimates(tiles, pack_dir, report):
+    files = [pack_dir / f for f in ("area_error_matrix_long.csv", "area_class_metrics.csv", "area_accuracy_overall.csv")]
+    if not all(f.exists() for f in files):
+        print("[SKIP] area estimation tables not in the pack")
+        return
+    em, cl, ov = (pd.read_csv(f, dtype={"Year": str, "TID": str}) for f in files)
+    keys = ["Level", "Strategy", "Region", "Year", "TID"]
+    em, cl, ov = em.set_index(keys), cl.set_index(keys + ["Class"]), ov.set_index(keys)
+
+    groups = defaultdict(list)
+    for key in tiles:
+        groups[key[:3]].append(key)
+    units = [(("Tile",) + key, [key]) for key in tiles] + [(("Region-Year",) + g + ("All",), members) for g, members in groups.items()]
+    report.check_equal("area_accuracy_overall.csv units: raw vs pack", len(units), len(ov))
+
+    w = Worst()
+    for unit, members in units:
+        if unit not in ov.index:
+            w.add("area unit present in area_accuracy_overall.csv", np.inf, unit)
+            continue
+        cms = [tiles[k]["cm"] for k in members]
+        labels = sorted(set().union(*[set(c.index) | set(c.columns) for c in cms]))
+        mats = [c.reindex(index=labels, columns=labels, fill_value=0).fillna(0).to_numpy(dtype=float).T for c in cms]  # rows = CCI
+        m = sum(mats)
+        n = m.sum()
+        p = m / n
+        cells = em.loc[unit].set_index(["CCI_Class", "Reference_Class"])["p_ij"]
+        w.add("area p_ij sum = 1", abs(cells.sum() - 1), unit)
+        for i, ci in enumerate(labels):
+            for j, cj in enumerate(labels):
+                if p[i, j] > 0:
+                    w.add("area p_ij = raw pixel share", abs(cells.get((ci, cj), np.nan) - p[i, j]), unit)
+        row = ov.loc[unit]
+        oa = np.trace(p)
+        w.add("area OA", abs(row["OA"] - oa), unit)
+        n_i = m.sum(axis=1)
+        ua = np.divide(np.diag(m), n_i, out=np.zeros_like(n_i), where=n_i > 0)
+        ok = n_i > 1
+        se = np.sqrt(((n_i[ok] / n) ** 2 * ua[ok] * (1 - ua[ok]) / (n_i[ok] - 1)).sum())
+        w.add("area OA_SE_pixel (Olofsson eq. 5)", abs(row["OA_SE_pixel"] - se), unit)
+        if unit[0] == "Region-Year" and len(mats) > 1:
+            # one pixel size per region-year, so pixel counts give the same ratio as areas
+            a_t, t_t = np.array([np.trace(x) for x in mats]), np.array([x.sum() for x in mats])
+            se_c = np.sqrt(len(mats) / (len(mats) - 1) * ((a_t - oa * t_t) ** 2).sum()) / t_t.sum()
+            w.add("area OA_SE_cluster (tile ratio estimator)", abs(row["OA_SE_cluster"] - se_c), unit)
+
+        cu = cl.loc[unit]
+        w.add("area sum Area_est_ha = Area_ha", abs(cu["Area_est_ha"].sum() - row["Area_ha"]) / row["Area_ha"], unit)
+        w.add("area sum Area_map_ha = Area_ha", abs(cu["Area_map_ha"].sum() - row["Area_ha"]) / row["Area_ha"], unit)
+        rows, cols, diag = p.sum(axis=1), p.sum(axis=0), np.diag(p)
+        for k, cls in enumerate(labels):
+            if cls not in cu.index:
+                continue
+            r = cu.loc[cls]
+            if rows[k] > 0:
+                w.add("area UA", abs(r["UA"] - diag[k] / rows[k]), unit + (cls,))
+            if cols[k] > 0:
+                w.add("area PA", abs(r["PA"] - diag[k] / cols[k]), unit + (cls,))
+            if rows[k] + cols[k] > 0:
+                w.add("area F1", abs(r["F1"] - 2 * diag[k] / (rows[k] + cols[k])), unit + (cls,))
+            w.add("area p_ref", abs(r["p_ref"] - cols[k]), unit + (cls,))
+    for name, value in w.value.items():
+        report.check(name, value, w.examples[name])
+
+
 def check_tile_confusions(tiles, pack_dir, report, ref):
     tl = pd.read_csv(pack_dir / "tile_confusion_long.csv", dtype={"Year": str})
     tl = tl[tl["Pixels"] != 0]
@@ -222,16 +290,20 @@ def main():
                         help="Reference map of the pack (the --map_name of build_cci_benchmark_pack.py).")
     parser.add_argument("--summary_dir", type=Path, default=None,
                         help="Optional summary_by_region/ of super_aggregate_results.py, to check its per-tile rows.")
+    parser.add_argument("--comparison_set", type=str, default="benchmark_tiles",
+                        help="Sub-folder of <Region>_<Year>_UTM/Comparison/ to read (benchmark_tiles, cci_ph2_cycle2, ...). "
+                             "Default: benchmark_tiles.")
     parser.add_argument("--strategies", nargs="+", default=None, metavar="STRATEGY",
                         help="Only these strategies (the --strategies of build_cci_benchmark_pack.py). Default: all.")
     args = parser.parse_args()
 
     report = Report()
-    tiles = read_raw_tiles(args.base_dirs, args.strategies)
+    tiles = read_raw_tiles(args.base_dirs, args.strategies, args.comparison_set)
     print(f"Raw tiles read: {len(tiles)}")
     check_tiles(tiles, args.pack_dir, report, args.map_name)
     check_pooled(tiles, args.pack_dir, report, args.map_name)
     check_tile_confusions(tiles, args.pack_dir, report, args.map_name)
+    check_area_estimates(tiles, args.pack_dir, report)
     if args.summary_dir:
         check_region_summaries(tiles, args.summary_dir, report)
 

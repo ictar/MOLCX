@@ -23,7 +23,7 @@ def parse_info_from_path(path):
         return match.group(1), match.group(2)
     return "Unknown", "Unknown"
 
-def load_and_combine_data(base_dir):
+def load_and_combine_data(base_dir, comparison_set=None):
     """
     Scans base_dir for compiled_all_counts.csv and compiled_all_metrics.csv,
     then combines them into a single DataFrame.
@@ -32,6 +32,8 @@ def load_and_combine_data(base_dir):
     print(f"Scanning for data in: {base_dir}")
     
     target_result_file_list = list(base_dir.rglob("**/compiled_all_counts.csv"))
+    if comparison_set:  # <set>/aggregated_results/compiled_all_counts.csv: keep one comparison set only
+        target_result_file_list = [f for f in target_result_file_list if f.parent.parent.name == comparison_set]
     if not target_result_file_list:
         print("No compiled_all_counts.csv files found.")
         return pd.DataFrame()
@@ -197,11 +199,12 @@ def main():
     parser = argparse.ArgumentParser(description="Plot correlation between Land Cover occupancy and accuracy metrics.")
     parser.add_argument("--input_dir", type=str, required=True, help="Base directory to scan for results.")
     parser.add_argument("--output_dir", type=str, default=None, help="Directory to save plots. Defaults to input_dir/super_aggregated_results/lc_indice_correlation_plots")
+    parser.add_argument("--comparison_set", type=str, default=None, help="Only <Region>_<Year>_UTM/Comparison/<comparison_set>/aggregated_results (e.g. benchmark_tiles). Default: every set.")
     parser.add_argument("--group", type=str, default=None, help="Filter for a specific Comparison_Group (e.g., compare_molca_esa_cci_ph2)")
     
     args = parser.parse_args()
 
-    df_all = load_and_combine_data(args.input_dir)
+    df_all = load_and_combine_data(args.input_dir, args.comparison_set)
     
     if df_all.empty:
         print("No data found to process.")

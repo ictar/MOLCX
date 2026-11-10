@@ -1,4 +1,5 @@
 import os
+import re
 import argparse
 import subprocess as sp
 import sys
@@ -64,6 +65,9 @@ STRATEGIES = [
     "MixOAMajor_3_067",
 ]
 MOLCX_FILE_PATTERN = "MOLCOPA_{{tid}}_label_{strategy}.tif"
+# Sub-folder of <Region>_<Year>_UTM/Comparison/ for the outputs: benchmark_tiles for the benchmarking on the
+# benchmark tiles, another name (e.g. cci_ph2_cycle2) for other comparisons, so they never mix
+COMPARISON_SET = os.getenv("COMPARISON_SET", "benchmark_tiles")
 DEFAULT_SKIP_YEARS = [1990, 1995, 2000, 2005, 2010, 2015, 2024]  # override with --skip-years (empty = all years)
 DEFAULT_SKIP_REGIONS = ['Amazon', 'Siberia']  # Example of regions to skip, can be overridden with --skip-regions
 
@@ -115,12 +119,21 @@ def cci_tile_ids(tids, cci_dir):
     return {t for t in tids if any(f for f in cci_dir.rglob(cci_hrlc_file_pattern.format(tid=t)) if not f.name.startswith(('.', '_')))}
 
 
+def raster_tile_ids(raster_dir, file_pattern):
+    """Tile ids of the rasters in raster_dir named like file_pattern (with {tid})."""
+    if not raster_dir.is_dir():
+        return set()
+    head, tail = file_pattern.split("{tid}")
+    regex = re.compile("^" + re.escape(head) + r"([0-9]{2}[A-Z]{3})" + re.escape(tail) + "$")
+    return {m.group(1) for f in raster_dir.glob(file_pattern.format(tid="*")) if (m := regex.match(f.name))}
+
+
 def run_one_variant(working_dir, comparator_script, aoi, year, cci_dir, molca_dir, cur_tids, molcx_file_pattern):
     logger.info(f"  --> [{aoi} {year}] Using MOLCX file pattern: {molcx_file_pattern}")
 
     try:
         molcx_label_type = molcx_file_pattern.split("_label_")[-1].replace(".tif", "")
-        out_dir = molca_dir / f"Comparison/benchmark_tiles/compare_molcx_{molcx_label_type}_esa_cci_ph2"
+        out_dir = molca_dir / "Comparison" / COMPARISON_SET / f"compare_molcx_{molcx_label_type}_esa_cci_ph2"
 
         # Construct command
         cmd = [
@@ -149,7 +162,7 @@ def run_one_variant(working_dir, comparator_script, aoi, year, cci_dir, molca_di
     except Exception as e:
         logger.error(f"  --> [{aoi} {year}] Unexpected error for variant {molcx_file_pattern}: {e}")
 
-def main(skip_regions=DEFAULT_SKIP_REGIONS, skip_years=DEFAULT_SKIP_YEARS, strategies=STRATEGIES):
+def main(skip_regions=DEFAULT_SKIP_REGIONS, skip_years=DEFAULT_SKIP_YEARS, strategies=STRATEGIES, all_tiles=False):
     # Base directory for the script (3 levels up from current file)
     working_dir = Path(__file__).resolve().parent.parent.parent
     comparator_script = working_dir / "comparator.py"
@@ -180,6 +193,8 @@ def main(skip_regions=DEFAULT_SKIP_REGIONS, skip_years=DEFAULT_SKIP_YEARS, strat
 
             # benchmark tiles with a CCI HRLC raster anywhere below cci_dir (cycle 1: one folder per tile;
             # cycle 2: tiles/<year>/...). Shared across all MOLCOPA variants for this (aoi, year), so done once.
+            if all_tiles:  # every tile with a raster of one of the strategies (and a CCI raster, checked below)
+                tids = sorted(set().union(*[raster_tile_ids(molca_dir / "Tiffs", p) for p in molcx_file_patterns]))
             cur_tids = cci_tile_ids(tids, cci_dir)
             if set(tids) - cur_tids:
                 logger.warning(f"  --> [{aoi} {year}] no CCI HRLC tile for {sorted(set(tids) - cur_tids)}")
@@ -209,6 +224,10 @@ if __name__ == "__main__":
         help=f"Years to skip; pass the flag with no value to run every year. Default: {DEFAULT_SKIP_YEARS}"
     )
     parser.add_argument(
+        "--all-tiles", action="store_true",
+        help="Compare every tile with both a MOLCOPA and a CCI raster, not only the benchmark tiles."
+    )
+    parser.add_argument(
         "--strategies", nargs="+", default=STRATEGIES, choices=STRATEGIES, metavar="STRATEGY",
         help=f"MOLCOPA strategies to compare. Choices / default: {STRATEGIES}"
     )
@@ -218,4 +237,4 @@ if __name__ == "__main__":
     if unknown_regions:
         logger.warning(f"--skip-regions contains unknown region(s) {sorted(unknown_regions)}; known regions are {list(infos.keys())}")
 
-    main(skip_regions=args.skip_regions, skip_years=args.skip_years, strategies=args.strategies)
+    main(skip_regions=args.skip_regions, skip_years=args.skip_years, strategies=args.strategies, all_tiles=args.all_tiles)

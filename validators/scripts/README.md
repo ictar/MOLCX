@@ -43,6 +43,7 @@ Compares the MOLCA products (`Historic_products_processing/MOLCA`, `Static_produ
   python3 comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py [--skip-regions Amazon] [--skip-years 1990 1995]
   ```
 - **Paths** (both batch compare scripts): `CCI_DATA_DIR` (CCI products and `reclassify_rules/`), `MOLCA_DATA_DIR`, `MOLCX_PROCESSING_ROOT` (folder holding `Historic_` / `Static_` / `Cycle1_processing`; default `$MOLCA_DATA_DIR/MOLCX_processing`; on CINECA there is no `MOLCX_processing` level) and `LEGEND_CSV` (default `$MOLCA_DATA_DIR/MOLCA_legend.csv`). Defaults: the CCI HRLC volume.
+- **Comparison set and tiles** (both scripts): outputs go to `<Region>_<Year>_UTM/Comparison/$COMPARISON_SET/` (env var, default `benchmark_tiles`; use another name, e.g. `cci_ph2_cycle2`, for comparisons that are not the benchmarking, so the two never mix). `--all-tiles` compares every tile that has both a MOLCA / MOLCOPA raster (found by file name in `Tiffs/`) and a CCI raster, instead of the benchmark tile list.
 - **CCI product version** (both scripts): `CCI_PRODUCTS_DIR` (default `$CCI_DATA_DIR/products_ph2_cycle1_v1`), `CCI_DIR_TEMPLATE` (folder of one region/year, placeholders `{products}` `{res}` `{area}` `{year}`; default `{products}/{res}/{area}/{year}`; cycle 2 static: `{products}/{area}/static/v2.1/geotiff/{res}/tiles/{year}`) and `CCI_RECLASS_RULE` (default `$CCI_DATA_DIR/reclassify_rules/CCI_phase2_to_molca.csv`). A tile is compared when a CCI raster of it is found at any depth below that folder.
 
 #### 🌻 Batch Tool: `batch_compare_molcopa_ph2_esa_cci_benchmarking.py`
@@ -54,11 +55,11 @@ Same comparison for the MOLCOPA strategies; one output folder per strategy, `com
   ```
 
 #### 🌻 CINECA job: `benchmark_cci_molca_mix.slurm`
-Benchmarks CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo. Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all three):
+Compares CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo, on every tile with both rasters (`TILES=all`, default; `TILES=benchmark` for the benchmark tiles), in the comparison set `COMPARISON_SET` (default `cci_ph2_cycle2`, not `benchmark_tiles`). Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all three):
 1. `compare`: the two batch compare scripts above (MOLCOPA with `--strategies $MOLCOPA_STRATEGY`);
-2. `molca`: `batch_aggregate_all.sh MOLCA` (multi-year MOLCA figures in `comparison_summary/MOLCA/benchmark_tiles/`);
-3. `combined`: one benchmark pack with **MOLCA and Mix as two strategies** (`build_cci_benchmark_pack.py --strategies MOLCA MixOAMajor_3_067 --map_name MOLCOPA`), then `verify_cci_benchmark_pack.py` and `plot_cci_benchmark.py`, in `comparison_summary/MOLCA_vs_MixOAMajor_3_067/benchmark_tiles/cci_benchmark_pack/`. Columns and figure labels say "MOLCOPA" for the reference map; the strategy axis shows `MOLCA` and `MixOAMajor (0.67)`. In years without MOLCOPA only MOLCA is shown.
-- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
+2. `molca`: `batch_aggregate_all.sh MOLCA` (multi-year MOLCA figures in `comparison_summary/MOLCA/$COMPARISON_SET/`);
+3. `combined`: one benchmark pack with **MOLCA and Mix as two strategies** (`build_cci_benchmark_pack.py --strategies MOLCA MixOAMajor_3_067 --map_name MOLCOPA`), then `verify_cci_benchmark_pack.py` and `plot_cci_benchmark.py`, in `comparison_summary/MOLCA_vs_MixOAMajor_3_067/$COMPARISON_SET/cci_benchmark_pack/`. Columns and figure labels say "MOLCOPA" for the reference map; the strategy axis shows `MOLCA` and `MixOAMajor (0.67)`. In years without MOLCOPA only MOLCA is shown.
+- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `COMPARISON_SET`, `TILES`, `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
 - **Usage** (from `validators/scripts/`):
   ```bash
   sbatch comparator/benchmark_cci_molca_mix.slurm                                          # Siberia 2019
@@ -119,7 +120,85 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
   - `tile_metrics.csv`: OA, Kappa and Pontius disagreement per tile, plus `Tile_Pixels`, `MOLCOPA_Valid_Pixels`, `Common_Valid_Ratio` (read from `count_comparison_*.csv`) and `Comparison_Figure`, the path of the per-tile map figure written by `comparator.py`.
   - `pooled_confusion_long.csv`, `pooled_metrics.csv`: pooled confusion matrices and OA / Kappa / disagreement per scope and strategy. `pooled_metrics.csv` also has `MOLCOPA_Valid_Ratio` (MOLCOPA coverage of the benchmark tiles) and `Common_Valid_Ratio` (share labelled in both maps).
   - `pooled_class_metrics.csv`: per-class CCI user's / producer's accuracy, F1, IoU and class-area shares (CCI vs. MOLCOPA).
-- **Excel report** `cci_benchmark_report_<strategy>.xlsx` for one reference strategy: `README` (definitions), `Overview`, `Class_Accuracy`, `Strategy_Sensitivity` (how CCI's OA changes with the reference strategy) and `CM_*` pooled confusion matrices with totals.
+- **Excel report** `cci_benchmark_report_<strategy>.xlsx` for one reference strategy: `README` (definitions), `Overview`, `Class_Accuracy`, `Strategy_Sensitivity` (how CCI's OA changes with the reference strategy) and `CM_*` pooled confusion matrices with totals. With the area estimation: `EM_<Region>_<Year>` (error matrix of area proportions with UA / PA / F1 / OA and their SEs), `Area_<Region>_<Year>` (mapped and estimated class areas) and `Tile_OA_Area` / `Tile_Class_Area` (per tile).
+- **Area estimation** (Olofsson et al. 2014, `validators/area_estimation.py`): CCI HRLC is the map (strata = CCI classes, rows), the reference map gives the reference class (columns). Per tile (`Level = Tile`) and per region-year (`Level = Region-Year`, `TID = All`):
+  - `area_error_matrix_long.csv`: error matrix of estimated area proportions `p_ij` (share of the common valid area), with pixel counts and area (ha).
+  - `area_accuracy_overall.csv`: OA, area (ha), number of tiles and pixel size.
+  - `area_class_metrics.csv`: per class UA, PA, F1, map share `p_map`, reference share `p_ref`, mapped area `Area_map_ha` and sample-based area estimate `Area_est_ha` (= area × `p_ref`).
+  - Every value has two standard errors and the 95% CI half-width (`_CI95_` = 1.96 SE). `_SE_pixel`: pixels as a stratified random sample (Olofsson eqs. 5–7 and 10, the same linearized estimator for F1 and `p_ij`); the comparison is a census of the tiles and neighbouring pixels are correlated, so it is formal only and close to 0. `_SE_cluster`: the benchmark tiles as sampling units (ratio estimator over the tiles, linearized variance, no finite-population correction), region-year only and from 2 tiles; the tiles are not a probability sample, so it describes the variation between tiles.
+  - Areas use the pixel size of every tile: 109.8 km / √(tile pixels), 10 or 30 m; otherwise from the year (2019: 10 m, else 30 m), with a warning.
+  - All values are agreement with the reference map on the common valid area of the benchmark tiles, not accuracy against reference data or areas of the whole region.
+- **Formulas** (rows $i$ = CCI class = stratum, columns $j$ = reference class, $q$ classes):
+  - **Inputs.** For one unit (a tile, or a region-year):
+    - $n_{ij}$: pixels of CCI class $i$ and reference class $j$, with $n_{i\cdot}=\sum_j n_{ij}$ and $n=\sum_i n_{i\cdot}$;
+    - $A_{m,i}$: mapped area of CCI class $i$ (pixels × pixel area); $A=\sum_i A_{m,i}$: common valid area (ha);
+    - $W_i = A_{m,i}/A$: weight of stratum $i$.
+  - **Error matrix of estimated area proportions** (Olofsson et al. 2014, eq. 4):
+
+    $$\hat p_{ij} = W_i\,\frac{n_{ij}}{n_{i\cdot}},\qquad \hat p_{i\cdot}=\sum_j \hat p_{ij}=W_i,\qquad \hat p_{\cdot j}=\sum_i \hat p_{ij}$$
+
+    With a census (all pixels compared), $W_i = n_{i\cdot}/n$, so $\hat p_{ij}=n_{ij}/n$.
+  - **Point estimates:**
+
+    | Metric | Formula |
+    |---|---|
+    | Overall accuracy | $\hat O=\sum_{k} \hat p_{kk}$ |
+    | User's accuracy | $\hat U_k=\hat p_{kk}/\hat p_{k\cdot}$ |
+    | Producer's accuracy | $\hat P_k=\hat p_{kk}/\hat p_{\cdot k}$ |
+    | F1 | $\hat F_k = \dfrac{2\hat p_{kk}}{\hat p_{k\cdot}+\hat p_{\cdot k}} = \dfrac{2\hat U_k\hat P_k}{\hat U_k+\hat P_k}$ |
+    | Map share | $p_{map,k}=\hat p_{k\cdot}$ |
+    | Reference share | $p_{ref,k}=\hat p_{\cdot k}$ |
+    | Mapped area | $A_{m,k}$ |
+    | Estimated area | $\hat A_k = A\,\hat p_{\cdot k}$ |
+
+  - **`SE_pixel`: pixels as a stratified random sample (strata = CCI classes).** Each formula is one function in `area_estimation.py`; equation numbers are those of Olofsson et al. (2014).
+    - Notation: $\hat u_{ij}=n_{ij}/n_{i\cdot}$ is the share of cell $(i,j)$ within stratum $i$, and $\hat U_k=\hat u_{kk}$.
+    - Every sum has the same building block, `binomial_term`: $\hat u(1-\hat u)/(n_{i\cdot}-1)$, the variance of a share estimated from the $n_{i\cdot}$ pixels of one stratum.
+
+    | Metric (function) | Variance |
+    |---|---|
+    | $\hat p_{ij}$ (`var_cell`) | $W_i^2\,\dfrac{\hat u_{ij}(1-\hat u_{ij})}{n_{i\cdot}-1}$ (only stratum $i$ contributes) |
+    | $\hat O$ (`overall_accuracy`, eq. 5) | $\displaystyle\sum_i W_i^2\,\frac{\hat U_i(1-\hat U_i)}{n_{i\cdot}-1}$ |
+    | $\hat U_k$ (`users_accuracy`, eq. 6) | $\dfrac{\hat U_k(1-\hat U_k)}{n_{k\cdot}-1}$ |
+    | $\hat p_{\cdot k}$ (`reference_proportion`, eq. 10) | $\displaystyle\sum_i W_i^2\,\frac{\hat u_{ik}(1-\hat u_{ik})}{n_{i\cdot}-1}$ |
+    | $\hat P_k$ (`producers_accuracy`, eq. 7) | $\displaystyle\frac{1}{\hat p_{\cdot k}^2}\left[W_k^2(1-\hat P_k)^2\frac{\hat U_k(1-\hat U_k)}{n_{k\cdot}-1}+\hat P_k^2\sum_{i\ne k}W_i^2\frac{\hat u_{ik}(1-\hat u_{ik})}{n_{i\cdot}-1}\right]$ |
+    | $\hat F_k$ (`f1_score`) | $\displaystyle\frac{1}{(\hat p_{k\cdot}+\hat p_{\cdot k})^2}\left[W_k^2(2-\hat F_k)^2\frac{\hat U_k(1-\hat U_k)}{n_{k\cdot}-1}+\hat F_k^2\sum_{i\ne k}W_i^2\frac{\hat u_{ik}(1-\hat u_{ik})}{n_{i\cdot}-1}\right]$ |
+    | $\hat A_k$ (eq. 11) | $\mathrm{SE}(\hat A_k)=A\cdot\mathrm{SE}(\hat p_{\cdot k})$ |
+    | $p_{map,k}$, $A_{m,k}$ | known (they define the strata), so SE = 0 |
+
+    - **PA.** Eq. 7 in the paper uses the mapped areas $N_{i\cdot}=A\,W_i$ and $\hat N_{\cdot k}=A\,\hat p_{\cdot k}$. $A$ cancels, which gives the form above.
+    - **F1.** The paper has no F1 variance. It is derived the same way as eq. 7, by linearizing the ratio:
+      - a pixel of stratum $k$ counts $2-\hat F_k$ if it is correct and $-\hat F_k$ otherwise;
+      - a pixel of another stratum counts $-\hat F_k$ if its reference class is $k$, and 0 otherwise;
+      - each stratum adds $W_i^2$ × the variance of these values / $n_{i\cdot}$.
+    - **Small strata.** A stratum with $n_{i\cdot}\le 1$ adds 0. The UA of such a class has SE = NaN.
+    - **Undefined metrics.** PA ($\hat p_{\cdot k}=0$) and F1 ($\hat p_{k\cdot}+\hat p_{\cdot k}=0$) are NaN when not defined.
+  - **`SE_cluster`: tiles $t=1..T$ of a region-year as the sampling units (`cluster_estimates`).**
+    - **Tile totals.** With $a_{t,ij}$ the area (ha) of cell $(i,j)$ in tile $t$:
+      - $A_t$: tile area;
+      - $a_{t,k\cdot}$: mapped area of $k$;
+      - $a_{t,\cdot k}$: reference area of $k$;
+      - $a_{t,kk}$: agreed area of $k$.
+    - **Each metric is a ratio of these totals** $\hat R=\sum_t y_t/\sum_t x_t$:
+
+    | Metric | $y_t$ | $x_t$ |
+    |---|---|---|
+    | $\hat p_{ij}$ | $a_{t,ij}$ | $A_t$ |
+    | $\hat O$ | $\sum_k a_{t,kk}$ | $A_t$ |
+    | $\hat U_k$ | $a_{t,kk}$ | $a_{t,k\cdot}$ |
+    | $\hat P_k$ | $a_{t,kk}$ | $a_{t,\cdot k}$ |
+    | $\hat F_k$ | $2a_{t,kk}$ | $a_{t,k\cdot}+a_{t,\cdot k}$ |
+    | $p_{map,k}$ | $a_{t,k\cdot}$ | $A_t$ |
+    | $\hat p_{\cdot k}$ | $a_{t,\cdot k}$ | $A_t$ |
+
+    - **Variance** (`ratio_var_cluster`; with replacement, no finite-population correction, needs $T\ge 2$):
+
+    $$\hat V(\hat R)=\frac{T}{T-1}\,\frac{\sum_t (y_t-\hat R\,x_t)^2}{\left(\sum_t x_t\right)^2}$$
+
+    - **Map share.** It is estimated from the tiles too, so $p_{map}$ and $A_m$ have an SE here.
+  - **Areas and intervals:** $\mathrm{SE}(\hat A_k)=A\cdot\mathrm{SE}(\hat p_{\cdot k})$ (and likewise for $A_m$). 95% CI: $\pm 1.96\,\mathrm{SE}$, stored as the `_CI95_` half-width.
+  - **Pixel area:** pixel size $s=109\,800\ \mathrm{m}/\sqrt{\text{tile pixels}}$, rounded to 10 or 30 m; area of a pixel $=s^2/10^4$ ha.
+  - **Reference:** Olofsson, P., Foody, G. M., Herold, M., Stehman, S. V., Woodcock, C. E., Wulder, M. A. (2014). Good practices for estimating area and assessing accuracy of land change. *Remote Sensing of Environment*, 148, 42–57.
 - **Usage**:
   ```bash
   python3 comparator/build_cci_benchmark_pack.py \
@@ -131,7 +210,7 @@ Builds report-ready ESA CCI HRLC benchmarking tables directly from the per-tile 
   # MOLCA + MOLCOPA mix as two strategies: --base_dirs <the MOLCA and MOLCOPA dirs> --map_name MOLCOPA \
   #     --strategies MOLCA MixOAMajor_3_067 --reference_strategy MixOAMajor_3_067
   ```
-- `--strategies` keeps only the listed strategies (default: all); `verify_cci_benchmark_pack.py` takes the same flag.
+- `--strategies` keeps only the listed strategies (default: all); `--comparison_set` reads `Comparison/<set>/` (default `benchmark_tiles`); `verify_cci_benchmark_pack.py` takes the same flags. The verification also recomputes the area estimates from the raw matrices (p_ij, OA / UA / PA / F1, area sums, OA pixel SE with Olofsson eq. 5, OA cluster SE).
 
 #### Pack Integrity Check: `verify_cci_benchmark_pack.py`
 Independent check of the pack against the raw `comparator.py` outputs. It does not use the pack builder's code; every number is recomputed from the raw files.
@@ -198,7 +277,7 @@ Runs the whole aggregation for one product, MOLCOPA (default) or MOLCA. Scans `H
 6. `plot_cci_benchmark.py` (MOLCOPA) or `plot_molca_cci_benchmark.py` (MOLCA) on the new pack;
 7. `plot_lc_metric_correlations.py`, once per scan directory.
 
-- **Configuration**: the product is the first argument; `PYTHON` (a python with pandas, default `python3`) `PROCESSING_ROOT` (default: `MOLCX_processing` on the CCI HRLC volume) and `LEGEND_CSV` (default: on the CCI HRLC volume) can be set in the environment; the Python scripts are found next to the shell script. Output goes to `$PROCESSING_ROOT/comparison_summary/<PRODUCT>/benchmark_tiles`.
+- **Configuration**: the product is the first argument; `PYTHON` (a python with pandas, default `python3`) `COMPARISON_SET` (default `benchmark_tiles`: reads `Comparison/<set>/`, writes `comparison_summary/<PRODUCT>/<set>`; `super_aggregate_results.py` and `plot_lc_metric_correlations.py` get `--comparison_set` so other sets are not mixed in), `PROCESSING_ROOT` (default: `MOLCX_processing` on the CCI HRLC volume) and `LEGEND_CSV` (default: on the CCI HRLC volume) can be set in the environment; the Python scripts are found next to the shell script. Output goes to `$PROCESSING_ROOT/comparison_summary/<PRODUCT>/benchmark_tiles`.
 - **Output location**: all cross-region results (steps 2–7) are written under `$OUTPUT_ROOT/super_aggregated_results/`, not into the source data directories:
   ```
   $OUTPUT_ROOT/super_aggregated_results/
@@ -241,10 +320,12 @@ Aggregates multiple regional Folium maps into a single, unified interactive dash
 
 #### 🌻 Batch Script: `batch_generate_maps.sh`
 Recursively generates maps for all detected regions, automatically detecting the Sentinel-2 year from folder names.
-- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard (`super_benchmark_dashboard.html`) in the root scan directory.
+- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard, by default `$PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/super_dashboard.html` (override with `OUTPUT_DASHBOARD`). Only the maps of `COMPARISON_SET` enter the dashboard (`super_aggregate_maps.py --comparison_set`).
+- **Configuration** (environment): `COMPARISON_SET` (sub-folder of `Comparison/`, default `benchmark_tiles`), `PRODUCTS` (default `MOLCOPA`, e.g. `"MOLCA MOLCOPA"`), `PROCESSING_ROOT` (default: the CCI HRLC volume), `OUTPUT_DASHBOARD`, `PYTHON` (default `python3`).
 - **Usage**:
   ```bash
   ./comparator/batch_generate_maps.sh
+  COMPARISON_SET=cci_ph2_cycle2 PRODUCTS="MOLCA MOLCOPA" ./comparator/batch_generate_maps.sh
   ```
 
 ---
@@ -262,10 +343,12 @@ Converts results to GeoPackage (`.gpkg`) format.
   ```
 
 #### 🌻 Batch Script: `batch_export_gpkg.sh`
-Automates the export process for all benchmarking regions in the repository.
+Automates the export process for every `<Region>_<Year>_UTM/Comparison/<COMPARISON_SET>` folder (output: `<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg`).
+- **Configuration** (environment): `COMPARISON_SET` (default `benchmark_tiles`), `PROCESSING_ROOT` (folder to scan, default: the CCI HRLC volume), `PYTHON` (default `python3`).
 - **Usage**:
   ```bash
   ./comparator/batch_export_gpkg.sh
+  COMPARISON_SET=cci_ph2_cycle2 ./comparator/batch_export_gpkg.sh
   ```
 
 ---
