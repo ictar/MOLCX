@@ -3,6 +3,7 @@
 #        PYTHON=/path/to/python ./batch_aggregate_all.sh MOLCA   (python with pandas; default: python3)
 #        PROCESSING_ROOT=/other/MOLCX_processing ./batch_aggregate_all.sh MOLCA   (default: the CCI HRLC volume)
 #        LEGEND_CSV=/path/to/MOLCA_legend.csv ./batch_aggregate_all.sh MOLCA   (default: on the CCI HRLC volume)
+#        REFERENCE_STRATEGY=MixOAMajor_3_067 ./batch_aggregate_all.sh MOLCOPA   (pack report strategy; default N / MOLCA)
 
 # Configuration
 # folder of this script (works from any working directory, also on CINECA)
@@ -14,10 +15,12 @@ COMPARISON_SET="${COMPARISON_SET:-benchmark_tiles}"
 PROCESSING_ROOT="${PROCESSING_ROOT:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing}"
 
 case "$PRODUCT" in
-    MOLCOPA) REFERENCE_STRATEGY="N" ;;      # strategy used as reference in the pack's Excel report
-    MOLCA)   REFERENCE_STRATEGY="MOLCA" ;;  # MOLCA has one comparison (compare_molca_esa_cci_ph2)
+    MOLCOPA) DEFAULT_REFERENCE="N" ;;      # strategy used as reference in the pack's Excel report
+    MOLCA)   DEFAULT_REFERENCE="MOLCA" ;;  # MOLCA has one comparison (compare_molca_esa_cci_ph2)
     *) echo ">> [ERROR] Unknown product '$PRODUCT' (expected MOLCOPA or MOLCA)."; exit 1 ;;
 esac
+# override when the reference strategy was not compared, e.g. REFERENCE_STRATEGY=MixOAMajor_3_067 for a Mix-only run
+REFERENCE_STRATEGY="${REFERENCE_STRATEGY:-$DEFAULT_REFERENCE}"
 
 BASE_SCAN_DIRS=(
     "$PROCESSING_ROOT/Historic_products_processing/$PRODUCT"

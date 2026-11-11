@@ -72,7 +72,7 @@ MAX_WORKERS = int(os.getenv("MOLCA_COMPARE_WORKERS", "1"))
 # --- Data Structure ---
 infos = {
     'Amazon': {
-        'tids': '24KUE 22KCB 18MYS 19LEL 20KPF 20KQF 20LRP 20MQB 20MRB 20NQG 20NQJ 21KWB 21LTJ 21LZE 21MWV 22LBK 22LGJ 22MCT 22MHB 22MHT 22NEG 23KPQ 23LNE 23LRF 23MKN 23MKS 23MLU 24MVV'.split(),
+        'tids': '24KUE 22KCB 18MYS 19LEL 20KPF 20KQF 20LRP 20MQB 20MRB 20NQG 20NQJ 21KWB 21LTJ 21LZE 21MWV 22LBK 22LGJ 22MCT 22MHB 22MHT 22NEG 23KPQ 23LNE 23LRF 23MKN 23MKS 23MLU 24MVV'.split(), # benchmark tiles for Amazonia
         'dir_info': {
             1990: {'cci': cci_dir("HRLC30", "A02_Amazonia", 1990), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1990_UTM"},
             1995: {'cci': cci_dir("HRLC30", "A02_Amazonia", 1995), 'molca': MOLCA_HISTORIC_BASE / "Amazon_Extension_1995_UTM"},
@@ -85,7 +85,7 @@ infos = {
         }
     },
     'Siberia': {
-        'tids': '42VXN 42WWD 42WXS 42WXU 42WXT 41WPR 45WVR 45WVS 44WPA 44VNN 44VNQ 43VCH 45XVB'.split(),
+        'tids': '42VXN 42WWD 42WXS 42WXU 42WXT 41WPR 45WVR 45WVS 44WPA 44VNN 44VNQ 43VCH 45XVB'.split(), # benchmark tiles for Siberia
         'dir_info': {
             2000: {'cci': cci_dir("HRLC30", "A03_Siberia", 2000), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2000_UTM"},
             2010: {'cci': cci_dir("HRLC30", "A03_Siberia", 2010), 'molca': MOLCA_HISTORIC_BASE / "Siberia_2010_UTM"},
@@ -95,7 +95,7 @@ infos = {
         }
     },
     'Africa': {
-        'tids': '35PRS 36NXP 36NYP 36NZL 36PTQ 36PVB 37PES 37PGN 37PHL'.split(),
+        'tids': '35PRS 36NXP 36NYP 36NZL 36PTQ 36PVB 37PES 37PGN 37PHL'.split(), # benchmark tiles for Africa
         'dir_info': {
             2000: {'cci': cci_dir("HRLC30", "A01_Africa", 2000), 'molca': MOLCA_HISTORIC_BASE / "Africa_2000_UTM"},
             2010: {'cci': cci_dir("HRLC30", "A01_Africa", 2010), 'molca': MOLCA_HISTORIC_BASE / "Africa_2010_UTM"},
@@ -107,14 +107,19 @@ infos = {
 }
 
 def cci_tile_ids(tids, cci_dir):
-    """Tiles of `tids` with a CCI HRLC raster anywhere below cci_dir (cycle 1: one folder per tile; cycle 2: tiles/<year>/...)."""
+    """Tiles of `tids` with a CCI HRLC raster anywhere below cci_dir.
+        cycle 1: one folder per tile
+        cycle 2: tiles/<year>/...).
+    """
     if not cci_dir.is_dir():
         return set()
     return {t for t in tids if any(f for f in cci_dir.rglob(cci_hrlc_file_pattern.format(tid=t)) if not f.name.startswith(('.', '_')))}
 
 
 def benchmark_tids(tids, cci_dir, molca_dir, aoi, year):
-    """Benchmark tiles that have both a CCI HRLC raster (at any depth below cci_dir) and a MOLCA raster; the others are logged."""
+    """Benchmark tiles that have both a CCI HRLC raster (at any depth below cci_dir) and a MOLCA raster.
+    The others are logged.
+    """
     cci_tids = cci_tile_ids(tids, cci_dir)
     molca_tids = {t for t in tids if (molca_dir / "Tiffs" / molca_file_pattern.format(tid=t)).exists()}
     cur_tids = sorted(set(tids) & cci_tids & molca_tids)
@@ -135,6 +140,7 @@ def raster_tile_ids(raster_dir, file_pattern):
 
 
 def run_one(working_dir, comparator_script, aoi, year, paths, tids):
+    """Run the comparison for one (aoi, year) pair."""
     cci_dir, molca_dir = paths['cci'], paths['molca']
     try:
         out_dir = molca_dir / "Comparison" / COMPARISON_SET / COMPARISON_DIR_NAME
