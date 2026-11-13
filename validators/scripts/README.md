@@ -43,6 +43,8 @@ Compares the MOLCA products (`Historic_products_processing/MOLCA`, `Static_produ
   python3 comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py [--skip-regions Amazon] [--skip-years 1990 1995]
   ```
 - **Paths** (both batch compare scripts): `CCI_DATA_DIR` (CCI products and `reclassify_rules/`), `MOLCA_DATA_DIR`, `MOLCX_PROCESSING_ROOT` (folder holding `Historic_` / `Static_` / `Cycle1_processing`; default `$MOLCA_DATA_DIR/MOLCX_processing`; on CINECA there is no `MOLCX_processing` level) and `LEGEND_CSV` (default `$MOLCA_DATA_DIR/MOLCA_legend.csv`). Defaults: the CCI HRLC volume.
+- **Resume after a timeout or `scancel`** (both scripts, via `comparator.py`): every tile starts by deleting its old outputs and ends by writing an empty `<TID>.done` next to them, so a tile cut half-way has no marker. On the next run the tiles with a marker are skipped and the others are redone from scratch; `--overwrite` recomputes every tile. Results written before this mechanism have no marker and are recomputed once.
+- **Ignored vs failed tiles**: `ignored_tids.txt` lists the tiles not compared because an input is missing or ambiguous (with the reason, e.g. `no CCI raster`); `failed_tids.txt` lists the tiles that had both inputs but raised an error (with the error; traceback in the log). A failed tile no longer stops the other tiles; `comparator.py` exits with code 1 only when a tile failed. Both files describe the last run and are logged by the batch scripts as `N tiles ignored (missing inputs)` / `M tiles failed (errors)`. `comparator.py --skip_done` gives the same resume behaviour when it is run directly.
 - **Comparison set and tiles** (both scripts): outputs go to `<Region>_<Year>_UTM/Comparison/$COMPARISON_SET/` (env var, default `benchmark_tiles`; use another name, e.g. `cci_ph2_cycle2`, for comparisons that are not the benchmarking, so the two never mix). `--all-tiles` compares every tile that has both a MOLCA / MOLCOPA raster (found by file name in `Tiffs/`) and a CCI raster, instead of the benchmark tile list.
 - **CCI product version** (both scripts): `CCI_PRODUCTS_DIR` (default `$CCI_DATA_DIR/products_ph2_cycle1_v1`), `CCI_DIR_TEMPLATE` (folder of one region/year, placeholders `{products}` `{res}` `{area}` `{year}`; default `{products}/{res}/{area}/{year}`; cycle 2 static: `{products}/{area}/static/v2.1/geotiff/{res}/tiles/{year}`) and `CCI_RECLASS_RULE` (default `$CCI_DATA_DIR/reclassify_rules/CCI_phase2_to_molca.csv`). A tile is compared when a CCI raster of it is found at any depth below that folder.
 
@@ -56,16 +58,21 @@ Same comparison for the MOLCOPA strategies; one output folder per strategy, `com
 
 #### 🌻 CINECA job: `benchmark_cci_molca_mix.slurm`
 Compares CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo, on every tile with both rasters (`TILES=all`, default; `TILES=benchmark` for the benchmark tiles), in the comparison set `COMPARISON_SET` (default `cci_ph2_cycle2`, not `benchmark_tiles`). Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all four):
-1. `compare`: the two batch compare scripts above (MOLCOPA with `--strategies $MOLCOPA_STRATEGY`);
+1. `compare`: the two batch compare scripts above, one after the other (MOLCOPA with `--strategies $MOLCOPA_STRATEGY`). `compare_molca` / `compare_molcopa` run only one of them, so the two can be submitted as separate jobs that run at the same time (each with its own resources and time limit; after a timeout only the failed one is resubmitted);
 2. `molca`: `batch_aggregate_all.sh MOLCA` (multi-year MOLCA figures in `comparison_summary/MOLCA/$COMPARISON_SET/`);
 3. `molcopa`: `REFERENCE_STRATEGY=$MOLCOPA_STRATEGY batch_aggregate_all.sh MOLCOPA` (per region/year `aggregated_results/`, summaries, strategy ranking, Mix-only pack and figures in `comparison_summary/MOLCOPA/$COMPARISON_SET/`);
 4. `combined`: one pack with **MOLCA and Mix as two strategies** (`build_cci_benchmark_pack.py --strategies MOLCA MixOAMajor_3_067 --map_name MOLCOPA`), then `verify_cci_benchmark_pack.py` and `plot_cci_benchmark.py`, in `comparison_summary/MOLCA_vs_MixOAMajor_3_067/$COMPARISON_SET/cci_benchmark_pack/`. Columns and figure labels say "MOLCOPA" for the reference map; the strategy axis shows `MOLCA` and `MixOAMajor (0.67)`. In years without MOLCOPA only MOLCA is shown.
-- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `COMPARISON_SET`, `TILES`, `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
+- **Resume**: after a timeout or `scancel`, resubmit the same job; finished tiles (`<TID>.done`) are skipped. `OVERWRITE=1` recomputes every tile. Before `molca` / `molcopa` / `combined`, the job stops and lists the tiles of `COMPARISON_SET` that have outputs but no `<TID>.done` (partial results); `CHECK_COMPLETE=0` skips this check.
+- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `OVERWRITE`, `CHECK_COMPLETE`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `COMPARISON_SET`, `TILES`, `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
 - **Usage** (from `validators/scripts/`):
   ```bash
   sbatch comparator/benchmark_cci_molca_mix.slurm                                          # Siberia 2019
   sbatch --export=ALL,SKIP_REGIONS=,SKIP_YEARS= comparator/benchmark_cci_molca_mix.slurm   # all regions and years
   sbatch --export=ALL,STEPS="combined" comparator/benchmark_cci_molca_mix.slurm  # only rebuild the pack and figures
+  # the two compares as two jobs at the same time, then the aggregation once both succeeded
+  J1=$(sbatch --parsable --export=ALL,STEPS=compare_molca comparator/benchmark_cci_molca_mix.slurm)
+  J2=$(sbatch --parsable --export=ALL,STEPS=compare_molcopa comparator/benchmark_cci_molca_mix.slurm)
+  sbatch --dependency=afterok:$J1:$J2 --export=ALL,STEPS="molca molcopa combined" comparator/benchmark_cci_molca_mix.slurm
   ```
 
 ---

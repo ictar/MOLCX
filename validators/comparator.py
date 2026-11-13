@@ -1,4 +1,5 @@
 import os,sys
+import traceback
 sys.path.append(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
 import glob
@@ -579,26 +580,56 @@ def compare_molca_EDs(tids, ph2_raster_dir: Path, gpkg_path, gpkg_layer, ground_
             gpkg_layer, ground_truth_col_name, output_csv)
 
 # compare MOLCA and ESA CCI LC map, the convention of cci's name is unknown yet, but maybe we can try on the Phase 1
-def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif", cci_file_pattern="*{tid}*.tif", molca_name="MOLCA"):
-    
-    ignore_tids = []
+DONE_SUFFIX = ".done"  # <out_dir>/<TID>.done: written last, once every output of the tile is complete
+
+
+def tile_done_marker(output_dir: Path, tid) -> Path:
+    """Marker of a fully compared tile (see compare_molca_esa_cci)."""
+    return Path(output_dir) / f"{tid}{DONE_SUFFIX}"
+
+
+def clear_tile_outputs(output_dir: Path, tid):
+    """Removes every output of one tile (all have the TID in their name, incl. the done marker)."""
+    for f in Path(output_dir).glob(f"*{tid}*"):
+        if f.is_file():
+            f.unlink()
+
+
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif", cci_file_pattern="*{tid}*.tif", molca_name="MOLCA", skip_done=False):
+    """
+    Compares MOLCA with ESA CCI HRLC tile by tile. Resumable:
+      - every tile starts by deleting its old outputs and ends by writing <output_dir>/<TID>.done, so a tile
+        killed half-way has no marker and is redone completely on the next run;
+      - skip_done=True skips the tiles that already have the marker.
+    A tile is 'ignored' when an input is missing or ambiguous (ignored_tids.txt, with the reason) and 'failed'
+    when it had both inputs but raised an error (failed_tids.txt, with the error; the other tiles go on).
+    Returns (ignored, failed): lists of (tid, reason).
+    """
+    output_dir = Path(output_dir)
+    os.makedirs(output_dir, exist_ok=True)
+    ignored, failed, skipped, compared = [], [], [], []
     for tid in tids:
+        if skip_done and tile_done_marker(output_dir, tid).exists():
+            skipped.append(tid)
+            continue
         # find the rasters
         cci_files = search_files_by_pattern(esa_cci_raster_dir, cci_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
         molca_files = search_files_by_pattern(ph2_raster_dir, molca_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
-        if len(cci_files) == 0 or len(cci_files) > 1:
+        if len(cci_files) != 1:
             print(f"[{tid}] There should be one and only one cci hrlc file, but we get {len(cci_files)} ({cci_files}).")
-            ignore_tids.append(tid)
+            ignored.append((tid, "no CCI raster" if not cci_files else f"{len(cci_files)} CCI rasters"))
             continue
-        else: cci_file = cci_files[0]
-        if len(molca_files) == 0 or len(molca_files) > 1:
+        cci_file = cci_files[0]
+        if len(molca_files) != 1:
             print(f"[{tid}] There should be one and only one molca file, but we get {len(molca_files)} ({molca_files}).")
-            ignore_tids.append(tid)
-            continue 
-        else: molca_file = molca_files[0]
+            ignored.append((tid, f"no {molca_name} raster" if not molca_files else f"{len(molca_files)} {molca_name} rasters"))
+            continue
+        molca_file = molca_files[0]
 
         tmp_reclassed_cci_path = None
         try:
+            # start clean: a tile redone after an interruption never mixes old and new files
+            clear_tile_outputs(output_dir, tid)
             # since the legend of ESA CCI HRLC is different with MOLCA, we need to reclassified it firstly and then do the comparison based on this reclassified file.
             tmp_reclassed_cci_path = reclassify_raster_to_temp(input_path=cci_file, mapping_dict=reclass_rules, default_nodata=cci_nodata, unmapped_behavior='nodata')
             if gpkg_path and gpkg_layer and ground_truth_col_name:
@@ -611,20 +642,34 @@ def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, 
             # IMPORTANT Note that the first raster in the list is the reference for alignment, so we need to decide which one to put first based on whether we want to see how MOLCA differs from ESA CCI or the opposite.
             # By now, we use molca as reference.
             compare_rasters_directly([((molca_file, f'{molca_name}_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
+            # every output of the tile is written: mark it as done (last action of the tile)
+            tile_done_marker(output_dir, tid).touch()
+            compared.append(tid)
+        except Exception as e:
+            print(f"[{tid}] FAILED: {type(e).__name__}: {e}")
+            traceback.print_exc()
+            failed.append((tid, f"{type(e).__name__}: {e}".replace("\n", " ")))
         finally:
             # clear temp files
             if tmp_reclassed_cci_path and os.path.exists(tmp_reclassed_cci_path):
                 os.remove(tmp_reclassed_cci_path)
                 print(f"Cleaned up temporary file: {tmp_reclassed_cci_path}")
 
-    os.makedirs(output_dir, exist_ok=True)  
-    # save ignored tids info
+    # tiles of this run that were not compared, kept apart: missing inputs vs errors
     with open(output_dir / "ignored_tids.txt", 'w') as f:
-        f.write(f"{len(ignore_tids)} tids are ignored due to missing or multiple files.\n")
+        f.write(f"{len(ignored)} tids are ignored due to missing or multiple input files.\n")
         f.write("Ignored tids:\n")
-        for tid in ignore_tids:
-            f.write(f"{tid}\n")
-    print(f"{len(tids)-len(ignore_tids)} tids are compared. {len(ignore_tids)} tids ({ignore_tids}) are ignored.")
+        for tid, reason in ignored:
+            f.write(f"{tid}\t{reason}\n")
+    with open(output_dir / "failed_tids.txt", 'w') as f:
+        f.write(f"{len(failed)} tids failed with an error (inputs present; see the log for the traceback).\n")
+        f.write("Failed tids:\n")
+        for tid, reason in failed:
+            f.write(f"{tid}\t{reason}\n")
+    print(f"{len(compared)} tids are compared, {len(skipped)} skipped (already done), "
+          f"{len(ignored)} ignored (missing inputs: {[t for t, _ in ignored]}), "
+          f"{len(failed)} failed (errors: {[t for t, _ in failed]}).")
+    return ignored, failed
 
 if __name__ == '__main__':
     #gpkg_path = r"D:\CCI_HRLC\Phase2\Processing_and_data_descriptions\Validation\africa_static_area_2019_photointerpreted_UniGE_with_molca_ph1.gpkg"
@@ -665,6 +710,8 @@ if __name__ == '__main__':
     parser.add_argument("--molca_ph2_raster_dir", type=Path, help="Directory containing Phase 2 MOLCA raster files (named like MOLCA_{tid}_F.tif)")
     parser.add_argument("--molca_ph2_raster_file_pattern", type=str, default="MOLCA_{tid}_F.tif", help="File pattern for the molca ph2 raster files, which should contain `{tid}` as a placeholder for tile id. Default is `MOLCA_{tid}_F.tif`.")
     parser.add_argument("--molca_name", type=str, help="Name of the molca raster")
+    parser.add_argument("--skip_done", action="store_true",
+                        help="--compare_molca_esa_cci: skip the tiles that already have <out>/<TID>.done (resume after an interruption).")
 
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
@@ -726,7 +773,7 @@ if __name__ == '__main__':
         else:
             print("The reclassified rules are ", compared_raster_reclass_rules)
             
-        compare_molca_esa_cci(
+        _, failed_tiles = compare_molca_esa_cci(
             tids=tids, 
             ph2_raster_dir=args.molca_ph2_raster_dir, 
             esa_cci_raster_dir=args.compared_raster_dir,
@@ -739,5 +786,8 @@ if __name__ == '__main__':
             output_dir=args.out,
             cci_file_pattern=args.compared_raster_file_pattern,
             molca_file_pattern=args.molca_ph2_raster_file_pattern,
-            molca_name=args.molca_name or "MOLCA"
+            molca_name=args.molca_name or "MOLCA",
+            skip_done=args.skip_done,
         )
+        if failed_tiles:  # errors, not missing inputs: report them to the caller
+            sys.exit(1)

@@ -7,15 +7,16 @@
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=8
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 
 # Compare ESA CCI HRLC ph2 with MOLCA (= MOLCOPA N) and the MOLCOPA mix map (MixOAMajor_3_067), on every tile
 # that has both a CCI and a MOLCA / MOLCOPA raster (TILES=all) or on the benchmark tiles only (TILES=benchmark).
 # Outputs go to the comparison set $COMPARISON_SET (default cci_ph2_cycle2), never to benchmark_tiles unless TILES=benchmark:
-#   compare   comparator.py per tile: MOLCA and MOLCOPA $MOLCOPA_STRATEGY, next to the products
-#             in <Region>_<Year>_UTM/Comparison/$COMPARISON_SET/
+#   compare_molca    comparator.py per tile: MOLCA vs CCI HRLC, next to the products
+#   compare_molcopa  comparator.py per tile: MOLCOPA $MOLCOPA_STRATEGY vs CCI HRLC, next to the products
+#                    (both in <Region>_<Year>_UTM/Comparison/$COMPARISON_SET/; "compare" = both, one after the other)
 #   molca     batch_aggregate_all.sh MOLCA -> $DATA_ROOT/comparison_summary/MOLCA/$COMPARISON_SET/
 #   molcopa   batch_aggregate_all.sh MOLCOPA (reference strategy $MOLCOPA_STRATEGY)
 #             -> $DATA_ROOT/comparison_summary/MOLCOPA/$COMPARISON_SET/
@@ -28,9 +29,16 @@
 # Options (sbatch --export=ALL,NAME=value,... comparator/benchmark_cci_molca_mix.slurm):
 #   SKIP_YEARS="1990 1995"     years to skip (default: every year except 2019; empty = none)
 #   SKIP_REGIONS="Amazon"      regions to skip: Amazon Siberia Africa (default: "Amazon Africa"; empty = none)
-#   STEPS="combined"           steps to run (default: "compare molca molcopa combined")
+#   STEPS="combined"           steps to run (default: "compare molca molcopa combined"); compare_molca and
+#                              compare_molcopa run one compare only, so the two can be separate jobs at the same time
 #   COMPARISON_SET=...         output sub-folder of Comparison/ and comparison_summary/ (default cci_ph2_cycle2)
 #   TILES=benchmark            compare the benchmark tiles only (default: all tiles with both rasters)
+#   OVERWRITE=1                recompute every tile (default: resume, the tiles with <TID>.done are skipped)
+#   CHECK_COMPLETE=0           aggregate without checking that every compared tile has its <TID>.done
+#
+# Resume: comparator.py writes <TID>.done next to the outputs once a tile is complete. After a timeout or scancel,
+# resubmit the same job: finished tiles are skipped, a tile cut half-way is redone from scratch. Before the
+# aggregation steps, the job stops if a tile in $COMPARISON_SET has outputs but no <TID>.done (partial results).
 #   WORKERS=4                  parallel comparator.py runs (default 4)
 #   MOLCOPA_STRATEGY=...       MOLCOPA map compared together with MOLCA (default MixOAMajor_3_067)
 #   CCI_PRODUCTS_DIR=...       CCI HRLC product folder (default: $DATA_ROOT/CCI_products/products_ph2_cycle2_v1)
@@ -40,6 +48,10 @@
 # Examples:
 #   sbatch comparator/benchmark_cci_molca_mix.slurm                       # Siberia 2019
 #   sbatch --export=ALL,SKIP_REGIONS=,SKIP_YEARS= comparator/benchmark_cci_molca_mix.slurm   # all regions and years
+#   # the two compares as two jobs at the same time, then the aggregation once both succeeded:
+#   J1=$(sbatch --parsable --export=ALL,STEPS=compare_molca comparator/benchmark_cci_molca_mix.slurm)
+#   J2=$(sbatch --parsable --export=ALL,STEPS=compare_molcopa comparator/benchmark_cci_molca_mix.slurm)
+#   sbatch --dependency=afterok:$J1:$J2 --export=ALL,STEPS="molca molcopa combined" comparator/benchmark_cci_molca_mix.slurm
 
 # activate conda environment (rasterio, pandas, matplotlib, openpyxl)
 CONDA_PATH=$(conda info --base)
@@ -56,7 +68,7 @@ export CCI_DIR_TEMPLATE=${CCI_DIR_TEMPLATE:-'{products}/{area}/static/v2.1/geoti
 export CCI_RECLASS_RULE=${CCI_RECLASS_RULE:-$CCI_DATA_DIR/reclassify_rules/CCI_phase2_to_molca.csv}
 export MOLCA_DATA_DIR=$DATA_ROOT
 export MOLCX_PROCESSING_ROOT=$DATA_ROOT
-export LEGEND_CSV=$MOLCX_SCRIPT_HOME/config/MOLCA_legend.csv
+export LEGEND_CSV=$MOLCX_SCRIPT_HOME/config/MOLCA_legend_color.csv
 
 # ${VAR-default}: the default only when unset, so an empty value (SKIP_YEARS=) means "skip nothing"
 SKIP_YEARS=${SKIP_YEARS-"1990 1995 2000 2005 2010 2015 2024"}
@@ -68,6 +80,9 @@ export COMPARISON_SET=${COMPARISON_SET:-cci_ph2_cycle2}  # read by the compare s
 TILES=${TILES:-all}
 TILE_FLAG=""
 [ "$TILES" = "all" ] && TILE_FLAG="--all-tiles"
+OVERWRITE=${OVERWRITE:-0}
+[ "$OVERWRITE" = "1" ] && TILE_FLAG="$TILE_FLAG --overwrite"
+CHECK_COMPLETE=${CHECK_COMPLETE:-1}
 export MOLCA_COMPARE_WORKERS=$WORKERS
 export MOLCOPA_COMPARE_WORKERS=$WORKERS
 
@@ -81,6 +96,9 @@ BASE_DIRS=(
 PACK_DIR=$DATA_ROOT/comparison_summary/MOLCA_vs_${MOLCOPA_STRATEGY}/${COMPARISON_SET}/cci_benchmark_pack
 
 has_step() { [[ " $STEPS " == *" $1 "* ]]; }
+# "compare" = compare_molca + compare_molcopa
+run_compare_molca()   { has_step compare || has_step compare_molca; }
+run_compare_molcopa() { has_step compare || has_step compare_molcopa; }
 
 python --version
 # print the environment variables that are used by the scripts, for logging
@@ -98,28 +116,55 @@ done
 for p in "${BASE_DIRS[@]}"; do
     if [ -e "$p" ]; then echo "[OK]      $p"; else echo "[ABSENT]  $p (no products there, skipped)"; fi
 done
-if [ $missing -ne 0 ] && has_step compare; then
+if [ $missing -ne 0 ] && { run_compare_molca || run_compare_molcopa; }; then
     echo ">> [ERROR] missing inputs, see above."
     exit 1
+fi
+if ! head -1 "$LEGEND_CSV" | tr -d '\r' | tr ',' '\n' | grep -qx "Color"; then
+    echo ">> [ERROR] $LEGEND_CSV has no 'Color' column (needed by comparator.py); use config/MOLCA_legend_color.csv"; exit 1
 fi
 
 cd "$MOLCX_SCRIPT_HOME/validators/scripts"
 
 # Run the steps
-# -> compare step: comparator.py per tile, MOLCA and MOLCOPA $MOLCOPA_STRATEGY, next to the products
-if has_step compare; then
+# -> compare steps: comparator.py per tile, next to the products
+#    $SKIP_REGIONS / $SKIP_YEARS unquoted on purpose: empty -> the flag without values (= skip nothing)
+if run_compare_molca; then
     echo ""
-    echo ">> [compare] MOLCA vs CCI HRLC at " `date`
-    # $SKIP_REGIONS / $SKIP_YEARS unquoted on purpose: empty -> the flag without values (= skip nothing)
+    echo ">> [compare_molca] MOLCA vs CCI HRLC at " `date`
     python -u comparator/batch_compare_molca_ph2_esa_cci_benchmarking.py \
         --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS $TILE_FLAG
     echo ""
-    echo ">> [compare] MOLCOPA $MOLCOPA_STRATEGY vs CCI HRLC at "  `date`
+    echo ">> [compare_molca] finished at " `date`
+fi
+if run_compare_molcopa; then
+    echo ""
+    echo ">> [compare_molcopa] MOLCOPA $MOLCOPA_STRATEGY vs CCI HRLC at "  `date`
     python -u comparator/batch_compare_molcopa_ph2_esa_cci_benchmarking.py \
         --skip-regions $SKIP_REGIONS --skip-years $SKIP_YEARS --strategies "$MOLCOPA_STRATEGY" $TILE_FLAG
-
     echo ""
-    echo ">> [compare] finished at " `date`
+    echo ">> [compare_molcopa] finished at " `date`
+fi
+
+# -> before any aggregation: no partial tile in $COMPARISON_SET (outputs without <TID>.done, e.g. after a timeout)
+incomplete_tiles() {
+    for base in "${BASE_DIRS[@]}"; do
+        [ -d "$base" ] && find "$base" -type f -name "*.csv" -path "*_UTM/Comparison/$COMPARISON_SET/compare_*/*"
+    done | while read -r f; do
+        tid=$(basename "$f" | grep -oE '_[0-9]{2}[A-Z]{3}_' | head -1 | tr -d _)
+        [ -n "$tid" ] && [ ! -e "$(dirname "$f")/$tid.done" ] && echo "$(dirname "$f")  $tid"
+    done | sort -u
+}
+if [ "$CHECK_COMPLETE" = "1" ] && { has_step molca || has_step molcopa || has_step combined; }; then
+    partial=$(incomplete_tiles)
+    if [ -n "$partial" ]; then
+        echo ""
+        echo ">> [ERROR] tiles with outputs but no <TID>.done in '$COMPARISON_SET' (interrupted or failed); resubmit the"
+        echo "   compare step(s) to finish them, or set CHECK_COMPLETE=0 to aggregate anyway:"
+        echo "$partial" | sed 's/^/     /'
+        exit 1
+    fi
+    echo ">> [check] every compared tile in '$COMPARISON_SET' is complete"
 fi
 
 # -> molca step: batch_aggregate_all.sh MOLCA -> $DATA_ROOT/comparison_summary/MOLCA/$COMPARISON_SET/

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # Use timestamped filenames to avoid overwriting previous runs
 log_dir = Path(__file__).resolve().parent / "logs"
 log_dir.mkdir(exist_ok=True) # Automatically create the log directory
-log_filename = f"batch_compare_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+log_filename = f"batch_compare_molcopa_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 log_path = log_dir / log_filename
 logging.basicConfig(
     level=logging.INFO,
@@ -128,12 +128,46 @@ def raster_tile_ids(raster_dir, file_pattern):
     return {m.group(1) for f in raster_dir.glob(file_pattern.format(tid="*")) if (m := regex.match(f.name))}
 
 
+# Resume: comparator.py writes <out_dir>/<TID>.done as the last action of a fully compared tile. Tiles with the
+# marker are skipped, unless --overwrite (every tile is recomputed).
+OVERWRITE = False
+
+
+def done_tile_ids(out_dir, tids):
+    """Tiles of tids already fully compared in out_dir (they have the <TID>.done marker)."""
+    return [t for t in tids if (Path(out_dir) / f"{t}.done").exists()]
+
+
+def log_tile_report(out_dir, prefix):
+    """Logs the tiles comparator.py did not compare in its last run, kept apart: missing inputs vs errors."""
+    for name, kind, log in (("ignored_tids.txt", "ignored (missing inputs)", logger.warning),
+                            ("failed_tids.txt", "failed (errors)", logger.error)):
+        f = Path(out_dir) / name
+        rows = [l for l in f.read_text().splitlines()[2:] if l.strip()] if f.exists() else []
+        if rows:
+            log(f"{prefix} {len(rows)} tiles {kind}: " + "; ".join(r.replace(chr(9), ': ') for r in rows))
+
+
+def split_done(out_dir, tids, prefix):
+    """(tiles to compare, number already done); logs the split."""
+    done = [] if OVERWRITE else done_tile_ids(out_dir, tids)
+    todo = [t for t in tids if t not in done]
+    logger.info(f"{prefix} {len(done)} tiles already done, {len(todo)} to compare"
+                + (" (--overwrite: all recomputed)" if OVERWRITE else ""))
+    return todo, len(done)
+
+
 def run_one_variant(working_dir, comparator_script, aoi, year, cci_dir, molca_dir, cur_tids, molcx_file_pattern):
     logger.info(f"  --> [{aoi} {year}] Using MOLCX file pattern: {molcx_file_pattern}")
 
     try:
         molcx_label_type = molcx_file_pattern.split("_label_")[-1].replace(".tif", "")
         out_dir = molca_dir / "Comparison" / COMPARISON_SET / f"compare_molcx_{molcx_label_type}_esa_cci_ph2"
+        prefix = f"  --> [{aoi} {year} {molcx_label_type}]"
+        cur_tids, n_done = split_done(out_dir, list(cur_tids), prefix)
+        if not cur_tids:
+            logger.info(f"{prefix} all {n_done} tiles already compared, nothing to do")
+            return
 
         # Construct command
         cmd = [
@@ -154,8 +188,11 @@ def run_one_variant(working_dir, comparator_script, aoi, year, cci_dir, molca_di
 
         # Run subprocess. stdout stays inherited so progress prints are visible live;
         # stderr is captured so a failure's traceback can be logged below.
-        sp.run(cmd, check=True, cwd=working_dir, stderr=sp.PIPE, text=True)
-        logger.info(f"  --> [{aoi} {year}] Successfully completed variant {molcx_label_type}")
+        try:
+            sp.run(cmd, check=True, cwd=working_dir, stderr=sp.PIPE, text=True)
+            logger.info(f"{prefix} Successfully completed variant {molcx_label_type}")
+        finally:
+            log_tile_report(out_dir, prefix)
 
     except sp.CalledProcessError as e:
         logger.error(f"  --> [{aoi} {year}] Subprocess failed for variant {molcx_file_pattern} with return code {e.returncode} and error message: {e.stderr}")
@@ -223,6 +260,8 @@ if __name__ == "__main__":
         "--skip-years", nargs="*", type=int, default=DEFAULT_SKIP_YEARS, metavar="YEAR",
         help=f"Years to skip; pass the flag with no value to run every year. Default: {DEFAULT_SKIP_YEARS}"
     )
+    parser.add_argument("--overwrite", action="store_true",
+                        help="Recompute every tile; by default the tiles with <TID>.done in the output folder are skipped (resume).")
     parser.add_argument(
         "--all-tiles", action="store_true",
         help="Compare every tile with both a MOLCOPA and a CCI raster, not only the benchmark tiles."
@@ -237,4 +276,5 @@ if __name__ == "__main__":
     if unknown_regions:
         logger.warning(f"--skip-regions contains unknown region(s) {sorted(unknown_regions)}; known regions are {list(infos.keys())}")
 
+    OVERWRITE = args.overwrite
     main(skip_regions=args.skip_regions, skip_years=args.skip_years, strategies=args.strategies, all_tiles=args.all_tiles)
