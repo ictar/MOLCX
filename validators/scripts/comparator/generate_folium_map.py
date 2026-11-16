@@ -36,6 +36,8 @@ import pandas as pd
 from folium import LayerControl
 from matplotlib import cm, colors
 
+from tile_metric_style import short_comp_name  # noqa: E402
+
 # Suppress repetitive warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="mgrs")
 warnings.filterwarnings("ignore", category=matplotlib.MatplotlibDeprecationWarning)
@@ -159,22 +161,6 @@ def make_popup_chart(classes, comp_labels, per_comp_metrics) -> str:
     fig.savefig(buf, format="png")
     plt.close(fig)
     return base64.b64encode(buf.getvalue()).decode("utf-8")
-
-
-def short_comp_name(comp_name: str) -> str:
-    """compare_molcx_MixOAMajor_3_067_esa_cci_ph2 -> MixOAMajor_3_067, compare_molca_esa_cci_ph2 -> MOLCA."""
-    name = comp_name.replace("compare_", "", 1)
-    name = re.sub(r'_esa_cci_ph\d+$', '', name)
-    if name.startswith("molcx_"):
-        name = name[len("molcx_"):]
-    if name == "molca":
-        return "MOLCA"
-    match = re.match(r'^(Majority|MixOAMajor)_\d+_(\d+)$', name)  # e.g. MixOAMajor_3_067 -> Mix 0.67
-    if match:
-        digits = match.group(2)
-        threshold = float(f"{digits[0]}.{digits[1:]}") if len(digits) > 1 else float(digits)
-        return f"{'Mix' if match.group(1) == 'MixOAMajor' else 'Maj'} {threshold:g}"
-    return name
 
 
 def _cell(value, bold=False, pad="1px 3px"):

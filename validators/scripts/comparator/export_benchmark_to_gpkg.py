@@ -46,6 +46,8 @@ from shapely.geometry import Polygon, box, shape
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from area_estimation import stratified_estimates  # noqa: E402
 from build_cci_benchmark_pack import pixel_size_m, tile_coverage  # noqa: E402
+from tile_metric_style import (METRIC_LABELS, difference_style, metric_style, order_comparisons,  # noqa: E402
+                               short_comp_name, write_layer_styles)
 
 # Suppress mgrs warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="mgrs")
@@ -249,14 +251,68 @@ def wide_layer(gdf):
     return gpd.GeoDataFrame(wide, geometry='geometry', crs="EPSG:4326")
 
 
-def write_gpkg(output_path: Path, layers: dict):
-    """Writes every layer into a new file next to the output, then replaces the output (no stale layers)."""
+STYLE_METRICS = ["Overall_Accuracy", "Kappa", "MCC", "OA_area"]
+
+
+def qgis_styles(layers):
+    """Named QGIS styles per layer (stored in the GPKG; QGIS: Layer Properties > Style, or right click > Styles).
+    all_results:             <metric> . <map> for OA / Kappa / MCC / OA (area); only that map's rows are drawn
+    results_comparison_wide: OA . <map>, and dOA <map> - MOLCA (the reference) for every other map
+    class_results:           F1 <class> . <map>, classes by reference area
+    Default: OA of the reference map (MOLCA when present), the first difference, F1 of the largest class."""
+    styles = []
+    gdf = layers["all_results"]
+    comps = order_comparisons(gdf['Comparison'].unique())
+    ref = comps[0]
+    for metric in [m for m in STYLE_METRICS if m in gdf.columns]:
+        for comp in comps:
+            styles.append({"layer": "all_results", "name": f"{METRIC_LABELS[metric]} · {short_comp_name(comp)}",
+                           "qml": metric_style(metric, {"Comparison": comp}),
+                           "default": metric == "Overall_Accuracy" and comp == ref,
+                           "description": f"{metric} of {comp}, per tile"})
+
+    wide = layers["results_comparison_wide"]
+    wide_styles = []
+    for comp in comps[1:]:
+        a, b = f"Overall_Accuracy_{comp}", f"Overall_Accuracy_{ref}"
+        if a in wide.columns and b in wide.columns:
+            wide_styles.append({"layer": "results_comparison_wide",
+                                "name": f"ΔOA {short_comp_name(comp)} − {short_comp_name(ref)}",
+                                "qml": difference_style(a, b),
+                                "description": f"{a} - {b}: > 0 = {short_comp_name(comp)} agrees more with CCI"})
+    for comp in comps:
+        col = f"Overall_Accuracy_{comp}"
+        if col in wide.columns:
+            wide_styles.append({"layer": "results_comparison_wide", "name": f"OA · {short_comp_name(comp)}",
+                                "qml": metric_style(col), "description": f"{col}, per tile"})
+    if wide_styles:
+        wide_styles[0]["default"] = True
+    styles += wide_styles
+
+    if "class_results" in layers:
+        cls = layers["class_results"]
+        order = cls.groupby('Class')['Reference_Pixels'].sum().sort_values(ascending=False).index
+        first = True
+        for comp in comps:
+            for c in order:
+                styles.append({"layer": "class_results", "name": f"F1 {c} · {short_comp_name(comp)}",
+                               "qml": metric_style("F1", {"Comparison": comp, "Class": c}),
+                               "default": first, "description": f"F1 of class {c}, {comp}, per tile"})
+                first = False
+    return styles
+
+
+def write_gpkg(output_path: Path, layers: dict, styles=None):
+    """Writes every layer (and the QGIS styles) into a new file next to the output, then replaces the output
+    (no stale layers or styles of an older run)."""
     tmp = output_path.with_name(output_path.stem + ".tmp.gpkg")
     if tmp.exists():
         tmp.unlink()
     try:
         for name, layer in layers.items():
             layer.to_file(tmp, driver="GPKG", layer=name)
+        if styles:
+            write_layer_styles(tmp, styles)
         os.replace(tmp, output_path)
     finally:
         if tmp.exists():
@@ -318,15 +374,18 @@ def main():
         print(f"[ERROR] Could not build the layers ({type(e).__name__}: {e}); {output_path} not written")
         sys.exit(1)
 
-    # 3. Save
+    # 3. Save (with the QGIS styles)
     print(f"Saving to: {output_path}")
     try:
-        write_gpkg(output_path, layers)
+        styles = qgis_styles(layers)
+        write_gpkg(output_path, layers, styles)
     except Exception as e:
         print(f"[ERROR] Could not write {output_path}: {type(e).__name__}: {e}")
         sys.exit(1)
     for name, layer in layers.items():
-        print(f"  layer {name}: {len(layer)} features")
+        named = [s['name'] for s in styles if s['layer'] == name]
+        default = next((s['name'] for s in styles if s['layer'] == name and s.get('default')), None)
+        print(f"  layer {name}: {len(layer)} features, {len(named)} QGIS styles (default: {default})")
 
     # Comparisons list for a QGIS Atlas coverage (non-spatial table)
     pd.DataFrame({"Comparison": sorted(gdf['Comparison'].unique())}).to_csv(

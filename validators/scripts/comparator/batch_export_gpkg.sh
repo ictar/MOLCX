@@ -5,6 +5,10 @@
 #   PROCESSING_ROOT=/other/MOLCX_processing ./batch_export_gpkg.sh   (default: the CCI HRLC volume)
 #   COMBINED_GPKG=/path/to/all.gpkg ./batch_export_gpkg.sh      every folder found in one file
 #     (default: $PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/benchmark_results.gpkg; "none" = skip)
+#   TILE_MAP_METRICS="Overall_Accuracy Kappa" ./batch_export_gpkg.sh   static tile maps of the combined file
+#     (plot_tile_metric_map.py -> <combined GPKG folder>/tile_maps/; default "Overall_Accuracy Kappa"; "none" = skip)
+#   TILE_MAP_CRS=EPSG:4326 ./batch_export_gpkg.sh   CRS of the tile maps (default: equal-area centred on the tiles,
+#     true shapes; EPSG:4326 = as the layers look in QGIS without a projected project CRS)
 #   PYTHON=/path/to/python ./batch_export_gpkg.sh             (default: python3)
 # Writes <Region>_<Year>_UTM/Comparison/<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg per folder,
 # and the combined file with Product / Region / Year columns (wide layer: one row per tile, one column per
@@ -18,6 +22,8 @@ PYTHON="${PYTHON:-python3}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON_SCRIPT="$SCRIPT_DIR/export_benchmark_to_gpkg.py"
 PRODUCT_NAME="${PRODUCTS// /_}"
+TILE_MAP_METRICS="${TILE_MAP_METRICS:-Overall_Accuracy Kappa}"
+TILE_MAP_CRS="${TILE_MAP_CRS:-}"
 COMBINED_GPKG="${COMBINED_GPKG:-$PROCESSING_ROOT/comparison_summary/$PRODUCT_NAME/$COMPARISON_SET/benchmark_results.gpkg}"
 
 # Base directories to scan for comparison results (the product trees only, not the whole root)
@@ -66,6 +72,17 @@ elif [ "$COMBINED_GPKG" != "none" ]; then
     echo ">> [COMBINED] ${#TARGET_DIRS[@]} folders -> $COMBINED_GPKG"
     if "$PYTHON" "$PYTHON_SCRIPT" --input_dir "${TARGET_DIRS[@]}" --output "$COMBINED_GPKG"; then
         echo ">> [SUCCESS] combined GPKG exported"
+        if [ "$TILE_MAP_METRICS" != "none" ]; then
+            # $TILE_MAP_METRICS unquoted on purpose: one argument per metric
+            if "$PYTHON" "$SCRIPT_DIR/plot_tile_metric_map.py" --gpkg "$COMBINED_GPKG" \
+                --metrics $TILE_MAP_METRICS ${TILE_MAP_CRS:+--crs "$TILE_MAP_CRS"} \
+                --out_dir "$(dirname "$COMBINED_GPKG")/tile_maps"; then
+                echo ">> [SUCCESS] tile maps in $(dirname "$COMBINED_GPKG")/tile_maps"
+            else
+                echo ">> [ERROR] tile maps failed"
+                status=1
+            fi
+        fi
     else
         echo ">> [ERROR] Failed to export the combined GPKG"
         status=1
