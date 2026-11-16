@@ -7,7 +7,7 @@
 #SBATCH --nodes=1 # 1 node
 #SBATCH --partition=dcgp_usr_prod
 #SBATCH --ntasks-per-node=1
-#SBATCH --cpus-per-task=8
+#SBATCH --cpus-per-task=32 # >= WORKERS x TILE_WORKERS; memory is usually allocated per CPU
 #SBATCH --mail-type=END,FAIL
 #SBATCH --mail-user=qiongjie.xu@polimi.it
 
@@ -22,6 +22,11 @@
 #             -> $DATA_ROOT/comparison_summary/MOLCOPA/$COMPARISON_SET/
 #   combined  one pack with MOLCA and $MOLCOPA_STRATEGY as two strategies, verified and plotted
 #             -> $DATA_ROOT/comparison_summary/MOLCA_vs_$MOLCOPA_STRATEGY/$COMPARISON_SET/cci_benchmark_pack/
+#   maps      batch_generate_maps.sh: one folium map per <Region>_<Year>_UTM and product (aggregated_results/
+#             benchmark_map.html) and one dashboard with MOLCA and MOLCOPA
+#             -> $DATA_ROOT/comparison_summary/MOLCA_vs_$MOLCOPA_STRATEGY/$COMPARISON_SET/super_dashboard.html
+#   gpkg      batch_export_gpkg.sh: one GeoPackage per <Region>_<Year>_UTM and product, plus one with both
+#             -> $DATA_ROOT/comparison_summary/MOLCA_vs_$MOLCOPA_STRATEGY/$COMPARISON_SET/benchmark_results.gpkg
 #
 # CCI HRLC: products_ph2_cycle2_v1, of which only Siberia 2019 (static, HRLC10) is available for now, so by
 # default only Siberia 2019 is compared. Set SKIP_REGIONS / SKIP_YEARS to an empty value to run everything.
@@ -29,17 +34,20 @@
 # Options (sbatch --export=ALL,NAME=value,... comparator/benchmark_cci_molca_mix.slurm):
 #   SKIP_YEARS="1990 1995"     years to skip (default: every year except 2019; empty = none)
 #   SKIP_REGIONS="Amazon"      regions to skip: Amazon Siberia Africa (default: "Amazon Africa"; empty = none)
-#   STEPS="combined"           steps to run (default: "compare molca molcopa combined"); compare_molca and
+#   STEPS="combined"           steps to run (default: "compare molca molcopa combined maps gpkg"); compare_molca and
 #                              compare_molcopa run one compare only, so the two can be separate jobs at the same time
 #   COMPARISON_SET=...         output sub-folder of Comparison/ and comparison_summary/ (default cci_ph2_cycle2)
 #   TILES=benchmark            compare the benchmark tiles only (default: all tiles with both rasters)
 #   OVERWRITE=1                recompute every tile (default: resume, the tiles with <TID>.done are skipped)
 #   CHECK_COMPLETE=0           aggregate without checking that every compared tile has its <TID>.done
+#   TILE_WORKERS=8             tiles compared at the same time inside one comparator.py, one process each (default 8)
+#   WORKERS=1                  region/year folders compared at the same time (default 1); total processes =
+#                              WORKERS x TILE_WORKERS, keep it <= --cpus-per-task and check the memory (seff <jobid>)
+#   SAVE_SVG=0                 save only the PNG of the per-tile comparison figure, not the (large, slow) SVG (default 1)
 #
 # Resume: comparator.py writes <TID>.done next to the outputs once a tile is complete. After a timeout or scancel,
 # resubmit the same job: finished tiles are skipped, a tile cut half-way is redone from scratch. Before the
 # aggregation steps, the job stops if a tile in $COMPARISON_SET has outputs but no <TID>.done (partial results).
-#   WORKERS=4                  parallel comparator.py runs (default 4)
 #   MOLCOPA_STRATEGY=...       MOLCOPA map compared together with MOLCA (default MixOAMajor_3_067)
 #   CCI_PRODUCTS_DIR=...       CCI HRLC product folder (default: $DATA_ROOT/CCI_products/products_ph2_cycle2_v1)
 #   CCI_DIR_TEMPLATE=...       its layout per region/year, placeholders {products} {area} {res} {year}
@@ -73,8 +81,10 @@ export LEGEND_CSV=$MOLCX_SCRIPT_HOME/config/MOLCA_legend_color.csv
 # ${VAR-default}: the default only when unset, so an empty value (SKIP_YEARS=) means "skip nothing"
 SKIP_YEARS=${SKIP_YEARS-"1990 1995 2000 2005 2010 2015 2024"}
 SKIP_REGIONS=${SKIP_REGIONS-"Amazon Africa"}
-STEPS=${STEPS:-"compare molca molcopa combined"}
-WORKERS=${WORKERS:-4}
+STEPS=${STEPS:-"compare molca molcopa combined maps gpkg"}
+WORKERS=${WORKERS:-1}
+TILE_WORKERS=${TILE_WORKERS:-8}
+SAVE_SVG=${SAVE_SVG:-1}
 MOLCOPA_STRATEGY=${MOLCOPA_STRATEGY:-MixOAMajor_3_067}
 export COMPARISON_SET=${COMPARISON_SET:-cci_ph2_cycle2}  # read by the compare scripts and batch_aggregate_all.sh
 TILES=${TILES:-all}
@@ -85,6 +95,11 @@ OVERWRITE=${OVERWRITE:-0}
 CHECK_COMPLETE=${CHECK_COMPLETE:-1}
 export MOLCA_COMPARE_WORKERS=$WORKERS
 export MOLCOPA_COMPARE_WORKERS=$WORKERS
+export COMPARATOR_TILE_WORKERS=$TILE_WORKERS   # read by comparator.py (--tile_workers default)
+export COMPARATOR_SAVE_SVG=$SAVE_SVG
+# one thread per process: the parallelism comes from the tile workers, not from numpy / BLAS / GDAL threads
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 GDAL_NUM_THREADS=1
+export MPLBACKEND=Agg
 
 COMPARATOR_DIR=$MOLCX_SCRIPT_HOME/validators/scripts/comparator
 BASE_DIRS=(
@@ -93,7 +108,8 @@ BASE_DIRS=(
     "$DATA_ROOT/Historic_products_processing/MOLCOPA"
     "$DATA_ROOT/Static_products_processing/MOLCOPA"
 )
-PACK_DIR=$DATA_ROOT/comparison_summary/MOLCA_vs_${MOLCOPA_STRATEGY}/${COMPARISON_SET}/cci_benchmark_pack
+SUMMARY_DIR=$DATA_ROOT/comparison_summary/MOLCA_vs_${MOLCOPA_STRATEGY}/${COMPARISON_SET}
+PACK_DIR=$SUMMARY_DIR/cci_benchmark_pack
 
 has_step() { [[ " $STEPS " == *" $1 "* ]]; }
 # "compare" = compare_molca + compare_molcopa
@@ -102,8 +118,11 @@ run_compare_molcopa() { has_step compare || has_step compare_molcopa; }
 
 python --version
 # print the environment variables that are used by the scripts, for logging
-echo "Steps: $STEPS | skip years: '${SKIP_YEARS}' | skip regions: '${SKIP_REGIONS}' | workers: $WORKERS | MOLCOPA strategy: $MOLCOPA_STRATEGY"
+echo "Steps: $STEPS | skip years: '${SKIP_YEARS}' | skip regions: '${SKIP_REGIONS}' | workers: $WORKERS x tile workers: $TILE_WORKERS (CPUs: ${SLURM_CPUS_PER_TASK:-?}) | SVG: $SAVE_SVG | MOLCOPA strategy: $MOLCOPA_STRATEGY"
 echo "CCI: $CCI_PRODUCTS_DIR, layout $CCI_DIR_TEMPLATE"
+if [ -n "$SLURM_CPUS_PER_TASK" ] && [ $((WORKERS * TILE_WORKERS)) -gt "$SLURM_CPUS_PER_TASK" ]; then
+    echo ">> [WARNING] WORKERS x TILE_WORKERS = $((WORKERS * TILE_WORKERS)) processes > $SLURM_CPUS_PER_TASK CPUs"
+fi
 echo "Comparison set: $COMPARISON_SET | tiles: $TILES"
 
 # precheck: inputs the compare step needs (a missing region/year CCI folder is only logged by the compare scripts)
@@ -122,6 +141,9 @@ if [ $missing -ne 0 ] && { run_compare_molca || run_compare_molcopa; }; then
 fi
 if ! head -1 "$LEGEND_CSV" | tr -d '\r' | tr ',' '\n' | grep -qx "Color"; then
     echo ">> [ERROR] $LEGEND_CSV has no 'Color' column (needed by comparator.py); use config/MOLCA_legend_color.csv"; exit 1
+fi
+if { has_step maps || has_step gpkg; } && ! python -c "import folium, mgrs, geopandas" 2>/dev/null; then
+    echo ">> [ERROR] the maps / gpkg steps need folium, mgrs and geopandas: pip install folium mgrs (in $CONDA_DEFAULT_ENV)"; exit 1
 fi
 
 cd "$MOLCX_SCRIPT_HOME/validators/scripts"
@@ -155,7 +177,7 @@ incomplete_tiles() {
         [ -n "$tid" ] && [ ! -e "$(dirname "$f")/$tid.done" ] && echo "$(dirname "$f")  $tid"
     done | sort -u
 }
-if [ "$CHECK_COMPLETE" = "1" ] && { has_step molca || has_step molcopa || has_step combined; }; then
+if [ "$CHECK_COMPLETE" = "1" ] && { has_step molca || has_step molcopa || has_step combined || has_step maps || has_step gpkg; }; then
     partial=$(incomplete_tiles)
     if [ -n "$partial" ]; then
         echo ""
@@ -204,6 +226,25 @@ if has_step combined; then
     fi
     echo ""
     echo ">> [combined] finished at " `date`
+fi
+
+# -> maps step: folium map per region/year and product, and one dashboard with MOLCA and MOLCOPA
+if has_step maps; then
+    echo ""
+    echo ">> [maps] folium maps of MOLCA and MOLCOPA -> $SUMMARY_DIR/super_dashboard.html at " `date`
+    PYTHON=python PROCESSING_ROOT=$DATA_ROOT PRODUCTS="MOLCA MOLCOPA" \
+        OUTPUT_DASHBOARD=$SUMMARY_DIR/super_dashboard.html bash comparator/batch_generate_maps.sh
+    echo ">> [maps] finished at " `date`
+fi
+
+# -> gpkg step: GeoPackage per region/year and product, and one with MOLCA and MOLCOPA side by side
+if has_step gpkg; then
+    echo ""
+    echo ">> [gpkg] GeoPackages of MOLCA and MOLCOPA -> $SUMMARY_DIR/benchmark_results.gpkg at " `date`
+    PYTHON=python PROCESSING_ROOT=$DATA_ROOT PRODUCTS="MOLCA MOLCOPA" \
+        COMBINED_GPKG=$SUMMARY_DIR/benchmark_results.gpkg bash comparator/batch_export_gpkg.sh \
+        || echo ">> [ERROR] GPKG export failed for some folders, see above"
+    echo ">> [gpkg] finished at " `date`
 fi
 
 echo ""

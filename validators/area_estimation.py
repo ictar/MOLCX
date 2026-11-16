@@ -32,9 +32,10 @@ def _square(counts):
 
 
 def _div(a, b):
-    """a / b, with 0 where b == 0."""
+    """a / b, with 0 where b == 0 (a plain float for scalars, so result tables get numeric columns)."""
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
-    return np.divide(a, b, out=np.zeros(np.broadcast(a, b).shape), where=b != 0)
+    out = np.divide(a, b, out=np.zeros(np.broadcast(a, b).shape), where=b != 0)
+    return float(out) if out.ndim == 0 else out
 
 
 # ============================================================ stratified sample (Olofsson et al. 2014) ====

@@ -2,158 +2,337 @@
 """
 export_benchmark_to_gpkg.py
 ==========================
-Export benchmarking results to a GeoPackage (.gpkg) file for use in QGIS.
-Each feature represents an MGRS tile with associated performance metrics.
+Export the per-tile comparison results to a GeoPackage (.gpkg) for QGIS. One feature per MGRS tile.
+
+Layers
+------
+all_results              one row per tile and comparison: overall metrics (OA, Kappa, ...; mIoU skipped), the
+                         area-based OA with its standard error, pixel size, valid pixels
+results_comparison_wide  one row per tile (and processing / region / year), one column per metric and comparison,
+                         e.g. Overall_Accuracy_molca_esa_cci_ph2 next to Overall_Accuracy_molcx_MixOAMajor_3_067_esa_cci_ph2
+class_results            one row per tile, comparison and class: UA / PA / F1 with standard errors, mapped and
+                         estimated area (ha) with standard errors (Olofsson et al. 2014, CCI = map, reference =
+                         MOLCA / MOLCOPA; area_estimation.stratified_estimates, as in build_cci_benchmark_pack.py)
+
+Tile footprint: the extent of the tile's raster in <Region>_<Year>_UTM/Tiffs/ (the real Sentinel-2 tile, in its
+UTM CRS, densified and reprojected to WGS-84); without a raster, the boundary of the 100 km MGRS square
+(column Footprint = 'raster' or 'mgrs').
+
+Tiles that are skipped (no .done marker while the folder has markers, unreadable CSV, unknown tile id, no
+footprint) are listed with the reason in <output>.skipped.csv. Exit code 1 when nothing could be exported or
+the file could not be written; the file is replaced as a whole (no stale layers of an older run).
 
 Usage
 -----
-python3 export_benchmark_to_gpkg.py --input_dir "path/to/benchmark_tiles"
+python3 export_benchmark_to_gpkg.py --input_dir "path/to/<Region>_<Year>_UTM/Comparison/<set>"
+python3 export_benchmark_to_gpkg.py --input_dir <MOLCA>/Siberia_2019_UTM/Comparison/cci_ph2_cycle2 \\
+    <MOLCOPA>/Siberia_2019_UTM/Comparison/cci_ph2_cycle2 --output combined.gpkg   # several folders in one file
 """
 
 import argparse
 import os
 import re
-from pathlib import Path
-import pandas as pd
-import geopandas as gpd
-from shapely.geometry import Polygon
-import mgrs as mgrs_lib
+import sys
 import warnings
+from pathlib import Path
+
+import geopandas as gpd
+import mgrs as mgrs_lib
+import numpy as np
+import pandas as pd
+from shapely.geometry import Polygon, box, shape
+
+# validators/area_estimation.py and the pack builder's helpers (same pixel size rule as the pack)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from area_estimation import stratified_estimates  # noqa: E402
+from build_cci_benchmark_pack import pixel_size_m, tile_coverage  # noqa: E402
 
 # Suppress mgrs warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="mgrs")
 
-def extract_tid(filename: str) -> str:
-    """Extract 5-char MGRS tile ID from filename."""
-    match = re.search(r'_([0-9]{2}[A-Z]{3})_', filename)
-    if match:
-        return match.group(1)
-    match = re.search(r'([0-9]{2}[A-Z]{3})', filename)
-    return match.group(1) if match else "UNKNOWN"
+UTM_DIR_RE = re.compile(r'^(.*)_(\d{4})_UTM$')
+TID_RE = re.compile(r'_([0-9]{2}[A-Z]{3})_')
+METRICS_SUFFIX = "_all_metrics_summary.csv"
+SKIPPED_METRICS = {"mIoU"}
+KEY_COLS = ['Processing', 'Product', 'Region', 'Year', 'Comparison', 'TileID']
+WIDE_KEYS = ['Processing', 'Region', 'Year', 'TileID']  # the product is implied by the comparison name
 
-def mgrs_to_polygon(tile_id: str):
-    """Convert MGRS tile ID to a shapely Polygon (WGS-84)."""
-    if tile_id == "UNKNOWN":
-        return None
+
+def extract_tid(filename: str):
+    """5-char MGRS tile ID between underscores in a comparator.py file name, or None."""
+    match = TID_RE.search(filename)
+    return match.group(1) if match else None
+
+
+# ---------------------------------------------------------------------------
+# Footprints
+# ---------------------------------------------------------------------------
+
+def mgrs_square_polygon(tile_id: str, step: int = 10000):
+    """Boundary of the 100 km MGRS square (WGS-84), walked along its four edges so that the grid rotation of UTM
+    is kept (not an envelope). The Sentinel-2 tile itself is 109.8 km wide; used only without a raster."""
     m = mgrs_lib.MGRS()
-    # Sample a 3x3 grid within the 100km square to find the envelope
-    sample_offsets = [0, 50000, 99999]
-    lats, lons = [], []
-    for e in sample_offsets:
-        for n in sample_offsets:
-            try:
-                lat, lon = m.toLatLon(f"{tile_id}{e:05d}{n:05d}")
-                lats.append(lat)
-                lons.append(lon)
-            except:
-                pass
-    if not lats:
-        return None
-    
-    # Bounding box of the sampled points
-    min_lat, max_lat = min(lats), max(lats)
-    min_lon, max_lon = min(lons), max(lons)
-    
-    return Polygon([
-        (min_lon, min_lat),
-        (min_lon, max_lat),
-        (max_lon, max_lat),
-        (max_lon, min_lat),
-        (min_lon, min_lat)
-    ])
+    offsets = list(range(0, 100000, step)) + [99999]
+    edge = ([(e, 0) for e in offsets] + [(99999, n) for n in offsets[1:]] +
+            [(e, 99999) for e in reversed(offsets[:-1])] + [(0, n) for n in reversed(offsets[:-1])])
+    coords = []
+    for e, n in edge:
+        try:
+            lat, lon = m.toLatLon(f"{tile_id}{e:05d}{n:05d}")
+            coords.append((lon, lat))
+        except Exception:
+            pass
+    return Polygon(coords) if len(coords) >= 4 else None
 
-def load_all_metrics(input_dir: Path):
-    """Scan and load OA, Kappa, and other overall metrics."""
-    data = []
-    # Scan for comparison directories
-    comp_dirs = [d for d in input_dir.iterdir() if d.is_dir() and d.name.startswith("compare_")]
-    
+
+def find_tile_raster(utm_dir: Path, tid: str):
+    """A raster of the tile in <Region>_<Year>_UTM/Tiffs/ (MOLCA_<TID>_F.tif, MOLCOPA_<TID>_label_*.tif, ...)."""
+    tiffs = utm_dir / "Tiffs"
+    if not tiffs.is_dir():
+        return None
+    for f in sorted(tiffs.glob(f"*_{tid}_*.tif")):
+        if not f.name.startswith(('.', '_')):
+            return f
+    return None
+
+
+def raster_footprint(raster: Path, densify_m: float = 1000.0):
+    """(polygon of the raster extent in WGS-84, pixel size in m): the UTM rectangle densified, then reprojected."""
+    import rasterio
+    from rasterio.warp import transform_geom
+    with rasterio.open(raster) as src:
+        rect = box(*src.bounds).segmentize(densify_m)
+        geom = transform_geom(src.crs, "EPSG:4326", rect.__geo_interface__)
+        return shape(geom), float(abs(src.res[0]))
+
+
+class Footprints:
+    """Footprint and pixel size per (UTM folder, tile), computed once."""
+
+    def __init__(self):
+        self.cache = {}
+
+    def get(self, utm_dir, tid):
+        key = (str(utm_dir), tid)
+        if key not in self.cache:
+            raster = find_tile_raster(utm_dir, tid) if utm_dir is not None else None
+            result = (None, None, None)
+            if raster is not None:
+                try:
+                    poly, res = raster_footprint(raster)
+                    result = (poly, res, "raster")
+                except Exception as e:
+                    print(f"  [WARN] {tid}: could not read the footprint of {raster.name} ({e}); MGRS square used")
+            if result[0] is None:
+                poly = mgrs_square_polygon(tid)
+                result = (poly, None, "mgrs") if poly is not None else (None, None, None)
+            self.cache[key] = result
+        return self.cache[key]
+
+
+# ---------------------------------------------------------------------------
+# Loading
+# ---------------------------------------------------------------------------
+
+def folder_info(input_dir: Path):
+    """Processing, Product, Region, Year of <Processing>/<Product>/<Region>_<Year>_UTM/Comparison/<set>, and the
+    UTM folder (None values when the folder is not in that layout)."""
+    utm = Path(input_dir).resolve().parent.parent
+    match = UTM_DIR_RE.match(utm.name)
+    if not match:
+        return {"Processing": None, "Product": None, "Region": None, "Year": None}, None
+    processing = utm.parent.parent.name.replace("_products_processing", "")  # Static / Historic
+    return {"Processing": processing, "Product": utm.parent.name, "Region": match.group(1),
+            "Year": int(match.group(2))}, utm
+
+
+def read_square_counts(cm_csv: Path):
+    """comparator.py confusion matrix (rows = reference map, columns = CCI) -> counts with rows = CCI (map)."""
+    cm = pd.read_csv(cm_csv, index_col=0)
+    labels = list(dict.fromkeys(list(cm.index) + list(cm.columns)))
+    cm = cm.reindex(index=labels, columns=labels, fill_value=0).fillna(0)
+    return cm.T
+
+
+def load_folder(input_dir: Path, footprints: Footprints, skipped: list):
+    """Records (overall and per class) of every compare_* folder of one comparison set folder."""
+    info, utm_dir = folder_info(input_dir)
+    overall_rows, class_rows = [], []
+    comp_dirs = sorted(d for d in input_dir.iterdir() if d.is_dir() and d.name.startswith("compare_"))
     for c_dir in comp_dirs:
-        comp_group = c_dir.name.replace("compare_", "")
-        # Use *_all_metrics_summary.csv which contains OA, Kappa, etc.
-        metric_files = [f for f in c_dir.glob("*_all_metrics_summary.csv") if not f.name.startswith(".")]
+        comp_group = c_dir.name.replace("compare_", "", 1)
+        base = {**info, "Comparison": comp_group}
+        has_markers = any(c_dir.glob("*.done"))
+        if not has_markers:
+            print(f"  [INFO] {c_dir.name}: no .done markers (results from before the resume mechanism): "
+                  f"every tile with metrics is exported")
+        metric_files = sorted(f for f in c_dir.glob(f"*{METRICS_SUFFIX}") if not f.name.startswith("."))
         for f in metric_files:
             tid = extract_tid(f.name)
+            if tid is None:
+                skipped.append({**base, "TileID": None, "File": f.name, "Reason": "no tile id in the file name"})
+                continue
+            if has_markers and not (c_dir / f"{tid}.done").exists():
+                skipped.append({**base, "TileID": tid, "File": f.name, "Reason": "no .done marker (incomplete tile)"})
+                continue
+            geom, raster_res, source = footprints.get(utm_dir, tid)
+            if geom is None:
+                skipped.append({**base, "TileID": tid, "File": f.name, "Reason": "no footprint (raster or MGRS)"})
+                continue
             try:
-                df = pd.read_csv(f)
-                row_data = {"Comparison": comp_group, "TileID": tid}
-                # Pivot Metric/Value to columns
-                for _, row in df.iterrows():
-                    m_name = str(row['Metric'])
-                    if m_name == "mIoU": continue # Skip mIoU as requested
-                    row_data[m_name] = float(row['Value'])
-                data.append(row_data)
+                metrics = pd.read_csv(f)
+                row = {**base, "TileID": tid}
+                for name, value in zip(metrics['Metric'].astype(str), metrics['Value']):
+                    if name not in SKIPPED_METRICS:
+                        row[name] = float(value)
             except Exception as e:
-                print(f"Error parsing {f}: {e}")
-    return data
+                skipped.append({**base, "TileID": tid, "File": f.name, "Reason": f"unreadable metrics: {e}"})
+                continue
+
+            # area-based estimates from the confusion matrix of the same tile
+            stem = f.name[:-len(METRICS_SUFFIX)]
+            cm_csv = c_dir / f"{stem}_confusion_matrix.csv"
+            px_m, px_fallback = raster_res, False
+            if px_m is None:
+                tile_pixels, _ = tile_coverage(c_dir / f"count_comparison_{stem}.csv")
+                px_m, px_fallback = pixel_size_m(tile_pixels, info["Year"])
+            row.update({"Pixel_Size_m": px_m, "Pixel_Size_Guessed": bool(px_fallback), "Footprint": source})
+            try:
+                counts = read_square_counts(cm_csv)
+                px_ha = px_m ** 2 / 1e4
+                est = stratified_estimates(counts, counts.sum(axis=1) * px_ha)
+                row.update({"Valid_Pixels": int(counts.to_numpy().sum()), "Common_Area_ha": est['overall']['Area'],
+                            "OA_area": est['overall']['OA'], "OA_area_SE": est['overall']['OA_SE']})
+                classes = est['classes'].rename(columns={
+                    'Area_map': 'Area_map_ha', 'Area_map_SE': 'Area_map_ha_SE',
+                    'Area_est': 'Area_est_ha', 'Area_est_SE': 'Area_est_ha_SE'})
+                map_px, ref_px = counts.sum(axis=1), counts.sum(axis=0)
+                for c in classes.to_dict('records'):
+                    class_rows.append({**base, "TileID": tid, **c, "CCI_Pixels": int(map_px.get(c['Class'], 0)),
+                                       "Reference_Pixels": int(ref_px.get(c['Class'], 0)),
+                                       "geometry": geom})
+            except Exception as e:
+                print(f"  [WARN] {tid} {comp_group}: no area estimates ({type(e).__name__}: {e})")
+            row["geometry"] = geom
+            overall_rows.append(row)
+    return overall_rows, class_rows
+
+
+# ---------------------------------------------------------------------------
+# Output
+# ---------------------------------------------------------------------------
+
+TEXT_COLS = set(KEY_COLS) | {'Class', 'Footprint', 'geometry'}
+
+
+def numeric_columns(gdf):
+    """Metric columns as numbers (the estimators can return object columns, which GPKG would store as text)."""
+    for col in gdf.columns:
+        if col not in TEXT_COLS and gdf[col].dtype == object:
+            gdf[col] = pd.to_numeric(gdf[col], errors='coerce')
+    return gdf
+
+
+def wide_layer(gdf):
+    """One row per tile (processing / region / year / tile), one column per metric and comparison."""
+    dup = gdf[gdf.duplicated(subset=KEY_COLS, keep=False)]
+    if not dup.empty:
+        raise ValueError("the same tile and comparison appears more than once (the same folder given twice?): "
+                         + ", ".join(sorted(set(dup['TileID'].astype(str)))))
+    metrics = [c for c in gdf.columns if c not in KEY_COLS + ['geometry', 'Footprint', 'Pixel_Size_Guessed']]
+    flat = pd.DataFrame(gdf.drop(columns='geometry')).fillna({k: "" for k in WIDE_KEYS})
+    wide = flat.pivot_table(index=WIDE_KEYS, columns='Comparison', values=metrics, aggfunc='first')
+    wide.columns = [f"{m}_{c}" for m, c in wide.columns]
+    wide = wide.reset_index()
+    geoms = gdf.assign(**flat[WIDE_KEYS]).drop_duplicates(WIDE_KEYS).set_index(WIDE_KEYS)['geometry']
+    wide['geometry'] = [geoms.loc[tuple(k)] for k in wide[WIDE_KEYS].itertuples(index=False)]
+    return gpd.GeoDataFrame(wide, geometry='geometry', crs="EPSG:4326")
+
+
+def write_gpkg(output_path: Path, layers: dict):
+    """Writes every layer into a new file next to the output, then replaces the output (no stale layers)."""
+    tmp = output_path.with_name(output_path.stem + ".tmp.gpkg")
+    if tmp.exists():
+        tmp.unlink()
+    try:
+        for name, layer in layers.items():
+            layer.to_file(tmp, driver="GPKG", layer=name)
+        os.replace(tmp, output_path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
 
 def main():
-    parser = argparse.ArgumentParser(description="Export benchmark results to GeoPackage.")
-    parser.add_argument("--input_dir", required=True, help="Directory containing benchmark_tiles")
-    parser.add_argument("--output", default=None, help="Output .gpkg file path")
+    parser = argparse.ArgumentParser(description="Export the per-tile comparison results to a GeoPackage.")
+    parser.add_argument("--input_dir", required=True, nargs="+",
+                        help="Comparison set folder(s) (<Region>_<Year>_UTM/Comparison/<set>) with the compare_* folders; "
+                             "several folders (e.g. MOLCA and MOLCOPA) go into one file")
+    parser.add_argument("--output", default=None,
+                        help="Output .gpkg file path (default with one --input_dir: <input_dir>/aggregated_results/benchmark_results.gpkg)")
     args = parser.parse_args()
-    
-    input_path = Path(args.input_dir)
-    if not input_path.exists():
-        print(f"Input directory not found: {input_path}")
-        return
 
-    # 1. Load Data
-    print(f"Scanning metrics in: {input_path}")
-    data_list = load_all_metrics(input_path)
-    if not data_list:
-        print("No metrics found. Check if *_all_metrics_summary.csv files exist.")
-        return
-        
-    df = pd.DataFrame(data_list)
-    print(f"Loaded {len(df)} records across {df['Comparison'].nunique()} comparison groups.")
-    
-    # 2. Create Geometries
-    print("Generating geometries for unique MGRS tiles...")
-    unique_tids = df['TileID'].unique()
-    geoms = {tid: mgrs_to_polygon(tid) for tid in unique_tids}
-    df['geometry'] = df['TileID'].map(geoms)
-    
-    # 3. Create GeoDataFrame
-    gdf = gpd.GeoDataFrame(df, geometry='geometry', crs="EPSG:4326")
-    gdf = gdf.dropna(subset=['geometry'])
-    
-    # 4. Save to GPKG
-    output_path = args.output
-    if not output_path:
-        output_path = input_path / "aggregated_results" / "benchmark_results.gpkg"
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-    
-    output_path = str(output_path)
-    print(f"Saving to: {output_path}")
-    
-    # Layer 1: Long format (all data) - Best for Atlas filtering or Categorized style
-    gdf.to_file(output_path, driver="GPKG", layer="all_results")
-    
-    # Layer 2: Wide format (one row per tile) - Best for side-by-side or difference calcs
-    # We pivot OA and Kappa
+    input_paths = [Path(d) for d in args.input_dir]
+    missing = [str(p) for p in input_paths if not p.is_dir()]
+    if missing:
+        print(f"[ERROR] Input directory not found: {missing}")
+        sys.exit(1)
+    if len(input_paths) > 1 and not args.output:
+        parser.error("--output is required with several --input_dir")
+    output_path = Path(args.output) if args.output else input_paths[0] / "aggregated_results" / "benchmark_results.gpkg"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Load data
+    footprints, skipped, overall_rows, class_rows = Footprints(), [], [], []
+    for p in input_paths:
+        print(f"Scanning metrics in: {p}")
+        o, c = load_folder(p, footprints, skipped)
+        overall_rows += o
+        class_rows += c
+    skipped_csv = output_path.with_suffix(".skipped.csv")
+    pd.DataFrame(skipped, columns=KEY_COLS + ['File', 'Reason']).to_csv(skipped_csv, index=False)
+    if skipped:
+        print(f"[WARN] {len(skipped)} tile result(s) skipped, see {skipped_csv}:")
+        for reason, n in pd.DataFrame(skipped)['Reason'].value_counts().items():
+            print(f"         {n} x {reason}")
+    if not overall_rows:
+        print(f"[ERROR] No metrics exported. Check that *{METRICS_SUFFIX} files exist in compare_* folders.")
+        sys.exit(1)
+
+    gdf = numeric_columns(gpd.GeoDataFrame(overall_rows, geometry='geometry', crs="EPSG:4326"))
+    n_tiles = gdf.drop_duplicates(['Processing', 'Region', 'Year', 'TileID']).shape[0]
+    print(f"Loaded {len(gdf)} records ({n_tiles} tiles) across {gdf['Comparison'].nunique()} comparison groups; "
+          f"footprints: {gdf['Footprint'].value_counts().to_dict()}.")
+    if (gdf['Footprint'] == 'mgrs').any():
+        print("  [INFO] tiles without a raster in <Region>_<Year>_UTM/Tiffs/ use the 100 km MGRS square "
+              "(the Sentinel-2 tile is 109.8 km)")
+    if gdf['Pixel_Size_Guessed'].any():
+        print("  [INFO] pixel size guessed from the year for some tiles (no raster, no count table)")
+
+    # 2. Layers (all built before writing: a failure leaves the previous file untouched)
     try:
-        # Pivot the metrics: index=TileID, columns=Comparison, values=[OA, Kappa, etc]
-        metrics = [c for c in gdf.columns if c not in ['Comparison', 'TileID', 'geometry']]
-        wide_df = gdf.pivot(index='TileID', columns='Comparison', values=metrics)
-        # Flatten multi-index columns: 'OA_comp1', 'Kappa_comp1', etc.
-        wide_df.columns = [f"{m}_{c}" for m, c in wide_df.columns]
-        wide_df = wide_df.reset_index()
-        # Re-attach geometry
-        wide_gdf = gpd.GeoDataFrame(wide_df, geometry=wide_df['TileID'].map(geoms), crs="EPSG:4326")
-        wide_gdf.to_file(output_path, driver="GPKG", layer="results_comparison_wide")
-        print("Added 'results_comparison_wide' layer for direct side-by-side comparison.")
+        layers = {"all_results": gdf, "results_comparison_wide": wide_layer(gdf)}
+        if class_rows:
+            layers["class_results"] = numeric_columns(gpd.GeoDataFrame(class_rows, geometry='geometry', crs="EPSG:4326"))
     except Exception as e:
-        print(f"Could not create wide layer (might be inconsistent metrics): {e}")
+        print(f"[ERROR] Could not build the layers ({type(e).__name__}: {e}); {output_path} not written")
+        sys.exit(1)
 
-    # Layer 3: Control layer for Atlas (Unique Comparisons)
-    comp_list = pd.DataFrame({"Comparison": df['Comparison'].unique()})
-    # Just a dummy geometry (Point 0,0) or no geometry if supported, 
-    # but GPKG layers usually want a geometry. Let's skip it or make it non-spatial if possible.
-    # Actually, for QGIS Atlas, it's common to use a non-spatial table.
-    comp_list.to_csv(str(Path(output_path).with_suffix(".comparisons.csv")), index=False)
+    # 3. Save
+    print(f"Saving to: {output_path}")
+    try:
+        write_gpkg(output_path, layers)
+    except Exception as e:
+        print(f"[ERROR] Could not write {output_path}: {type(e).__name__}: {e}")
+        sys.exit(1)
+    for name, layer in layers.items():
+        print(f"  layer {name}: {len(layer)} features")
 
+    # Comparisons list for a QGIS Atlas coverage (non-spatial table)
+    pd.DataFrame({"Comparison": sorted(gdf['Comparison'].unique())}).to_csv(
+        output_path.with_suffix(".comparisons.csv"), index=False)
     print("✅ Export complete!")
+
 
 if __name__ == "__main__":
     main()

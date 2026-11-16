@@ -533,8 +533,12 @@ def plot_comparison_results(results, output_filename=None):
     if output_filename:
         # save the figure as svg and 
         plt.savefig(output_filename, dpi=300, bbox_inches='tight')
-        plt.savefig(output_filename.with_suffix('.svg'), dpi=300, bbox_inches='tight')
-        print(f"Plot saved to {output_filename} and {output_filename.with_suffix('.svg')}")
+        # the SVG holds the full maps as vectors: large and slow; COMPARATOR_SAVE_SVG=0 keeps only the PNG
+        if os.getenv("COMPARATOR_SAVE_SVG", "1") != "0":
+            plt.savefig(output_filename.with_suffix('.svg'), dpi=300, bbox_inches='tight')
+            print(f"Plot saved to {output_filename} and {output_filename.with_suffix('.svg')}")
+        else:
+            print(f"Plot saved to {output_filename} (no SVG: COMPARATOR_SAVE_SVG=0)")
         plt.close(fig)
     else:
         plt.show()
@@ -595,35 +599,51 @@ def clear_tile_outputs(output_dir: Path, tid):
             f.unlink()
 
 
-def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif", cci_file_pattern="*{tid}*.tif", molca_name="MOLCA", skip_done=False):
+class _LinePrefixer:
+    """Wraps a text stream and starts every line with a prefix ([TID]), so parallel tiles stay readable in the log."""
+    def __init__(self, stream, prefix):
+        self.stream, self.prefix, self.at_line_start = stream, prefix, True
+
+    def write(self, s):
+        out = []
+        for part in s.splitlines(keepends=True):
+            if self.at_line_start and not part.startswith(self.prefix):
+                out.append(self.prefix)
+            out.append(part)
+            self.at_line_start = part.endswith("\n")
+        self.stream.write("".join(out))
+        return len(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def compare_one_tile_esa_cci(tid, ph2_raster_dir, esa_cci_raster_dir, cci_nodata, legend_path, reclass_rules, output_dir,
+                             gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif",
+                             cci_file_pattern="*{tid}*.tif", molca_name="MOLCA", prefix_output=False):
     """
-    Compares MOLCA with ESA CCI HRLC tile by tile. Resumable:
-      - every tile starts by deleting its old outputs and ends by writing <output_dir>/<TID>.done, so a tile
-        killed half-way has no marker and is redone completely on the next run;
-      - skip_done=True skips the tiles that already have the marker.
-    A tile is 'ignored' when an input is missing or ambiguous (ignored_tids.txt, with the reason) and 'failed'
-    when it had both inputs but raised an error (failed_tids.txt, with the error; the other tiles go on).
-    Returns (ignored, failed): lists of (tid, reason).
+    Compares one tile (MOLCA vs reclassified ESA CCI HRLC). Independent of the other tiles, so it can run in a worker process.
+    Returns (status, tid, reason) with status 'compared', 'ignored' (input missing or ambiguous) or 'failed' (error).
+    prefix_output=True starts every printed line with [TID] (used by the parallel run).
     """
     output_dir = Path(output_dir)
-    os.makedirs(output_dir, exist_ok=True)
-    ignored, failed, skipped, compared = [], [], [], []
-    for tid in tids:
-        if skip_done and tile_done_marker(output_dir, tid).exists():
-            skipped.append(tid)
-            continue
+    old_out, old_err = sys.stdout, sys.stderr
+    if prefix_output:
+        sys.stdout, sys.stderr = _LinePrefixer(old_out, f"[{tid}] "), _LinePrefixer(old_err, f"[{tid}] ")
+    try:
         # find the rasters
         cci_files = search_files_by_pattern(esa_cci_raster_dir, cci_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
         molca_files = search_files_by_pattern(ph2_raster_dir, molca_file_pattern.format(tid=tid), ignore_prefixes=['.','_'])
         if len(cci_files) != 1:
             print(f"[{tid}] There should be one and only one cci hrlc file, but we get {len(cci_files)} ({cci_files}).")
-            ignored.append((tid, "no CCI raster" if not cci_files else f"{len(cci_files)} CCI rasters"))
-            continue
+            return "ignored", tid, "no CCI raster" if not cci_files else f"{len(cci_files)} CCI rasters"
         cci_file = cci_files[0]
         if len(molca_files) != 1:
             print(f"[{tid}] There should be one and only one molca file, but we get {len(molca_files)} ({molca_files}).")
-            ignored.append((tid, f"no {molca_name} raster" if not molca_files else f"{len(molca_files)} {molca_name} rasters"))
-            continue
+            return "ignored", tid, f"no {molca_name} raster" if not molca_files else f"{len(molca_files)} {molca_name} rasters"
         molca_file = molca_files[0]
 
         tmp_reclassed_cci_path = None
@@ -644,16 +664,99 @@ def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, 
             compare_rasters_directly([((molca_file, f'{molca_name}_{tid}_ph2'), (tmp_reclassed_cci_path, f"ESACCI_{tid}"))], legend_path, output_dir, output_prefix=f"comparison_{tid}")
             # every output of the tile is written: mark it as done (last action of the tile)
             tile_done_marker(output_dir, tid).touch()
-            compared.append(tid)
+            return "compared", tid, ""
         except Exception as e:
             print(f"[{tid}] FAILED: {type(e).__name__}: {e}")
             traceback.print_exc()
-            failed.append((tid, f"{type(e).__name__}: {e}".replace("\n", " ")))
+            return "failed", tid, f"{type(e).__name__}: {e}".replace("\n", " ")
         finally:
             # clear temp files
             if tmp_reclassed_cci_path and os.path.exists(tmp_reclassed_cci_path):
                 os.remove(tmp_reclassed_cci_path)
                 print(f"Cleaned up temporary file: {tmp_reclassed_cci_path}")
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        sys.stdout, sys.stderr = old_out, old_err
+
+
+def _tile_worker(conn, tid, kwargs):
+    """Runs in its own process: compares one tile and sends (status, tid, reason) back to the parent."""
+    conn.send(compare_one_tile_esa_cci(tid, prefix_output=True, **kwargs))
+    conn.close()
+
+
+def run_tiles_in_processes(tids, n_workers, worker, kwargs):
+    """
+    Runs worker(conn, tid, kwargs) for every tile, each in a fresh process, at most n_workers at the same time.
+    A process that dies without sending a result (e.g. killed when out of memory) makes only its own tile
+    'failed'; the other tiles go on. A fresh process per tile also gives all of its memory back when it ends.
+    Returns {tid: (status, tid, reason)}.
+    """
+    import multiprocessing as mp
+    from multiprocessing.connection import wait
+    os.environ.setdefault("MPLBACKEND", "Agg")  # inherited by the workers: no display needed
+    ctx = mp.get_context("spawn")  # fresh interpreters, no fork of a process that holds GDAL / thread state
+    pending, running, results = list(tids), {}, {}
+    while pending or running:
+        while pending and len(running) < n_workers:
+            tid = pending.pop(0)
+            recv_conn, send_conn = ctx.Pipe(duplex=False)
+            proc = ctx.Process(target=worker, args=(send_conn, tid, kwargs), name=f"tile-{tid}")
+            proc.start()
+            send_conn.close()  # the parent only reads
+            running[proc.sentinel] = (tid, proc, recv_conn)
+        for sentinel in wait(list(running)):
+            tid, proc, recv_conn = running.pop(sentinel)
+            proc.join()
+            result = None
+            try:
+                if recv_conn.poll():
+                    result = recv_conn.recv()
+            except (EOFError, OSError):
+                pass
+            recv_conn.close()
+            if result is None:  # no marker was written: the tile is redone on the next run
+                reason = f"worker process died (exit code {proc.exitcode}; negative = killed by signal, e.g. -9 out of memory)"
+                print(f"[{tid}] FAILED: {reason}")
+                result = ("failed", tid, reason)
+            results[tid] = result
+            print(f"[{tid}] {result[0]} ({len(results)}/{len(tids)})", flush=True)
+    return results
+
+
+def compare_molca_esa_cci(tids, ph2_raster_dir: Path, esa_cci_raster_dir: Path, cci_nodata:int, legend_path: Path, reclass_rules: dict, output_dir: Path, gpkg_path=None, gpkg_layer=None, ground_truth_col_name=None, molca_file_pattern="*{tid}*.tif", cci_file_pattern="*{tid}*.tif", molca_name="MOLCA", skip_done=False, tile_workers=1):
+    """
+    Compares MOLCA with ESA CCI HRLC tile by tile (compare_one_tile_esa_cci). Resumable:
+      - every tile starts by deleting its old outputs and ends by writing <output_dir>/<TID>.done, so a tile
+        killed half-way has no marker and is redone completely on the next run;
+      - skip_done=True skips the tiles that already have the marker.
+    A tile is 'ignored' when an input is missing or ambiguous (ignored_tids.txt, with the reason) and 'failed'
+    when it had both inputs but raised an error (failed_tids.txt, with the error; the other tiles go on).
+    tile_workers > 1 compares that many tiles at the same time, each in its own process; the outputs are the
+    same as with 1. A worker process that dies (e.g. out of memory) makes only its own tile 'failed'.
+    Returns (ignored, failed): lists of (tid, reason), in the order of tids.
+    """
+    output_dir = Path(output_dir)
+    os.makedirs(output_dir, exist_ok=True)
+    skipped = [t for t in tids if skip_done and tile_done_marker(output_dir, t).exists()]
+    todo = [t for t in tids if t not in set(skipped)]
+    kwargs = dict(ph2_raster_dir=ph2_raster_dir, esa_cci_raster_dir=esa_cci_raster_dir, cci_nodata=cci_nodata,
+                  legend_path=legend_path, reclass_rules=reclass_rules, output_dir=output_dir, gpkg_path=gpkg_path,
+                  gpkg_layer=gpkg_layer, ground_truth_col_name=ground_truth_col_name, molca_file_pattern=molca_file_pattern,
+                  cci_file_pattern=cci_file_pattern, molca_name=molca_name)
+    tile_workers = max(1, min(int(tile_workers), len(todo) or 1))
+    results = {}
+    if tile_workers == 1:
+        for tid in todo:
+            results[tid] = compare_one_tile_esa_cci(tid, **kwargs)
+    else:
+        print(f"Comparing {len(todo)} tiles with {tile_workers} worker processes")
+        results = run_tiles_in_processes(todo, tile_workers, _tile_worker, kwargs)
+
+    compared = [t for t in todo if results[t][0] == "compared"]
+    ignored = [(t, results[t][2]) for t in todo if results[t][0] == "ignored"]
+    failed = [(t, results[t][2]) for t in todo if results[t][0] == "failed"]
 
     # tiles of this run that were not compared, kept apart: missing inputs vs errors
     with open(output_dir / "ignored_tids.txt", 'w') as f:
@@ -712,6 +815,9 @@ if __name__ == '__main__':
     parser.add_argument("--molca_name", type=str, help="Name of the molca raster")
     parser.add_argument("--skip_done", action="store_true",
                         help="--compare_molca_esa_cci: skip the tiles that already have <out>/<TID>.done (resume after an interruption).")
+    parser.add_argument("--tile_workers", type=int, default=int(os.getenv("COMPARATOR_TILE_WORKERS", "1")),
+                        help="--compare_molca_esa_cci: number of tiles compared at the same time, one process each "
+                             "(default: $COMPARATOR_TILE_WORKERS or 1). Memory use grows with it.")
 
     parser.add_argument("--out", type=Path, default=Path("eval_output"), help="Output directory")
     
@@ -788,6 +894,7 @@ if __name__ == '__main__':
             molca_file_pattern=args.molca_ph2_raster_file_pattern,
             molca_name=args.molca_name or "MOLCA",
             skip_done=args.skip_done,
+            tile_workers=args.tile_workers,
         )
         if failed_tiles:  # errors, not missing inputs: report them to the caller
             sys.exit(1)

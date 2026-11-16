@@ -45,6 +45,7 @@ Compares the MOLCA products (`Historic_products_processing/MOLCA`, `Static_produ
 - **Paths** (both batch compare scripts): `CCI_DATA_DIR` (CCI products and `reclassify_rules/`), `MOLCA_DATA_DIR`, `MOLCX_PROCESSING_ROOT` (folder holding `Historic_` / `Static_` / `Cycle1_processing`; default `$MOLCA_DATA_DIR/MOLCX_processing`; on CINECA there is no `MOLCX_processing` level) and `LEGEND_CSV` (default `$MOLCA_DATA_DIR/MOLCA_legend.csv`). Defaults: the CCI HRLC volume.
 - **Resume after a timeout or `scancel`** (both scripts, via `comparator.py`): every tile starts by deleting its old outputs and ends by writing an empty `<TID>.done` next to them, so a tile cut half-way has no marker. On the next run the tiles with a marker are skipped and the others are redone from scratch; `--overwrite` recomputes every tile. Results written before this mechanism have no marker and are recomputed once.
 - **Ignored vs failed tiles**: `ignored_tids.txt` lists the tiles not compared because an input is missing or ambiguous (with the reason, e.g. `no CCI raster`); `failed_tids.txt` lists the tiles that had both inputs but raised an error (with the error; traceback in the log). A failed tile no longer stops the other tiles; `comparator.py` exits with code 1 only when a tile failed. Both files describe the last run and are logged by the batch scripts as `N tiles ignored (missing inputs)` / `M tiles failed (errors)`. `comparator.py --skip_done` gives the same resume behaviour when it is run directly.
+- **Tiles in parallel** (both scripts, via `comparator.py --tile_workers N`, default `$COMPARATOR_TILE_WORKERS` or 1): N tiles of one region / year are compared at the same time, each in a fresh process (`spawn`), with the same outputs as one by one. A process that dies (e.g. `exit code -9`, killed when out of memory) makes only its own tile failed (`worker process died` in `failed_tids.txt`, no marker, redone on the next run). Printed lines start with `[TID]`. The total number of processes is `MOLCA_COMPARE_WORKERS` (or `MOLCOPA_COMPARE_WORKERS`) x N, and the memory grows with it. `COMPARATOR_SAVE_SVG=0` saves only the PNG of the per-tile comparison figure, not the SVG.
 - **Comparison set and tiles** (both scripts): outputs go to `<Region>_<Year>_UTM/Comparison/$COMPARISON_SET/` (env var, default `benchmark_tiles`; use another name, e.g. `cci_ph2_cycle2`, for comparisons that are not the benchmarking, so the two never mix). `--all-tiles` compares every tile that has both a MOLCA / MOLCOPA raster (found by file name in `Tiffs/`) and a CCI raster, instead of the benchmark tile list.
 - **CCI product version** (both scripts): `CCI_PRODUCTS_DIR` (default `$CCI_DATA_DIR/products_ph2_cycle1_v1`), `CCI_DIR_TEMPLATE` (folder of one region/year, placeholders `{products}` `{res}` `{area}` `{year}`; default `{products}/{res}/{area}/{year}`; cycle 2 static: `{products}/{area}/static/v2.1/geotiff/{res}/tiles/{year}`) and `CCI_RECLASS_RULE` (default `$CCI_DATA_DIR/reclassify_rules/CCI_phase2_to_molca.csv`). A tile is compared when a CCI raster of it is found at any depth below that folder.
 
@@ -57,13 +58,17 @@ Same comparison for the MOLCOPA strategies; one output folder per strategy, `com
   ```
 
 #### 🌻 CINECA job: `benchmark_cci_molca_mix.slurm`
-Compares CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo, on every tile with both rasters (`TILES=all`, default; `TILES=benchmark` for the benchmark tiles), in the comparison set `COMPARISON_SET` (default `cci_ph2_cycle2`, not `benchmark_tiles`). Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all four):
+Compares CCI HRLC with MOLCA (= MOLCOPA `N`) and the MOLCOPA mix map (`MixOAMajor_3_067`) on Leonardo, on every tile with both rasters (`TILES=all`, default; `TILES=benchmark` for the benchmark tiles), in the comparison set `COMPARISON_SET` (default `cci_ph2_cycle2`, not `benchmark_tiles`). Data from `$WORK/$USER/ESA_CCI_HRLC_Phase2`, CCI HRLC from `CCI_products/products_ph2_cycle2_v1` (cycle 2 static layout), legend from `config/MOLCA_legend.csv`. Only Siberia 2019 of cycle 2 is available for now, so by default only Siberia 2019 is compared (`SKIP_REGIONS="Amazon Africa"`, every year but 2019 skipped). Steps (`STEPS`, default all six):
 1. `compare`: the two batch compare scripts above, one after the other (MOLCOPA with `--strategies $MOLCOPA_STRATEGY`). `compare_molca` / `compare_molcopa` run only one of them, so the two can be submitted as separate jobs that run at the same time (each with its own resources and time limit; after a timeout only the failed one is resubmitted);
 2. `molca`: `batch_aggregate_all.sh MOLCA` (multi-year MOLCA figures in `comparison_summary/MOLCA/$COMPARISON_SET/`);
 3. `molcopa`: `REFERENCE_STRATEGY=$MOLCOPA_STRATEGY batch_aggregate_all.sh MOLCOPA` (per region/year `aggregated_results/`, summaries, strategy ranking, Mix-only pack and figures in `comparison_summary/MOLCOPA/$COMPARISON_SET/`);
 4. `combined`: one pack with **MOLCA and Mix as two strategies** (`build_cci_benchmark_pack.py --strategies MOLCA MixOAMajor_3_067 --map_name MOLCOPA`), then `verify_cci_benchmark_pack.py` and `plot_cci_benchmark.py`, in `comparison_summary/MOLCA_vs_MixOAMajor_3_067/$COMPARISON_SET/cci_benchmark_pack/`. Columns and figure labels say "MOLCOPA" for the reference map; the strategy axis shows `MOLCA` and `MixOAMajor (0.67)`. In years without MOLCOPA only MOLCA is shown.
-- **Resume**: after a timeout or `scancel`, resubmit the same job; finished tiles (`<TID>.done`) are skipped. `OVERWRITE=1` recomputes every tile. Before `molca` / `molcopa` / `combined`, the job stops and lists the tiles of `COMPARISON_SET` that have outputs but no `<TID>.done` (partial results); `CHECK_COMPLETE=0` skips this check.
-- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `OVERWRITE`, `CHECK_COMPLETE`, `WORKERS` (default 4), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `COMPARISON_SET`, `TILES`, `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
+5. `maps`: `batch_generate_maps.sh` with `PRODUCTS="MOLCA MOLCOPA"`: a folium map per region / year and product, and one dashboard with both, `comparison_summary/MOLCA_vs_MixOAMajor_3_067/$COMPARISON_SET/super_dashboard.html`;
+6. `gpkg`: `batch_export_gpkg.sh` with `PRODUCTS="MOLCA MOLCOPA"`: a GeoPackage per region / year and product, and the combined one with MOLCA and Mix side by side, `comparison_summary/MOLCA_vs_MixOAMajor_3_067/$COMPARISON_SET/benchmark_results.gpkg`.
+   `maps` and `gpkg` need `folium`, `mgrs` and `geopandas` in the conda environment (`pip install folium mgrs`); the job checks this first.
+- **Resume**: after a timeout or `scancel`, resubmit the same job; finished tiles (`<TID>.done`) are skipped. `OVERWRITE=1` recomputes every tile. Before `molca` / `molcopa` / `combined` / `maps` / `gpkg`, the job stops and lists the tiles of `COMPARISON_SET` that have outputs but no `<TID>.done` (partial results); `CHECK_COMPLETE=0` skips this check.
+- **Threads**: the job sets `OMP_NUM_THREADS=1` (and the BLAS / GDAL equivalents) and `MPLBACKEND=Agg`, so each tile process uses one core. Check the memory with `seff <jobid>` after a first run and adapt `TILE_WORKERS` (or add `#SBATCH --mem`).
+- **Options** (`sbatch --export=ALL,...`): `SKIP_YEARS`, `SKIP_REGIONS` (empty value = skip nothing), `STEPS`, `OVERWRITE`, `CHECK_COMPLETE`, `TILE_WORKERS` (tiles at the same time, default 8), `WORKERS` (region / years at the same time, default 1; `WORKERS x TILE_WORKERS` should not exceed `--cpus-per-task`, now 32), `SAVE_SVG` (default 1; 0 = PNG only), `MOLCOPA_STRATEGY` (default `MixOAMajor_3_067`), `COMPARISON_SET`, `TILES`, `CCI_PRODUCTS_DIR`, `CCI_DIR_TEMPLATE`, `CCI_RECLASS_RULE`.
 - **Usage** (from `validators/scripts/`):
   ```bash
   sbatch comparator/benchmark_cci_molca_mix.slurm                                          # Siberia 2019
@@ -311,7 +316,7 @@ Generates web-based maps for spatial inspection of performance metrics.
 
 #### Core Tool: `generate_folium_map.py`
 Creates an interactive Folium HTML map.
-- **Popups**: Features embedded line charts (PA, UA, F1) and metrics tables for each MGRS tile.
+- **Popups**: compact (340 px): one row per map with OA / Kappa / MCC; one class table sorted by the share of the reference pixels with PA / UA / F1 per map (only F1 when there are more than two maps), cells coloured like the map; below it one chart with, per class, one F1 bar per map and PA (down triangle) / UA (up triangle) markers on it. Strategy names are shortened (`MixOAMajor_3_067` -> `Mix 0.67`, `Majority_3_05` -> `Maj 0.5`); hover a map or class for the full name / pixel count. `--no_popup_chart` leaves the chart out (tables only, smaller HTML).
 - **Layers**: Organized using `GroupedLayerControl` for cleaner navigation between metrics.
 - **Usage**:
   ```bash
@@ -328,7 +333,7 @@ Aggregates multiple regional Folium maps into a single, unified interactive dash
 
 #### 🌻 Batch Script: `batch_generate_maps.sh`
 Recursively generates maps for all detected regions, automatically detecting the Sentinel-2 year from folder names.
-- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard, by default `$PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/super_dashboard.html` (override with `OUTPUT_DASHBOARD`). Only the maps of `COMPARISON_SET` enter the dashboard (`super_aggregate_maps.py --comparison_set`).
+- **Dashboard**: Now automatically triggers `super_aggregate_maps.py` at the end to create a master dashboard, by default `$PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/super_dashboard.html` (override with `OUTPUT_DASHBOARD`). Only the maps of `COMPARISON_SET` enter the dashboard (`super_aggregate_maps.py --comparison_set`). With several products, each entry is labelled with its product (e.g. `Siberia · MOLCA`, `Siberia · MOLCOPA`). The dashboard links the per-region maps by relative path: copy it together with their `aggregated_results/` folders.
 - **Configuration** (environment): `COMPARISON_SET` (sub-folder of `Comparison/`, default `benchmark_tiles`), `PRODUCTS` (default `MOLCOPA`, e.g. `"MOLCA MOLCOPA"`), `PROCESSING_ROOT` (default: the CCI HRLC volume), `OUTPUT_DASHBOARD`, `PYTHON` (default `python3`).
 - **Usage**:
   ```bash
@@ -344,19 +349,28 @@ Exports results to standard GIS formats for professional cartography and advance
 
 #### Core Tool: `export_benchmark_to_gpkg.py`
 Converts results to GeoPackage (`.gpkg`) format.
-- **Layers**: Includes both "Long" (for QGIS Atlas) and "Wide" (for side-by-side comparison) attribute tables.
+- **Layers**:
+  - `all_results`: one row per tile and comparison, with `Processing` (Static / Historic), `Product`, `Region`, `Year`, `Comparison`, `TileID`, the overall metrics of `*_all_metrics_summary.csv` (mIoU skipped), `OA_area` / `OA_area_SE` (area-based OA and its standard error), `Pixel_Size_m`, `Valid_Pixels`, `Common_Area_ha`, `Footprint`;
+  - `results_comparison_wide`: one row per tile (and processing / region / year), one column per metric and comparison, e.g. `Overall_Accuracy_molca_esa_cci_ph2` next to `Overall_Accuracy_molcx_MixOAMajor_3_067_esa_cci_ph2`;
+  - `class_results`: one row per tile, comparison and class: `UA`, `PA`, `F1`, `p_map`, `p_ref`, `Area_map_ha`, `Area_est_ha`, each with `<metric>_SE`, plus `CCI_Pixels` / `Reference_Pixels` (Olofsson et al. 2014 with CCI = map, as in the pack; UA / PA / F1 equal the pixel-count values of `*_classification_report.csv`).
+- **Tile footprint**: the extent of the tile's raster in `<Region>_<Year>_UTM/Tiffs/` (the real Sentinel-2 tile in its UTM CRS, densified every 1 km and reprojected to WGS-84, so the grid rotation is kept); the pixel size is read from it too. Without a raster: the boundary of the 100 km MGRS square (`Footprint = mgrs`; the Sentinel-2 tile is 109.8 km).
+- **Skipped tiles**: when a `compare_*` folder has `.done` markers, only the tiles with a marker are exported (folders without any marker, from before the resume mechanism, are exported entirely). Tiles without a marker, with an unreadable CSV, without a tile id or without a footprint are listed with the reason in `<output>.skipped.csv` and counted in the log.
+- **Several folders**: `--input_dir` takes several comparison set folders (e.g. the MOLCA and the MOLCOPA one) and writes them into one file; `--output` is then required. The same tile and comparison twice is an error.
+- **Output and exit code**: all layers are built first and written to a new file that replaces the old one, so no layer of an older run survives; on an error the old file is left untouched. Exit code 1 when an input folder is missing, nothing could be exported, or the layers could not be built or written.
 - **Usage**:
   ```bash
   python3 comparator/export_benchmark_to_gpkg.py --input_dir "/path/to/benchmark_tiles"
+  python3 comparator/export_benchmark_to_gpkg.py --input_dir <MOLCA>/Siberia_2019_UTM/Comparison/cci_ph2_cycle2 \
+      <MOLCOPA>/Siberia_2019_UTM/Comparison/cci_ph2_cycle2 --output combined.gpkg
   ```
 
 #### 🌻 Batch Script: `batch_export_gpkg.sh`
-Automates the export process for every `<Region>_<Year>_UTM/Comparison/<COMPARISON_SET>` folder (output: `<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg`).
-- **Configuration** (environment): `COMPARISON_SET` (default `benchmark_tiles`), `PROCESSING_ROOT` (folder to scan, default: the CCI HRLC volume), `PYTHON` (default `python3`).
+Automates the export process for every `<Region>_<Year>_UTM/Comparison/<COMPARISON_SET>` folder of the product trees `$PROCESSING_ROOT/{Historic,Static}_products_processing/<product>` (output: `<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg`), then writes all of them into one combined file.
+- **Configuration** (environment): `COMPARISON_SET` (default `benchmark_tiles`), `PRODUCTS` (default `MOLCOPA`, e.g. `"MOLCA MOLCOPA"`), `PROCESSING_ROOT` (default: the CCI HRLC volume), `COMBINED_GPKG` (default `$PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/benchmark_results.gpkg`; `none` = no combined file), `PYTHON` (default `python3`). Exit code 1 when an export failed.
 - **Usage**:
   ```bash
   ./comparator/batch_export_gpkg.sh
-  COMPARISON_SET=cci_ph2_cycle2 ./comparator/batch_export_gpkg.sh
+  COMPARISON_SET=cci_ph2_cycle2 PRODUCTS="MOLCA MOLCOPA" ./comparator/batch_export_gpkg.sh
   ```
 
 ---

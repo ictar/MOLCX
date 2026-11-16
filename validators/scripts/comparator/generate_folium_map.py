@@ -33,7 +33,6 @@ import matplotlib.pyplot as plt
 import mgrs as mgrs_lib
 import numpy as np
 import pandas as pd
-import seaborn as sns
 from folium import LayerControl
 from matplotlib import cm, colors
 
@@ -101,137 +100,172 @@ def score_to_color(value: float, cmap_name: str = "RdYlGn") -> str:
 # Chart helpers
 # ---------------------------------------------------------------------------
 
-def make_popup_chart(tid: str, tile_all_comps: dict) -> str:
+COMP_COLORS = ["#4C78A8", "#F58518", "#54A24B", "#B279A2", "#E45756", "#72B7B2", "#9D755D", "#EECA3B", "#BAB0AC"]
+
+
+def make_popup_chart(classes, comp_labels, per_comp_metrics) -> str:
     """
-    Return a base64-encoded PNG string showing PA, UA, and F1
-    for this tile across all comparisons.
+    One compact chart (base64 PNG, shown 340 px wide) of PA / UA / F1 per class and map:
+    for every class one bar per map = F1, with PA (down triangle) and UA (up triangle) on the bar.
+    classes: x order (as in the popup table); per_comp_metrics: [{class: {"PA", "UA", "F1"}}] per map.
     """
-    sns.set_theme(style="whitegrid", context="notebook")
-    # 3 rows, 1 column for PA, UA, F1
-    fig, axes = plt.subplots(3, 1, figsize=(8, 12), sharex=True)
+    n_comp = len(comp_labels)
+    fig, ax = plt.subplots(figsize=(3.4, 2.1), dpi=160)
+    width = 0.8 / max(n_comp, 1)
+    x = np.arange(len(classes))
+    for j, (label, metrics) in enumerate(zip(comp_labels, per_comp_metrics)):
+        color = COMP_COLORS[j % len(COMP_COLORS)]
+        xs = x - 0.4 + width * (j + 0.5)
 
-    records = []
-    for comp_name, info in tile_all_comps.items():
-        if not info: continue
-        metrics_list = info.get("class_metrics", [])
-        short_comp = comp_name.replace("compare_", "")
-        for m in metrics_list:
-            records.append({
-                "Comparison": short_comp, 
-                "Class": m["Class"], 
-                "PA": float(m["PA"]),
-                "UA": float(m["UA"]),
-                "F1": float(m["F1"])
-            })
-
-    if records:
-        df = pd.DataFrame(records)
-        target_metrics = ["PA", "UA", "F1"]
-        for idx, metric in enumerate(target_metrics):
-            sns.lineplot(data=df, x="Class", y=metric, hue="Comparison", marker='o', markersize=8, linewidth=2, ax=axes[idx])
-            axes[idx].set_ylim(0, 1.1)
-            axes[idx].set_ylabel(metric)
-            if idx == 0:
-                axes[idx].set_title(f"Class-wise Performance: {tid}", fontsize=14)
-            if idx < 2:
-                axes[idx].get_legend().remove()
-            else:
-                axes[idx].legend(title="Comparison", bbox_to_anchor=(0.5, -0.3), loc='upper center', ncol=2)
-                axes[idx].tick_params(axis="x", labelsize=10, rotation=35)
-    else:
-        for ax in axes:
-            ax.text(0.5, 0.5, "No Data", ha="center", va="center")
-
-    plt.tight_layout()
-    buf = io.BytesIO()
-    plt.savefig(buf, format="png", dpi=100)
-    plt.close(fig)
-    buf.seek(0)
-    return base64.b64encode(buf.read()).decode("utf-8")
-
-
-def build_popup_html(tid: str, tile_all_comps: dict) -> str:
-    """Build a rich HTML popup string with a combined table and chart."""
-    chart_b64 = make_popup_chart(tid, tile_all_comps)
-
-    comp_names = sorted([c for c in tile_all_comps.keys() if tile_all_comps[c]])
-    th_cols = "".join([f"<th style='text-align:right;padding:3px'>{c.replace('compare_', '')}</th>" for c in comp_names])
-
-    # 1. Main Metrics Table (OA, Kappa, F1)
-    metric_rows = ""
-    key_order = ["Overall_Accuracy", "Kappa", "F1"]
-    for k in key_order:
-        td_cols = ""
-        has_data = False
-        for c in comp_names:
-            info = tile_all_comps[c]
-            val = info["metrics"].get(k, None)
-            if val is not None:
-                has_data = True
+        def values(field):
+            out = []
+            for cls in classes:
                 try:
-                    v_fmt = f"{float(val):.4f}"
-                except:
-                    v_fmt = str(val)
-            else:
-                v_fmt = "-"
-            td_cols += f"<td style='text-align:right'>{v_fmt}</td>"
-        if has_data:
-            metric_rows += f"<tr style='border-bottom:1px solid #ddd'><td><b>{k}</b></td>{td_cols}</tr>"
+                    out.append(float(metrics.get(cls, {}).get(field)))
+                except (TypeError, ValueError):
+                    out.append(np.nan)
+            return np.array(out)
 
-    # 2. Class Support Table
-    # Headers for each comparison
-    th_sup_cols = "".join([f"<th style='text-align:right;padding:2px'>{c.replace('compare_', '')}</th>" for c in comp_names])
-    
-    support_rows = ""
-    # Get a master list of classes (ordered as found)
-    all_classes = []
+        ax.bar(xs, values("F1"), width=width * 0.9, color=color, alpha=0.85, label=label, zorder=2)
+        marker_size = 16 if n_comp <= 2 else 9
+        ax.scatter(xs, values("PA"), marker="v", s=marker_size, color="#222", linewidths=0, zorder=3)
+        ax.scatter(xs, values("UA"), marker="^", s=marker_size, color="#222", linewidths=0, zorder=3)
+
+    ax.set_ylim(0, 1.02)
+    ax.set_yticks([0, 0.5, 1])
+    ax.set_xticks(x)
+    ax.set_xticklabels([c if len(c) <= 10 else c[:9] + "." for c in classes], rotation=35, ha="right", fontsize=6.5)
+    ax.tick_params(axis="y", labelsize=6.5, length=2, pad=1)
+    ax.tick_params(axis="x", length=0, pad=1)
+    ax.yaxis.grid(True, color="#e5e5e5", linewidth=0.5, zorder=0)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_linewidth(0.5)
+        ax.spines[side].set_color("#999")
+    ax.set_xlim(-0.5, len(classes) - 0.5)
+
+    # legend: maps (colours) + markers
+    handles = [plt.Rectangle((0, 0), 1, 1, color=COMP_COLORS[j % len(COMP_COLORS)], alpha=0.85) for j in range(n_comp)]
+    names = [f"F1 {l}" if n_comp == 1 else l for l in comp_labels]
+    handles += [plt.Line2D([], [], marker="v", linestyle="none", color="#222", markersize=4),
+                plt.Line2D([], [], marker="^", linestyle="none", color="#222", markersize=4)]
+    names += ["PA", "UA"]
+    ax.legend(handles, names, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=min(len(names), 6),
+              fontsize=6.5, frameon=False, handlelength=1.0, handletextpad=0.3, columnspacing=0.8, borderaxespad=0.2)
+
+    fig.tight_layout(pad=0.3)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return base64.b64encode(buf.getvalue()).decode("utf-8")
+
+
+def short_comp_name(comp_name: str) -> str:
+    """compare_molcx_MixOAMajor_3_067_esa_cci_ph2 -> MixOAMajor_3_067, compare_molca_esa_cci_ph2 -> MOLCA."""
+    name = comp_name.replace("compare_", "", 1)
+    name = re.sub(r'_esa_cci_ph\d+$', '', name)
+    if name.startswith("molcx_"):
+        name = name[len("molcx_"):]
+    if name == "molca":
+        return "MOLCA"
+    match = re.match(r'^(Majority|MixOAMajor)_\d+_(\d+)$', name)  # e.g. MixOAMajor_3_067 -> Mix 0.67
+    if match:
+        digits = match.group(2)
+        threshold = float(f"{digits[0]}.{digits[1:]}") if len(digits) > 1 else float(digits)
+        return f"{'Mix' if match.group(1) == 'MixOAMajor' else 'Maj'} {threshold:g}"
+    return name
+
+
+def _cell(value, bold=False, pad="1px 3px"):
+    """Table cell coloured like the map (red-yellow-green over 0-1)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return "<td style='text-align:center;color:#999'>-</td>"
+    weight = "font-weight:600;" if bold else ""
+    return (f"<td style='text-align:center;padding:{pad};{weight}"
+            f"background:{score_to_color(v)}cc'>{v:.2f}</td>")
+
+
+SUMMARY_METRICS = [("Overall_Accuracy", "OA"), ("Kappa", "Kappa"), ("MCC", "MCC")]
+
+
+def build_popup_html(tid: str, tile_all_comps: dict, with_chart: bool = True) -> str:
+    """
+    Compact popup: one summary row per comparison (OA / Kappa / MCC) and one class table, cells coloured by value.
+    With one or two comparisons the class table shows PA / UA / F1 per comparison, with more only F1.
+    Classes are sorted by their share of the reference pixels (Support); hover a class for its pixel count.
+    with_chart=True adds one compact chart below the table: F1 bars per class and map, PA / UA markers.
+    """
+    comp_names = sorted(c for c in tile_all_comps if tile_all_comps[c])
+    labels = [short_comp_name(c) for c in comp_names]
+    th = "padding:2px 3px;background:#f0f0f0;font-weight:600"
+
+    # 1. summary: one row per comparison
+    summary_head = "".join(f"<th style='{th}'>{short}</th>" for _, short in SUMMARY_METRICS)
+    summary_rows = ""
+    for c, label in zip(comp_names, labels):
+        metrics = tile_all_comps[c]["metrics"]
+        summary_rows += (f"<tr><td style='padding:1px 3px;white-space:nowrap' title='{c}'>{label}</td>"
+                         + "".join(_cell(metrics.get(k), bold=(k == "Overall_Accuracy")) for k, _ in SUMMARY_METRICS)
+                         + "</tr>")
+
+    # 2. classes x comparisons
+    per_comp = {c: {m["Class"]: m for m in tile_all_comps[c].get("class_metrics", [])} for c in comp_names}
+    support = {}
     for c in comp_names:
-        for m in tile_all_comps[c].get("class_metrics", []):
-            if m["Class"] not in all_classes:
-                all_classes.append(m["Class"])
-    
-    for cls in all_classes:
-        td_sup_cols = ""
+        for cls, m in per_comp[c].items():
+            try:
+                support[cls] = max(support.get(cls, 0), int(float(m.get("Support", 0))))
+            except (TypeError, ValueError):
+                support.setdefault(cls, 0)
+    total = sum(support.values()) or 1
+    classes = sorted(support, key=lambda k: -support[k])
+    fields = ["PA", "UA", "F1"] if len(comp_names) <= 2 else ["F1"]
+    wide = len(comp_names) * len(fields) > 3  # two maps x PA / UA / F1: smaller font and narrower class column
+    pad, class_width = ("0 2px", 72) if wide else ("1px 3px", 110)
+
+    if len(comp_names) > 1:
+        group_head = "<tr><th></th><th></th>" + "".join(
+            f"<th colspan='{len(fields)}' style='{th};border-left:2px solid #fff;white-space:normal'>{label}</th>" for label in labels) + "</tr>"
+    else:
+        group_head = ""
+    field_head = (f"<tr><th style='{th};text-align:left'>Class</th><th style='{th}' title='share of the reference pixels'>%</th>"
+                  + "".join(f"<th style='{th}'>{f}</th>" for _ in comp_names for f in fields) + "</tr>")
+    class_rows = ""
+    for cls in classes:
+        share = 100 * support[cls] / total
+        row = (f"<tr title='{support[cls]:,} reference pixels'>"
+               f"<td style='padding:1px 3px;white-space:nowrap;max-width:{class_width}px;overflow:hidden;text-overflow:ellipsis'>{cls}</td>"
+               f"<td style='text-align:right;padding:1px 3px;color:#555'>{share:.0f}</td>")
         for c in comp_names:
-            sup_val = "-"
-            for m in tile_all_comps[c].get("class_metrics", []):
-                if m["Class"] == cls:
-                    try:
-                        sup_val = f"{int(m.get('Support', 0))}"
-                    except:
-                        sup_val = str(m.get('Support', "-"))
-                    break
-            td_sup_cols += f"<td style='text-align:right'>{sup_val}</td>"
-        support_rows += f"<tr style='border-bottom:1px solid #eee'><td>{cls}</td>{td_sup_cols}</tr>"
+            m = per_comp[c].get(cls, {})
+            row += "".join(_cell(m.get(f), bold=(f == "F1"), pad=pad) for f in fields)
+        class_rows += row + "</tr>"
 
-    html = f"""
-    <div style="font-family:sans-serif;width:480px">
-      <h4 style="margin:4px 0;color:#333">Tile: {tid}</h4>
-      
-      <p style="font-size:12px;margin:8px 0 4px 0"><b>Summary Metrics</b></p>
-      <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:10px">
-        <tr style="background:#f0f0f0">
-          <th style="text-align:left;padding:3px">Metric</th>
-          {th_cols}
-        </tr>
-        {metric_rows}
+    chart = ""
+    if with_chart:
+        png = make_popup_chart(classes, labels, [per_comp[c] for c in comp_names])
+        chart = f"<img src='data:image/png;base64,{png}' style='width:100%;margin-top:4px'/>"
+
+    return f"""
+    <div style="font-family:sans-serif;font-size:11px;width:340px">
+      <div style="font-size:13px;font-weight:700;margin:0 0 4px 0">Tile {tid}</div>
+      <table style="border-collapse:collapse;width:100%;margin-bottom:6px">
+        <tr><th style="{th};text-align:left">Map</th>{summary_head}</tr>
+        {summary_rows}
       </table>
-
-      <p style="font-size:12px;margin:8px 0 4px 0"><b>Class Support (Pixels)</b></p>
-      <div style="max-height:150px;overflow-y:auto;border:1px solid #ddd;margin-bottom:10px">
-        <table style="width:100%;border-collapse:collapse;font-size:10px">
-          <tr style="background:#f9f9f9;position:sticky;top:0">
-            <th style="text-align:left;padding:2px">Class</th>
-            {th_sup_cols}
-          </tr>
-          {support_rows}
+      <div style="max-height:220px;overflow-y:auto">
+        <table style="border-collapse:collapse;width:100%;font-size:{'10px' if wide else '11px'}">
+          {group_head}{field_head}
+          {class_rows}
         </table>
       </div>
-
-      <img src="data:image/png;base64,{chart_b64}" style="width:100%;border-radius:4px"/>
+      <div style="color:#777;font-size:10px;margin-top:3px">PA / UA / F1 per class (CCI vs reference map); % = share of the reference pixels</div>
+      {chart}
     </div>
     """
-    return html
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +359,7 @@ def add_colorbar_legend(m: folium.Map):
 # Main map builder
 # ---------------------------------------------------------------------------
 
-def build_map(data: dict, output_path: Path, year: int = 2019):
+def build_map(data: dict, output_path: Path, year: int = 2019, popup_chart: bool = True):
     # Start centred on the world; Folium will fit bounds later
     m = folium.Map(location=[0, 20], zoom_start=4, tiles=None)
 
@@ -359,6 +393,7 @@ def build_map(data: dict, output_path: Path, year: int = 2019):
     target_metrics = ["Overall_Accuracy", "Kappa"]
 
     grouped_layers = {}
+    popup_cache = {}  # tid -> popup HTML
 
     # Iterate over combinations of (Comparison, Metric)
     for comp_idx, (comp_name, tile_dict) in enumerate(sorted(data.items())):
@@ -407,10 +442,11 @@ def build_map(data: dict, output_path: Path, year: int = 2019):
                 # Gather data for ALL comparisons for this specific tile
                 tile_all_comps = {c_name: data[c_name].get(tid) for c_name in data if tid in data[c_name]}
 
-                popup_html = build_popup_html(tid, tile_all_comps)
+                if tid not in popup_cache:
+                    popup_cache[tid] = build_popup_html(tid, tile_all_comps, with_chart=popup_chart)
                 popup = folium.Popup(
-                    folium.Html(popup_html, script=True),
-                    max_width=500,
+                    folium.Html(popup_cache[tid], script=True),
+                    max_width=360,
                 )
 
                 tooltip_text = (
@@ -475,6 +511,10 @@ if __name__ == "__main__":
         "--year", type=int, default=2019,
         help="Imagery year for the Sentinel-2 basemap (e.g. 2019)."
     )
+    parser.add_argument(
+        "--no_popup_chart", action="store_true",
+        help="Popups with the tables only, without the PA / UA / F1 chart (smaller HTML)."
+    )
     args = parser.parse_args()
 
     input_dir = Path(args.input_dir)
@@ -488,4 +528,4 @@ if __name__ == "__main__":
     total_tiles = sum(len(v) for v in data.values())
     print(f"Found {len(data)} comparison group(s), {total_tiles} tile entries total.")
 
-    build_map(data, output_path, year=args.year)
+    build_map(data, output_path, year=args.year, popup_chart=not args.no_popup_chart)

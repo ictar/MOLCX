@@ -1,41 +1,79 @@
 #!/bin/bash
 # Usage: ./batch_export_gpkg.sh
 #   COMPARISON_SET=cci_ph2_cycle2 ./batch_export_gpkg.sh      sub-folder of <Region>_<Year>_UTM/Comparison/ (default: benchmark_tiles)
-#   PROCESSING_ROOT=/other/MOLCX_processing ./batch_export_gpkg.sh   folder to scan (default: the CCI HRLC volume)
+#   PRODUCTS="MOLCA MOLCOPA" ./batch_export_gpkg.sh            products to scan (default: MOLCOPA)
+#   PROCESSING_ROOT=/other/MOLCX_processing ./batch_export_gpkg.sh   (default: the CCI HRLC volume)
+#   COMBINED_GPKG=/path/to/all.gpkg ./batch_export_gpkg.sh      every folder found in one file
+#     (default: $PROCESSING_ROOT/comparison_summary/<PRODUCTS>/<COMPARISON_SET>/benchmark_results.gpkg; "none" = skip)
 #   PYTHON=/path/to/python ./batch_export_gpkg.sh             (default: python3)
-# Writes <Region>_<Year>_UTM/Comparison/<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg
+# Writes <Region>_<Year>_UTM/Comparison/<COMPARISON_SET>/aggregated_results/benchmark_results.gpkg per folder,
+# and the combined file with Product / Region / Year columns (wide layer: one row per tile, one column per
+# metric and comparison, e.g. MOLCA and MOLCOPA side by side).
 
 # Configuration
 COMPARISON_SET="${COMPARISON_SET:-benchmark_tiles}"
-BASE_SCAN_DIR="${PROCESSING_ROOT:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing}"
+PRODUCTS="${PRODUCTS:-MOLCOPA}"
+PROCESSING_ROOT="${PROCESSING_ROOT:-/Volumes/CCI HRLC/CCI_HRLC/Phase2/Processing_and_data_descriptions/MOLCX_processing}"
 PYTHON="${PYTHON:-python3}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PYTHON_SCRIPT="$SCRIPT_DIR/export_benchmark_to_gpkg.py"
+PRODUCT_NAME="${PRODUCTS// /_}"
+COMBINED_GPKG="${COMBINED_GPKG:-$PROCESSING_ROOT/comparison_summary/$PRODUCT_NAME/$COMPARISON_SET/benchmark_results.gpkg}"
+
+# Base directories to scan for comparison results (the product trees only, not the whole root)
+BASE_SCAN_DIRS=()
+for product in $PRODUCTS; do
+    BASE_SCAN_DIRS+=("$PROCESSING_ROOT/Historic_products_processing/$product" "$PROCESSING_ROOT/Static_products_processing/$product")
+done
 
 echo "=========================================================="
-echo "   MOLCX Batch GeoPackage Export Tool ($COMPARISON_SET)"
+echo "   MOLCX Batch GeoPackage Export Tool ($PRODUCTS, $COMPARISON_SET)"
 echo "=========================================================="
-echo "Scanning in: $BASE_SCAN_DIR"
 
-# Find all 'Comparison/<COMPARISON_SET>' directories
-find "$BASE_SCAN_DIR" -type d -path "*_UTM/Comparison/$COMPARISON_SET" | while read -r target_dir; do
+# Find all 'Comparison/<COMPARISON_SET>' directories under paths ending in '_UTM'
+TARGET_DIRS=()
+for BASE_SCAN_DIR in "${BASE_SCAN_DIRS[@]}"; do
+    if [ ! -d "$BASE_SCAN_DIR" ]; then
+        echo ">> [SKIPPED] $BASE_SCAN_DIR does not exist."
+        continue
+    fi
+    echo "Scanning in: $BASE_SCAN_DIR"
+    while read -r target_dir; do
+        TARGET_DIRS+=("$target_dir")
+    done < <(find "$BASE_SCAN_DIR" -type d -path "*_UTM/Comparison/$COMPARISON_SET" | sort)
+done
+
+status=0
+for target_dir in "${TARGET_DIRS[@]}"; do
     echo ""
     echo "----------------------------------------------------------"
     echo ">> [TARGET] $target_dir"
-
-    parent_path=$(dirname "$(dirname "$target_dir")")
-    parent_dir_name=$(basename "$parent_path")
-
+    parent_dir_name=$(basename "$(dirname "$(dirname "$target_dir")")")
     echo ">> [PROCESS] Exporting GPKG for: $parent_dir_name"
-
     if "$PYTHON" "$PYTHON_SCRIPT" --input_dir "$target_dir"; then
         echo ">> [SUCCESS] GPKG exported for $parent_dir_name"
     else
         echo ">> [ERROR] Failed to export GPKG for $parent_dir_name"
+        status=1
     fi
 done
+
+if [ ${#TARGET_DIRS[@]} -eq 0 ]; then
+    echo ">> [WARNING] no '*_UTM/Comparison/$COMPARISON_SET' folder found"
+elif [ "$COMBINED_GPKG" != "none" ]; then
+    echo ""
+    echo "----------------------------------------------------------"
+    echo ">> [COMBINED] ${#TARGET_DIRS[@]} folders -> $COMBINED_GPKG"
+    if "$PYTHON" "$PYTHON_SCRIPT" --input_dir "${TARGET_DIRS[@]}" --output "$COMBINED_GPKG"; then
+        echo ">> [SUCCESS] combined GPKG exported"
+    else
+        echo ">> [ERROR] Failed to export the combined GPKG"
+        status=1
+    fi
+fi
 
 echo ""
 echo "=========================================================="
 echo "   Batch Export Finished!"
 echo "=========================================================="
+exit $status

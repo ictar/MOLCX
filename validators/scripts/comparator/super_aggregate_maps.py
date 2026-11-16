@@ -401,6 +401,15 @@ DASHBOARD_TEMPLATE = """
 </html>
 """
 
+def parse_product(path):
+    """Product of a map: the folder after <Historic|Static>_products_processing (e.g. MOLCA, MOLCOPA), or None."""
+    parts = Path(path).parts
+    for i, part in enumerate(parts[:-1]):
+        if part.endswith("_products_processing"):
+            return parts[i + 1]
+    return None
+
+
 def parse_metadata(path):
     """
     Extracts Region and Year from a path like:
@@ -466,6 +475,10 @@ def main():
     maps_data = []
     for i, path in enumerate(map_files):
         region, year = parse_metadata(path)
+        product = parse_product(path)
+        if product and len({parse_product(p) for p in map_files}) > 1:
+            # several products (e.g. MOLCA and MOLCOPA) of the same region / year: tell them apart
+            region = f"{region} \u00b7 {product}"
         
         # Calculate relative path from dashboard output location to the map file
         try:
