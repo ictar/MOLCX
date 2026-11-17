@@ -91,6 +91,34 @@ def OA_csv2gpkg(oa_csv, tiles_def, out_path):
     else:
         print("Warning: No matching ID found between CSV and GPKG!")
     
+def metrics_from_confusion_matrix(cm):
+    """The scalar metrics of calculate_comprehensive_metrics (except mIoU) from a confusion matrix with
+    rows = ground truth (y_true) and columns = prediction (y_pred), same classes in the same order; equal to the
+    sklearn values on the pixels the matrix counts. Used where only the matrices are available, e.g. for a subset
+    of pixels obtained as the difference of two matrices.
+
+    Returns {Overall_Accuracy, Kappa, Balanced_Accuracy, MCC, Pontius_Quantity_Disagreement,
+    Pontius_Allocation_Disagreement}; NaN for every metric when the matrix is empty."""
+    cm = np.asarray(cm, dtype=float)
+    n = cm.sum()
+    names = ['Overall_Accuracy', 'Kappa', 'Balanced_Accuracy', 'MCC',
+             'Pontius_Quantity_Disagreement', 'Pontius_Allocation_Disagreement']
+    if n <= 0:
+        return {k: float('nan') for k in names}
+    true_k, pred_k, correct = cm.sum(axis=1), cm.sum(axis=0), np.trace(cm)
+    oa = correct / n
+    pe = float(np.sum(true_k * pred_k)) / n ** 2
+    kappa = (oa - pe) / (1 - pe) if pe != 1 else (1.0 if oa == 1 else 0.0)
+    present = true_k > 0  # sklearn: mean recall over the classes present in y_true
+    balanced = float(np.mean(np.diag(cm)[present] / true_k[present]))
+    cov_ytyp = correct * n - np.sum(true_k * pred_k)
+    cov_ypyp = n ** 2 - np.sum(pred_k ** 2)
+    cov_ytyt = n ** 2 - np.sum(true_k ** 2)
+    mcc = cov_ytyp / np.sqrt(cov_ytyt * cov_ypyp) if cov_ytyt * cov_ypyp > 0 else 0.0
+    quantity = float(np.sum(np.abs(pred_k - true_k))) / n / 2
+    return dict(zip(names, [float(oa), float(kappa), balanced, float(mcc), quantity, float(1 - oa - quantity)]))
+
+
 def calculate_comprehensive_metrics(y_true, y_pred, labels, label_names, out_dir, save_prefix=""):
     """
     Calculate all indices using ground truth and prediction：IoU, MCC, Balanced Accuracy, Pontius Disagreement

@@ -14,6 +14,13 @@ class_results            one row per tile, comparison and class: UA / PA / F1 wi
                          estimated area (ha) with standard errors (Olofsson et al. 2014, CCI = map, reference =
                          MOLCA / MOLCOPA; area_estimation.stratified_estimates, as in build_cci_benchmark_pack.py)
 
+Extra pixels of a MOLCOPA map ("<map> only", e.g. comparison molcx_MixOAMajor_3_067_only_esa_cci_ph2): a MOLCOPA
+map is a superset of MOLCA and identical to it where MOLCA has a value, so the confusion matrix of the pixels that
+only the MOLCOPA map labels is (MOLCOPA matrix - MOLCA matrix) of the same tile. Its metrics (indices.
+metrics_from_confusion_matrix, same values as the comparator's sklearn metrics) and area estimates are added as
+one more comparison in every layer, for every tile with both comparisons. Tiles where the difference has negative
+counts (the MOLCOPA map is not a superset there) are listed in the skipped CSV.
+
 Tile footprint: the extent of the tile's raster in <Region>_<Year>_UTM/Tiffs/ (the real Sentinel-2 tile, in its
 UTM CRS, densified and reprojected to WGS-84); without a raster, the boundary of the 100 km MGRS square
 (column Footprint = 'raster' or 'mgrs').
@@ -45,8 +52,10 @@ from shapely.geometry import Polygon, box, shape
 # validators/area_estimation.py and the pack builder's helpers (same pixel size rule as the pack)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from area_estimation import stratified_estimates  # noqa: E402
+from indices import metrics_from_confusion_matrix  # noqa: E402
 from build_cci_benchmark_pack import pixel_size_m, tile_coverage  # noqa: E402
-from tile_metric_style import (METRIC_LABELS, difference_style, metric_style, order_comparisons,  # noqa: E402
+from tile_metric_style import (REFERENCE_COMPARISON, METRIC_LABELS, difference_style,  # noqa: E402
+                               extra_comparison_name, is_extra_comparison, metric_style, order_comparisons,
                                short_comp_name, write_layer_styles)
 
 # Suppress mgrs warnings
@@ -156,8 +165,25 @@ def read_square_counts(cm_csv: Path):
     return cm.T
 
 
-def load_folder(input_dir: Path, footprints: Footprints, skipped: list):
-    """Records (overall and per class) of every compare_* folder of one comparison set folder."""
+def matrix_records(counts, px_m, base, geom):
+    """Area-based values of one tile's matrix (rows = CCI): overall fields and class rows."""
+    px_ha = px_m ** 2 / 1e4
+    est = stratified_estimates(counts, counts.sum(axis=1) * px_ha)
+    overall = {"Valid_Pixels": int(counts.to_numpy().sum()), "Common_Area_ha": est['overall']['Area'],
+               "OA_area": est['overall']['OA'], "OA_area_SE": est['overall']['OA_SE']}
+    classes = est['classes'].rename(columns={
+        'Area_map': 'Area_map_ha', 'Area_map_SE': 'Area_map_ha_SE',
+        'Area_est': 'Area_est_ha', 'Area_est_SE': 'Area_est_ha_SE'})
+    map_px, ref_px = counts.sum(axis=1), counts.sum(axis=0)
+    class_rows = [{**base, **c, "CCI_Pixels": int(map_px.get(c['Class'], 0)),
+                   "Reference_Pixels": int(ref_px.get(c['Class'], 0)), "geometry": geom}
+                  for c in classes.to_dict('records')]
+    return overall, class_rows
+
+
+def load_folder(input_dir: Path, footprints: Footprints, skipped: list, matrices=None):
+    """Records (overall and per class) of every compare_* folder of one comparison set folder.
+    matrices (dict, optional): filled with {(Processing, Region, Year, TileID, Comparison): (counts, overall row)}."""
     info, utm_dir = folder_info(input_dir)
     overall_rows, class_rows = [], []
     comp_dirs = sorted(d for d in input_dir.iterdir() if d.is_dir() and d.name.startswith("compare_"))
@@ -201,22 +227,46 @@ def load_folder(input_dir: Path, footprints: Footprints, skipped: list):
             row.update({"Pixel_Size_m": px_m, "Pixel_Size_Guessed": bool(px_fallback), "Footprint": source})
             try:
                 counts = read_square_counts(cm_csv)
-                px_ha = px_m ** 2 / 1e4
-                est = stratified_estimates(counts, counts.sum(axis=1) * px_ha)
-                row.update({"Valid_Pixels": int(counts.to_numpy().sum()), "Common_Area_ha": est['overall']['Area'],
-                            "OA_area": est['overall']['OA'], "OA_area_SE": est['overall']['OA_SE']})
-                classes = est['classes'].rename(columns={
-                    'Area_map': 'Area_map_ha', 'Area_map_SE': 'Area_map_ha_SE',
-                    'Area_est': 'Area_est_ha', 'Area_est_SE': 'Area_est_ha_SE'})
-                map_px, ref_px = counts.sum(axis=1), counts.sum(axis=0)
-                for c in classes.to_dict('records'):
-                    class_rows.append({**base, "TileID": tid, **c, "CCI_Pixels": int(map_px.get(c['Class'], 0)),
-                                       "Reference_Pixels": int(ref_px.get(c['Class'], 0)),
-                                       "geometry": geom})
+                overall, rows = matrix_records(counts, px_m, {**base, "TileID": tid}, geom)
+                row.update(overall)
+                class_rows += rows
+                if matrices is not None:
+                    matrices[(info["Processing"], info["Region"], info["Year"], tid, comp_group)] = (counts, row)
             except Exception as e:
                 print(f"  [WARN] {tid} {comp_group}: no area estimates ({type(e).__name__}: {e})")
             row["geometry"] = geom
             overall_rows.append(row)
+    return overall_rows, class_rows
+
+
+def extra_pixel_records(matrices: dict, skipped: list):
+    """Records of the "<map> only" comparisons: (MOLCOPA matrix - MOLCA matrix) per tile, see the module doc."""
+    overall_rows, class_rows = [], []
+    for (processing, region, year, tid, comp), (counts, row) in matrices.items():
+        if comp == REFERENCE_COMPARISON or not comp.startswith("molcx_"):
+            continue
+        ref = matrices.get((processing, region, year, tid, REFERENCE_COMPARISON))
+        if ref is None:
+            continue
+        name = extra_comparison_name(comp)
+        base = {k: row[k] for k in KEY_COLS if k != 'Comparison'} | {"Comparison": name}
+        labels = list(dict.fromkeys(list(counts.index) + list(ref[0].index)))
+        diff = (counts.reindex(index=labels, columns=labels, fill_value=0)
+                - ref[0].reindex(index=labels, columns=labels, fill_value=0))
+        if (diff.to_numpy() < 0).any():
+            skipped.append({**base, "File": "", "Reason": f"{comp} minus {REFERENCE_COMPARISON} has negative counts "
+                                                          f"(not a superset of MOLCA in this tile)"})
+            continue
+        if diff.to_numpy().sum() == 0:
+            skipped.append({**base, "File": "", "Reason": "no extra pixels"})
+            continue
+        new = {**base, **metrics_from_confusion_matrix(diff.T.to_numpy())}  # rows = reference (y_true)
+        for k in ("Pixel_Size_m", "Pixel_Size_Guessed", "Footprint", "geometry"):
+            new[k] = row[k]
+        overall, rows = matrix_records(diff, row["Pixel_Size_m"], base, row["geometry"])
+        new.update(overall)
+        overall_rows.append(new)
+        class_rows += rows
     return overall_rows, class_rows
 
 
@@ -273,7 +323,7 @@ def qgis_styles(layers):
 
     wide = layers["results_comparison_wide"]
     wide_styles = []
-    for comp in comps[1:]:
+    for comp in [c for c in comps[1:] if not is_extra_comparison(c)]:  # "<map> only": other pixels than MOLCA
         a, b = f"Overall_Accuracy_{comp}", f"Overall_Accuracy_{ref}"
         if a in wide.columns and b in wide.columns:
             wide_styles.append({"layer": "results_comparison_wide",
@@ -339,12 +389,18 @@ def main():
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 1. Load data
-    footprints, skipped, overall_rows, class_rows = Footprints(), [], [], []
+    footprints, skipped, overall_rows, class_rows, matrices = Footprints(), [], [], [], {}
     for p in input_paths:
         print(f"Scanning metrics in: {p}")
-        o, c = load_folder(p, footprints, skipped)
+        o, c = load_folder(p, footprints, skipped, matrices)
         overall_rows += o
         class_rows += c
+    o, c = extra_pixel_records(matrices, skipped)
+    if o:
+        print(f"Extra pixels of the MOLCOPA maps (MOLCOPA - MOLCA matrices): {len(o)} tile records, "
+              f"comparisons {sorted({r['Comparison'] for r in o})}")
+    overall_rows += o
+    class_rows += c
     skipped_csv = output_path.with_suffix(".skipped.csv")
     pd.DataFrame(skipped, columns=KEY_COLS + ['File', 'Reason']).to_csv(skipped_csv, index=False)
     if skipped:

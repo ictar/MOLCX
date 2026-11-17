@@ -5,6 +5,8 @@ plot_tile_metric_map.py
 Static tile maps from the GeoPackage of export_benchmark_to_gpkg.py: one figure per region / year and metric,
 one panel per map (MOLCA, MOLCOPA strategies) with every tile coloured by the metric and its value printed on the
 cell, plus one difference panel per map against the reference (MOLCA when present: map - MOLCA).
+When the GeoPackage has the extra pixels of a map ("<map> only", export_benchmark_to_gpkg.py), that panel
+replaces the map's difference panel: MOLCA | Mix | Mix only.
 
 Neighbouring MGRS tiles overlap (about 10 km on each side, more across UTM zone boundaries). To keep the map
 readable every tile is drawn as the part of its footprint that is closer to its own centre than to any other
@@ -43,7 +45,9 @@ from matplotlib.colors import BoundaryNorm, ListedColormap  # noqa: E402
 
 from tile_cells import display_cells, local_crs  # noqa: E402
 from tile_metric_style import (DIV_COLORS, DIV_EDGES, HALO, METRIC_LABELS, NO_DATA, SEQ_COLORS,  # noqa: E402
-                               SEQ_EDGES, TEXT_INK, order_comparisons, short_comp_name)
+                               SEQ_EDGES, TEXT_INK, extra_comparison_name, is_extra_comparison,
+                               order_comparisons,
+                               short_comp_name)
 
 AXIS_INK = "#6b6b68"
 PANEL_MIN_IN, PANEL_MAX_IN = 4.2, 9.0   # panel width (inches)
@@ -130,7 +134,7 @@ def add_scale_and_north(ax, minx, miny, maxx, maxy, strip, scale_bar=True):
         ax.text(x0, y + h * 2, "0", ha="center", va="bottom", fontsize=7, color=TEXT_INK, clip_on=False)
         ax.text(x0 + length, y + h * 2, f"{length / 1000:g} km", ha="center", va="bottom", fontsize=7,
                 color=TEXT_INK, clip_on=False)
-        xa = x0 + length + width * 0.08
+        xa = x0 + length + max(width * 0.08, length * 0.6)  # clear of the "<length> km" label
     # north arrow
     ya0, ya1 = miny - strip * 0.75, miny - strip * 0.2
     ax.annotate("", xy=(xa, ya1), xytext=(xa, ya0), clip_on=False, zorder=5,
@@ -167,7 +171,8 @@ def plot_group(group, metric, out_dir, labels, crs=None):
     tiles = tiles.set_geometry(display_cells(tiles.geometry))  # the GPKG has the real, overlapping footprints
     cell_w = median_cell_width(tiles)
     diff_cols = []
-    for comp in comps[1:]:
+    # difference panel only for maps without a "<map> only" panel (which shows where the map differs from MOLCA)
+    for comp in [c for c in comps[1:] if not is_extra_comparison(c) and extra_comparison_name(c) not in comps]:
         col = f"diff::{comp}"
         tiles[col] = tiles[comp] - tiles[ref]
         diff_cols.append((comp, col))

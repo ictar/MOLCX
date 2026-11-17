@@ -229,3 +229,26 @@ def test_pa_ua_renaming_check(tmp_path):
     # verify not existing
     assert "recall" not in cols
     assert "precision" not in cols
+
+def test_metrics_from_confusion_matrix_matches_sklearn():
+    import numpy as np
+    from sklearn.metrics import (accuracy_score, balanced_accuracy_score, cohen_kappa_score, confusion_matrix,
+                                 matthews_corrcoef)
+    from indices import metrics_from_confusion_matrix
+    rng = np.random.default_rng(1)
+    labels = [1, 2, 3, 4, 5]
+    for _ in range(20):
+        y_true = rng.choice(labels, 3000, p=[0.6, 0.2, 0.1, 0.1, 0.0])  # class 5 never in y_true
+        y_pred = np.where(rng.random(3000) < 0.8, y_true, rng.choice(labels, 3000))
+        cm = confusion_matrix(y_true, y_pred, labels=labels)
+        m = metrics_from_confusion_matrix(cm)
+        assert np.isclose(m['Overall_Accuracy'], accuracy_score(y_true, y_pred))
+        assert np.isclose(m['Kappa'], cohen_kappa_score(y_true, y_pred))
+        assert np.isclose(m['MCC'], matthews_corrcoef(y_true, y_pred))
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert np.isclose(m['Balanced_Accuracy'], balanced_accuracy_score(y_true, y_pred))
+        assert np.isclose(m['Pontius_Quantity_Disagreement'] + m['Pontius_Allocation_Disagreement'],
+                          1 - m['Overall_Accuracy'])
+    assert np.isnan(metrics_from_confusion_matrix(np.zeros((3, 3)))['Kappa'])

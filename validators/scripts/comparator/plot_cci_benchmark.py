@@ -39,7 +39,7 @@ from plot_molcopa_valid_ratio import (  # noqa: E402
     region_name, save, stack_order, style_axes,
 )
 from plot_molcopa_accuracy import (  # noqa: E402
-    add_colorbar, add_note, draw_accuracy_coverage, heat_cmap, repel_labels, set_colors,
+    MAJORITY_PREFIX, add_colorbar, add_note, draw_accuracy_coverage, heat_cmap, repel_labels, set_colors,
 )
 from aggregate_molcopa_results import threshold_display_name  # noqa: E402
 # the MOLCA map colours, so the composition bars match the maps
@@ -62,8 +62,10 @@ OA_COLOR, KAPPA_COLOR, F1_COLOR = CATEGORICAL[0], CATEGORICAL[2], CATEGORICAL[1]
 DIVERGING = LinearSegmentedColormap.from_list("diverging", ["#184f95", "#6da7ec", "#f0efec", "#f4a3a2", "#a32826"])
 DIVERGING.set_bad(SURFACE)
 
-PRODUCT_NOTE = ("2019: CCI HRLC10 vs static MOLCOPA (10 m); 2024: CCI HRLC30 vs historic MOLCOPA (30 m). "
-                "Different products, so differences between years are not changes over time.")
+PRODUCT_NOTES = {'2019': "2019: CCI HRLC10 vs static MOLCOPA (10 m)",
+                 '2024': "2024: CCI HRLC30 vs historic MOLCOPA (30 m)"}
+SEVERAL_YEARS_NOTE = "Different products, so differences between years are not changes over time."
+LABEL_BOTH_PANELS_MAX = 4  # strategies: up to this many, the kappa panel is labelled too
 AGREEMENT_NOTE = "Agreement is computed on pixels labelled in both maps, pooled over the benchmark tiles."
 CLASS_F1_NOTE = (f"Class F1: mean F1 over the classes with at least {MIN_CLASS_SHARE:.0%} of the common valid pixels "
                  f"in either map, each class weighted equally.")
@@ -93,15 +95,30 @@ def as_evaluation_frame(pm):
     })
 
 
-def agreement_legend(fig, years, colors):
-    handles = [plt.Line2D([], [], linestyle='none', marker='o', markersize=7, markerfacecolor=colors[y],
-                          markeredgecolor=SURFACE) for y in years]
-    handles += [plt.Line2D([], [], linestyle='none', marker='o', markersize=7, markerfacecolor=MUTED,
-                           markeredgecolor=SURFACE),
-                plt.Line2D([], [], linestyle='none', marker='D', markersize=6, markerfacecolor=MUTED,
-                           markeredgecolor=SURFACE)]
-    labels = list(years) + ["Majority family (joined, loose to strict)", "N, N-1, MixOAMajor"]
-    fig.legend(handles, labels, loc='outside right upper', frameon=False, fontsize=8)
+def product_note(years):
+    """The product line of the years shown (and the warning about comparing years when there are several)."""
+    parts = [PRODUCT_NOTES.get(str(y), f"{y}: CCI HRLC vs MOLCOPA") for y in years]
+    return "; ".join(parts) + "." + (f" {SEVERAL_YEARS_NOTE}" if len(years) > 1 else "")
+
+
+def agreement_legend(fig, years, colors, strategies, thr_labels):
+    """Only what the figure shows: the colour per year when there are several years, the marker per strategy
+    family when both families are present (circle = Majority family, joined; diamond = the others, named)."""
+    handles, labels = [], []
+    if len(years) > 1:
+        handles += [plt.Line2D([], [], linestyle='none', marker='o', markersize=7, markerfacecolor=colors[y],
+                               markeredgecolor=SURFACE) for y in years]
+        labels += list(years)
+    majority = [t for t in strategies if t.startswith(MAJORITY_PREFIX)]
+    others = [t for t in strategies if t not in majority]
+    if majority and others:
+        handles += [plt.Line2D([], [], linestyle='none', marker='o', markersize=7, markerfacecolor=MUTED,
+                               markeredgecolor=SURFACE),
+                    plt.Line2D([], [], linestyle='none', marker='D', markersize=6, markerfacecolor=MUTED,
+                               markeredgecolor=SURFACE)]
+        labels += ["Majority family (joined, loose to strict)", ", ".join(thr_labels.get(t, t) for t in others)]
+    if handles:
+        fig.legend(handles, labels, loc='outside right upper', frameon=False, fontsize=8)
 
 
 def plot_agreement_coverage(pm, out_dir, thresholds, thr_labels):
@@ -110,8 +127,11 @@ def plot_agreement_coverage(pm, out_dir, thresholds, thr_labels):
     colors = set_colors(years)
     regions = sorted(df['region'].unique())
     metrics = {'overall_acc': "Agreement with CCI HRLC (OA)", 'kappa': "Agreement with CCI HRLC (kappa)"}
-    xlabel = "MOLCOPA coverage of the benchmark tiles"
-    note = f"{AGREEMENT_NOTE} {PRODUCT_NOTE}"
+    xlabel = "Reference map coverage of the benchmark tiles"
+    note = f"{AGREEMENT_NOTE} {product_note(years)}"
+    strategies = [t for t in thresholds if t in set(df['threshold'])]
+    # with few strategies label both panels (the kappa panel cannot be read otherwise)
+    label_kappa = len(strategies) <= LABEL_BOTH_PANELS_MAX
 
     for region in regions:
         fig, axes = plt.subplots(1, 2, figsize=(14, 6), squeeze=False, layout="constrained")
@@ -120,12 +140,12 @@ def plot_agreement_coverage(pm, out_dir, thresholds, thr_labels):
             # labels only on the OA panel: the kappa panel has the same x positions
             annotations.append(draw_accuracy_coverage(ax, df[df['region'] == region], thresholds, thr_labels,
                                                       years, colors, metric, label_each_set=True,
-                                                      show_labels=metric == 'overall_acc'))
+                                                      show_labels=metric == 'overall_acc' or label_kappa))
             ax.set_title(label, loc='left', fontsize=11)
             ax.set_xlabel(xlabel)
-        fig.suptitle(f"{region_name(region)}: agreement with CCI HRLC vs. MOLCOPA coverage", x=0.01, ha='left',
-                     fontsize=12)
-        agreement_legend(fig, years, colors)
+        fig.suptitle(f"{region_name(region)}: agreement with CCI HRLC vs. reference map coverage", x=0.01,
+                     ha='left', fontsize=12)
+        agreement_legend(fig, years, colors, strategies, thr_labels)
         add_note(fig, note)
         for ax, anns in zip(axes[0], annotations):
             repel_labels(ax, anns)
@@ -140,7 +160,7 @@ def plot_agreement_coverage(pm, out_dir, thresholds, thr_labels):
             all_annotations.append((ax, draw_accuracy_coverage(ax, df[df['region'] == region], thresholds,
                                                                thr_labels, years, colors, metric,
                                                                label_each_set=True,
-                                                               show_labels=metric == 'overall_acc')))
+                                                               show_labels=metric == 'overall_acc' or label_kappa)))
             if i == 0:
                 ax.set_title(region_name(region), loc='left', fontsize=11)
             if i == 1:
@@ -151,8 +171,8 @@ def plot_agreement_coverage(pm, out_dir, thresholds, thr_labels):
         ylo = min(ax.get_ylim()[0] for ax in axes[i])
         for ax in axes[i]:
             ax.set_ylim(ylo, 1.0)
-    fig.suptitle("Agreement with CCI HRLC vs. MOLCOPA coverage", x=0.01, ha='left', fontsize=13)
-    agreement_legend(fig, years, colors)
+    fig.suptitle("Agreement with CCI HRLC vs. reference map coverage", x=0.01, ha='left', fontsize=13)
+    agreement_legend(fig, years, colors, strategies, thr_labels)
     add_note(fig, note)
     for ax, anns in all_annotations:
         repel_labels(ax, anns)

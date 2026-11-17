@@ -23,11 +23,23 @@ METRIC_LABELS = {"Overall_Accuracy": "OA", "Kappa": "Kappa", "MCC": "MCC", "OA_a
                  "F1": "F1", "PA": "PA", "UA": "UA"}
 
 
+def extra_comparison_name(comp_name: str) -> str:
+    """molcx_MixOAMajor_3_067_esa_cci_ph2 -> molcx_MixOAMajor_3_067_only_esa_cci_ph2: the pixels that only the
+    MOLCOPA map labels (not MOLCA)."""
+    return re.sub(r'(_esa_cci_ph\d+)?$', r'_only\1', comp_name, count=1)
+
+
+def is_extra_comparison(comp_name: str) -> bool:
+    return re.search(r'_only(_esa_cci_ph\d+)?$', comp_name) is not None
+
+
 def short_comp_name(comp_name: str) -> str:
     """compare_molcx_MixOAMajor_3_067_esa_cci_ph2 / molcx_MixOAMajor_3_067_esa_cci_ph2 -> Mix 0.67,
-    molca_esa_cci_ph2 -> MOLCA, molcx_N-1_esa_cci_ph2 -> N-1."""
+    molca_esa_cci_ph2 -> MOLCA, molcx_N-1_esa_cci_ph2 -> N-1, molcx_MixOAMajor_3_067_only_esa_cci_ph2 -> Mix 0.67 only."""
     name = comp_name.replace("compare_", "", 1)
     name = re.sub(r'_esa_cci_ph\d+$', '', name)
+    if name.endswith("_only"):
+        return short_comp_name(name[:-len("_only")]) + " only"
     if name.startswith("molcx_"):
         name = name[len("molcx_"):]
     if name == "molca":
