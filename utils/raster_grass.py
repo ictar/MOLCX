@@ -405,10 +405,18 @@ def create_grass_location_cross_platform(location_path, epsg_code):
     ]
     try:
         if not os.path.exists(location_path):
-            subprocess.run(cmd, check=True)
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
             print(f"Created GRASS Location at {location_path} with EPSG:{epsg_code}")
         else:
             print(f"GRASS Location already exists at {location_path}")
+    except subprocess.CalledProcessError as e:
+        # exit status 120 = the grass launcher (Python) failed to flush stdout/stderr at exit,
+        # typically disk quota exceeded / filesystem full / I/O error
+        print(f"{Fore.RED}Failed to create location for EPSG:{epsg_code}. "
+              f"Exit status {e.returncode}.\n--- stdout ---\n{e.stdout}\n--- stderr ---\n{e.stderr}{Style.RESET_ALL}")
+        if os.path.exists(location_path):
+            shutil.rmtree(location_path, ignore_errors=True)  # remove half-created location so a rerun is not skipped
+        raise
     except Exception as e:
         print(f"{Fore.RED}Failed to create location for EPSG:{epsg_code}. Error: {e}{Style.RESET_ALL}")
         raise
