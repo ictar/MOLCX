@@ -19,7 +19,7 @@ output:
   matcher_gpkg_name: "molcx_siberia_2019_s2_exist.gpkg"
   stat_dir_name: "Stats"
 matcher:
-  s2_grid_path: "/leonardo/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/Sentinel-2_UTM_Tiling_Grid_Siberia Static_within.gpkg"
+  s2_grid_path: "/leonardo/home/userexternal/qxu00001/Phase2/CCI_regions/Sentine-2_UTM_Tiling_Grid_By_Region/Sentinel-2_UTM_Tiling_Grid_Siberia Static_within_plus.gpkg"
   geo_column_name: "geometry"
   ref_column_name: "Existing_data_location"
   clsfied_column_name: "Tile_ID"
@@ -27,7 +27,7 @@ matcher:
   skip: false
 molca:
   use_match_gpkg: true
-  handle_number_of_tiles:  #['35PRS', '36NXP', '36NYP']
+  handle_number_of_tiles:  
   export_molca_dir_name: "Tiffs"
   skip_existing: true
   existing_tid_list_file: "/leonardo_work/IscrC_HSIGFM/qxu00001/ESA_CCI_HRLC_Phase2/Static_products_processing/MOLCA/Siberia_2019_UTM/existing_tid_list.txt"

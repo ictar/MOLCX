@@ -736,15 +736,23 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
     tiles_with_no_agreement = load_no_agreement_tiles(existing_tid_list_file)
     used_datasets = []
 
+    # optional cheap check on exported outputs (e.g. MOLCOPA tiffs), so finished tiles that are missing
+    # from existing_tid_list (e.g. after a crash) are not re-preprocessed
+    output_exists_fn = kws.get('output_exists_fn', None)
+
     # Parallel Computing in Tile level!
     num_workers = min(consts.NUM_WORKERS, cpu_count())
     with ProcessPoolExecutor(max_workers=num_workers) as pool:
-        futures = []
+        futures = {}
         for idx, tile_id in np.ndenumerate(unique_tile_ids):
             print(f"Scheduling #{idx} tile: {tile_id}")
             #PRECHECK
             if ignore_this_tid(tile_id, existing_tid_list, skip_existing):
                 print(f"{Fore.YELLOW}[tid={tile_id}] All MOLCX output files exist and skip_existing={skip_existing}, skip MOLCX generation.{Style.RESET_ALL}")
+                continue
+            if skip_existing and output_exists_fn is not None and output_exists_fn(tile_id):
+                print(f"{Fore.YELLOW}[tid={tile_id}] Output files already exist on disk but tile is not in existing_tid_list, record it and skip.{Style.RESET_ALL}")
+                existing_tid_list.append(tile_id)
                 continue
             if isinstance(only_tiles, int) and idx[0]>=only_tiles:
                 print(f"Break because now we are going to handle #{idx[0]} tile, but only #{only_tiles} tiles are required to handle.")
@@ -767,11 +775,20 @@ def _parallel_tiles_utm(rr_matcher_fpath, preprocessors, map_generator, map_gene
                 'tile_resolution': tile_res,
             }
             
-            futures.append(pool.submit(_process_tile_utm, tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws))
+            fut = pool.submit(_process_tile_utm, tile_info, preprocessors, map_generator, map_generator_params, ed_rec_rules, ref_rec_rule, ed_column_name, stat_dir, only_tiles, **kws)
+            futures[fut] = tile_id
 
         # populate tiles_with_no_agreement, used_datasets_unique and used_datasets based on the results
         for future in as_completed(futures):
-            ok, tile_id, ud = future.result()
+            try:
+                ok, tile_id, ud = future.result()
+            except Exception as e:
+                # one failing tile must not stop recording the others; it is not added to existing_tid_list, so it is retried next run
+                print(f"{Fore.RED}[tid={futures[future]}] FAILED: {type(e).__name__}: {e}{Style.RESET_ALL}")
+                if stat_dir is not None:
+                    with open(os.path.join(stat_dir, "failed_tiles.txt"), "a") as f:
+                        f.write(f"{futures[future]}\t{type(e).__name__}: {e}\n")
+                continue
             if not ok:
                 tiles_with_no_agreement.append(tile_id)
                 save_no_agreement_tiles(tiles_with_no_agreement, existing_tid_list_file)

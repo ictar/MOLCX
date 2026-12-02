@@ -12,6 +12,7 @@ import grass.script.array as garray
 import numpy as np 
 import pandas as pd
 from collections import Counter, defaultdict
+from functools import partial
 from colorama import Fore, Style
 
 from utils.timing import timing, only_timing
@@ -31,6 +32,21 @@ DEFAULT_LABEL_THRESHOLDS = {
      'Majority': {'M': 3, 'T': 0.5}, # majority agreement
      'MixOAMajor': {'M': 3, 'T': 0.5}, # mix agreement: overall agreement + majority agreement
 }
+
+def molcopa_output_files(tid, molcopa_dir, label_thresholds=None):
+     """All exported files of one MOLCOPA tile: label bands + count band + the multi-band class tiff."""
+     keys = list((label_thresholds or DEFAULT_LABEL_THRESHOLDS).keys())
+     if 'N-1' not in keys: keys.append('N-1')  # molcopa_generator always adds N-1
+     molcopa_name = f"MOLCOPA_{tid}"
+     label_band_names = [f"{molcopa_name}_label_{t}" for t in keys] + [f"{molcopa_name}_mcm_count"]
+     files = [os.path.join(molcopa_dir, f"{lb}.tif") for lb in label_band_names] + [os.path.join(molcopa_dir, f"{molcopa_name}.tif")]
+     return files, label_band_names
+
+def molcopa_outputs_exist(tid, molcopa_dir, label_thresholds=None):
+     """Cheap pre-check used by the tile scheduler, so finished tiles are skipped before any preprocessing."""
+     if molcopa_dir is None: return False
+     files, _ = molcopa_output_files(tid, molcopa_dir, label_thresholds)
+     return all(os.path.exists(f) for f in files)
      
 def get_label_class(prob, multi_pixel_values, binary_pixel_values, label_codes, strategy_conf):
      M = strategy_conf['M'] # minimum number of multi-class maps
@@ -117,9 +133,7 @@ def molcopa_generator(tid, dss, region, **kws):
      # check if skip existing
      if skip_existing and molcopa_dir is not None:
           # check if all output files exist, including the compressed molcopa tiff and all label bands as well the count band
-          label_band_names = [f"{molcopa_name}_label_{t}" for t in label_thresholds.keys()]
-          label_band_names.append(f"{molcopa_name}_mcm_count") # count band
-          to_check_files = [os.path.join(molcopa_dir, f"{lb}.tif") for lb in label_band_names] + [os.path.join(molcopa_dir, f"{molcopa_name}.tif")]
+          to_check_files, label_band_names = molcopa_output_files(tid, molcopa_dir, label_thresholds)
           if check_files_exist(to_check_files):
                # all exist, skip
                print(f"{Fore.YELLOW}[tid={tid}] All MOLCOPA output files exist in {molcopa_dir}, skip MOLCOPA generation.{Style.RESET_ALL}")
@@ -131,6 +145,15 @@ def molcopa_generator(tid, dss, region, **kws):
           else:
                print(f"[tid={tid}] Some MOLCOPA output files do not exist in {molcopa_dir}, continue MOLCOPA generation.")
      
+     # No multi-class ED for this tile: do not generate MOLCOPA, record the tile id and return
+     if not multi_maps:
+          print(f"{Fore.YELLOW}[tid={tid}] No multi-class EDs (dss={dss}, binary={binary_maps}), skip MOLCOPA generation.{Style.RESET_ALL}")
+          os.makedirs(stat_dir, exist_ok=True)
+          with open(os.path.join(stat_dir, "tiles_without_multiclass_eds.txt"), "a") as f:
+               f.write(f"{tid}\t{','.join(dss)}\n")
+          remove_rasters(dss)
+          return False, [], used_eds
+
      multi_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in multi_maps]
      binary_arrays = [garray.array(mapname=ds, null=target_no_data, dtype=get_raster_auto_dtype(ds)) for ds in binary_maps]
      
@@ -282,6 +305,8 @@ def molcopa_generator(tid, dss, region, **kws):
 @timing
 def MOLCOPA(rr_matcher_fpath, clsfied_rec_rule, ref_rec_rules, preprocessors, clsfied_column_name='CCI_location', ref_column_name='Existing_data_location', stat_dir=None, only_tiles=None, target_no_data=consts.DEFAULT_TARGET_NO_DATA, **kws):
      map_generator_params = {"target_no_data": target_no_data, "stat_dir": stat_dir, "molcopa_dir": kws.get("molcopa_dir", None),"binary_ds": kws["binary_ds"], "label_threshold": kws.get("label_threshold", DEFAULT_LABEL_THRESHOLDS), "skip_existing": kws.get("skip_existing", False)}
+     # pre-check for the tile scheduler (partial of a module-level function, so it is picklable)
+     kws.setdefault('output_exists_fn', partial(molcopa_outputs_exist, molcopa_dir=map_generator_params["molcopa_dir"], label_thresholds=map_generator_params["label_threshold"]))
      return molcx_generator(
         rr_matcher_fpath, preprocessors,
         molcopa_generator, map_generator_params, ref_rec_rules, clsfied_rec_rule,
