@@ -222,3 +222,11 @@ Automates the creation of SLURM job scripts and YAML configuration files for mas
 - **`folder_stats.py`**: Recursive disk usage analysis to identify large data folders.
 - **`file_op.py`**: General batch operations, such as removing files based on postfix patterns.
 - **`comparator/`**: Contains scripts for cross-comparing different versions of generated maps.
+
+## License
+
+Copyright (C) 2024-2026 Politecnico di Milano.
+
+MOLCX is free software: you can redistribute it and/or modify it under the terms of the **GNU General Public License** as published by the Free Software Foundation, either **version 3 of the License, or (at your option) any later version** (`GPL-3.0-or-later`).
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) file for the full license text.
